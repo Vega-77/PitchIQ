@@ -216,17 +216,40 @@ These go to the steps named:
 
 ## Decisions
 
-Each has a recommendation. The page changes in 4.2 follow the answers.
+Each had a recommendation. The owner answered all ten on 24 Nov on the Stat
+Definitions Review page (https://claude.ai/artifact/VXSno5He5eFk1dL1ykpvDv);
+the page changes in 4.2 follow the answers.
 
-| # | Question | Recommendation |
-|---|---|---|
-| D1 | **Pass accuracy:** what's the denominator? | Completed / (completed + incomplete), and say beside it how many passes had no visible result. Hide the rate when more than half are unknown, until 4.5 shows whether the known ones are a fair sample. |
-| D2 | **Progressive passes and entries:** whose definition? | Opta's progressive pass: completed, in the attacking two-thirds, at least 25% closer to goal. Count final-third and box entries on completed passes only. One published definition beats our own bands. |
-| D3 | **Carries:** add a minimum distance? | Yes, Opta's 5 m. Two touches on the spot aren't a carry. |
-| D4 | **PPDA:** fix the zone and the label? | Fix the zone to Opta's: outside the pressing side's own defensive third. Take recoveries out of the denominator. Rename it "Passes allowed per defensive action (PPDA)", and keep the note about fouls. |
-| D5 | **Interceptions:** keep the catch-all? | Keep counting them, but say on the page that they include blocks and clearances, which one camera can't tell apart. |
-| D6 | **Duels:** what does the number mean? | Rename it "Ground duels won" (which is what we count). Leave out aerial duels. |
-| D7 | **Shots on target and saves:** show them before 4.4 lands? | Hide Shots on target, Saves and Save percentage until 4.4 fixes the outcomes and 4.6 sets their bar. Over the bar will still count as on target, so say so. |
-| D8 | **Possession:** what counts as having the ball? | Count possession as a team in control through its passes, as people do, measured over time rather than by share of passes, which are half unknown. That's the model chosen in 3.4 from your lab answers (El Chato or Playmakers), not today's nearest-player rule. Leave out dead time, using the model's dead class or the tagged log. |
-| D9 | **Switches of play:** fixed 40 m or half the width? | Half the measured pitch width, StatsBomb's rule. Our pitches vary from 55 to 68 m wide. |
-| D10 | **Which stats matter most to coaches?** | Your call. 4.6 sets a bar per stat, and that's where to spend the checking. |
+| # | Question | Recommendation | Answer (24 Nov) |
+|---|---|---|---|
+| D1 | **Pass accuracy:** what's the denominator? | Completed / (completed + incomplete), and say beside it how many passes had no visible result. Hide the rate when more than half are unknown, until 4.5 shows whether the known ones are a fair sample. | As recommended. |
+| D2 | **Progressive passes and entries:** whose definition? | Opta's progressive pass: completed, in the attacking two-thirds, at least 25% closer to goal. Count final-third and box entries on completed passes only. One published definition beats our own bands. | As recommended. |
+| D3 | **Carries:** add a minimum distance? | Yes, Opta's 5 m. Two touches on the spot aren't a carry. | As recommended. |
+| D4 | **PPDA:** fix the zone and the label? | Fix the zone to Opta's: outside the pressing side's own defensive third. Take recoveries out of the denominator. Rename it "Passes allowed per defensive action (PPDA)", and keep the note about fouls. | As recommended. |
+| D5 | **Interceptions:** keep the catch-all? | Keep counting them, but say on the page that they include blocks and clearances, which one camera can't tell apart. | **Keep it as it is:** keep counting them, no note on the page. |
+| D6 | **Duels:** what does the number mean? | Rename it "Ground duels won" (which is what we count). Leave out aerial duels. | As recommended. |
+| D7 | **Shots on target and saves:** show them before 4.4 lands? | Hide Shots on target, Saves and Save percentage until 4.4 fixes the outcomes and 4.6 sets their bar. Over the bar will still count as on target, so say so. | As recommended. |
+| D8 | **Possession:** what counts as having the ball? | Count possession as a team in control through its passes, as people do, measured over time rather than by share of passes, which are half unknown. That's the model chosen in 3.4 from your lab answers (El Chato or Playmakers), not today's nearest-player rule. Leave out dead time, using the model's dead class or the tagged log. | As recommended. Which model waits on the held-out wbr2 lab answers. |
+| D9 | **Switches of play:** fixed 40 m or half the width? | Half the measured pitch width, StatsBomb's rule. Our pitches vary from 55 to 68 m wide. | As recommended. |
+| D10 | **Which stats matter most to coaches?** | Your call. 4.6 sets a bar per stat, and that's where to spend the checking. | See below. |
+
+**D10, the stats that matter most to coaches (23 of 33):**
+- On the ball: possession, touches, possessions and how far they got.
+- Passing: passes, pass accuracy, progressive passes, played forward / long,
+  switches of play, passing network.
+- Attacking: crosses, shots, shots on target, xG.
+- Defending: interceptions, PPDA, lost in own third.
+- Shape and position: compactness and defensive line, where each team stood,
+  where each player played.
+- Keepers: saves and save %, distribution accuracy, claims and sweeping.
+- Running: distance and metres a minute.
+
+Not picked: carries, own / middle / opposition third, final-third entries,
+box entries, tackles, recoveries, ground duels, top speed, sprints and bursts.
+They keep their fixes but get the least checking in 4.5 and 4.6.
+
+**Asked for, not yet on the pages:** "Players beaten with a through ball".
+The nearest published measure is Impect's packing: the number of opponents
+a pass takes out of play, counting those goal-side of the ball when the pass
+is played and behind it when it arrives. It needs player positions at both
+ends of the pass, which the map gives, and a pass whose result is seen.
