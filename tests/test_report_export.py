@@ -24,6 +24,7 @@ import pytest
 
 from pitchiq.events import COMPLETED, EventLog, Pass, Shot
 from pitchiq.identity import PlayerCluster
+from pitchiq.kickoffs import Goal
 from pitchiq.metrics import MovementStats
 from pitchiq.participants import (
     ROLE_OFFFIELD,
@@ -672,6 +673,22 @@ class TestTeamRollup:
     def test_possession_share_carries_through(self):
         teams = a_report().to_json()['teams']
         assert teams[TEAM_A]['possession_pct'] == pytest.approx(0.6)
+
+    def test_goals_with_no_shot_found_are_counted_apart(self):
+        """Their xG is in no team's total, so the page must not weigh goals against xG."""
+        goals = [
+            Goal(team=TEAM_A, kickoff_s=100.0, shot_event_id='7:shot', timestamp_s=60.0),
+            Goal(team=TEAM_A, kickoff_s=900.0),
+            Goal(team=TEAM_B, kickoff_s=1500.0),
+        ]
+        a = team_stats(EventLog(), TEAM_A, calibrated=True, goals=goals).to_json()
+        b = team_stats(EventLog(), TEAM_B, calibrated=True, goals=goals).to_json()
+        assert (a['goals'], a['goals_shot_unseen']) == (2, 1)
+        assert (b['goals'], b['goals_shot_unseen']) == (1, 1)
+
+    def test_goals_from_shots_all_have_a_shot(self):
+        assert team_stats(EventLog(), TEAM_A, calibrated=True).goals_shot_unseen == 0
+        assert team_stats(EventLog(), TEAM_A, calibrated=False).goals_shot_unseen is None
 
 
 class TestTrackRollup:

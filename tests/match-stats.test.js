@@ -278,6 +278,27 @@ describe('teamStatRows', () => {
         assert.equal(rows['Played long'].value, '10%');
     });
 
+    test('completed-pass counts hide with the rate when most results were unseen', () => {
+        // The owner's 24 Nov answer: progressive passes and entries count completed
+        // passes only, so with over half the landings unseen they are floors.
+        const counts = { progressive_passes: 4, final_third_entries: 1, box_entries: 1 };
+        const unseen = labelled(report.teamStatRows(cv({
+            passes_attempted: 337, passes_unknown: 178, ...counts,
+        })));
+        for (const label of ['Progressive passes', 'Final-third entries',
+            'Entries into the box']) {
+            assert.equal(unseen[label].value, null, label);
+        }
+        const seen = labelled(report.teamStatRows(cv({
+            passes_attempted: 337, passes_unknown: 168, ...counts,
+        })));
+        assert.equal(seen['Progressive passes'].value, 4);
+        assert.equal(seen['Entries into the box'].value, 1);
+        // A report from before passes_unknown existed shows them as it always did.
+        const old = labelled(report.teamStatRows(cv({ passes_attempted: 337, ...counts })));
+        assert.equal(old['Final-third entries'].value, 1);
+    });
+
     test('a breakdown with no total to divide by is not shown', () => {
         const rows = labelled(report.teamStatRows(cv({
             passes_by_direction: { forward: 142 },

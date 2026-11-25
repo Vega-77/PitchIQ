@@ -33,6 +33,20 @@ export function passRate(completed, attempted, unknown = 0) {
     return (completed || 0) / known;
 }
 
+/**
+ * Whether a side's counts of completed passes can be shown: false when more than
+ * half its passes have no visible result, the same line as `passRate`.
+ *
+ * Progressive passes and the final-third and box entries count completed passes
+ * only (the owner's D2). With most landings unseen those are floors, and the
+ * owner chose on 24 Nov 2026 to hide them rather than print a floor as a count.
+ * Reports from before then have no `passes_unknown`, and show as before.
+ */
+export function passResultsSeen(side) {
+    const tried = side?.passes_attempted || 0;
+    return (side?.passes_unknown || 0) <= tried * MAX_UNKNOWN_SHARE;
+}
+
 // Shots on target, saves and save percentage wait on session step 4.4 (the
 // owner's D5): from one camera the ball's height is a guess, so a shot over
 // the bar and one under it look alike. Hidden, not zeroed, until 4.4 says

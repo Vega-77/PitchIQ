@@ -9,35 +9,35 @@
 // publish time. There is no live match data on this page by design; see the
 // note on collection-group rules in firestore.rules.
 
-import { onUser, signOut, configWarning } from '../shared/auth.js?v=157';
+import { onUser, signOut, configWarning } from '../shared/auth.js?v=158';
 import {
     myReports, seasonTotals, cvPlayerConfidence, knownMinutes,
-} from '../shared/db.js?v=157';
-import { CARD_COLOURS } from '../shared/events.js?v=157';
-import { mountRail } from '../shared/rail.js?v=157';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=157';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=157';
-import { startMotion } from '../shared/motion.js?v=157';
-import { renderHeatmap } from '../shared/heatmap.js?v=157';
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=157';
-import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=157';
+} from '../shared/db.js?v=158';
+import { CARD_COLOURS } from '../shared/events.js?v=158';
+import { mountRail } from '../shared/rail.js?v=158';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=158';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=158';
+import { startMotion } from '../shared/motion.js?v=158';
+import { renderHeatmap } from '../shared/heatmap.js?v=158';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=158';
+import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=158';
 import {
     xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
     playerWobbleNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
-} from '../shared/report.js?v=157';
+} from '../shared/report.js?v=158';
 import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
-} from '../shared/season.js?v=157';
-import { renderForms } from '../shared/form-chart.js?v=157';
+} from '../shared/season.js?v=158';
+import { renderForms } from '../shared/form-chart.js?v=158';
 import {
     samplePlayerReport, sampleSeason, SAMPLE_NOTICE,
-} from '../shared/sample-report.js?v=157';
-import { renderMatchVideo } from '../shared/match-video.js?v=157';
+} from '../shared/sample-report.js?v=158';
+import { renderMatchVideo } from '../shared/match-video.js?v=158';
 import {
     byId, setText, toast, showOnly, clockText, statCard, fillStatGroup,
     figure, cardChips, plural, minutesChart, tally, coverageStrip,
-} from '../shared/ui.js?v=157';
+} from '../shared/ui.js?v=158';
 
 const VIEWS = ['view-empty', 'view-reports', 'view-match'];
 

@@ -155,7 +155,8 @@ from .teams import TEAM_A, TEAM_B
 #       shot_event_id, timestamp_s}, the shot's id and time null when no shot was found).
 #       Null, not empty, without a calibration.
 #     * A team's `goals` counts those goals, not the shots with outcome goal. The goals
-#       with no shot found are the top-level ones whose `shot_event_id` is null.
+#       with no shot found are the top-level ones whose `shot_event_id` is null, and a
+#       team's `goals_shot_unseen` counts them: their xG is in nobody's `xg`.
 #       A keeper's `goals_conceded` is the opponents' goals the same way.
 #     * Shots: a ball last seen within 3 m of the line, on a path into the mouth, counts
 #       (`zones.reaches_goal_mouth`); the strike needs 3 player heights a second, not 6;
@@ -218,6 +219,8 @@ class TeamStats:
     shots: int | None = None
     shots_on_target: int | None = None
     goals: int | None = None
+    # Of `goals`, the ones with no shot found, so none of their xG is in `xg`.
+    goals_shot_unseen: int | None = None
     xg: float | None = None
 
     tackles: int = 0
@@ -297,6 +300,7 @@ class TeamStats:
             'shots': _num(self.shots),
             'shots_on_target': _num(self.shots_on_target),
             'goals': _num(self.goals),
+            'goals_shot_unseen': _num(self.goals_shot_unseen),
             'xg': round_or_none(self.xg, 3),
             'tackles': _num(self.tackles),
             'interceptions': _num(self.interceptions),
@@ -471,8 +475,11 @@ def team_stats(
         stats.shots_on_target = sum(1 for s in shots if s.on_target)
         if goals is None:
             stats.goals = sum(1 for s in shots if s.outcome == GOAL)
+            stats.goals_shot_unseen = 0
         else:
-            stats.goals = sum(1 for g in goals if g.team == team)
+            ours = [g for g in goals if g.team == team]
+            stats.goals = len(ours)
+            stats.goals_shot_unseen = sum(1 for g in ours if g.shot_event_id is None)
         scored = [s.xg for s in shots if s.xg is not None]
         stats.xg = sum(scored) if scored else None
         stats.shot_map = shot_marks(shots, attacking_end, pitch)

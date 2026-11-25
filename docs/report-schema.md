@@ -96,7 +96,9 @@ kick-off in the middle of a half is a goal for the team that did not take it. A 
 shot nobody is seen touching has outcome `unknown`, not `goal`; only saves and goals are
 on target. A ball last seen within 3 m of the line heading between the posts counts as
 a shot, struck at 3 player heights a second or more, from no more than 35 m out. A
-shot followed within 2.5 s by a teammate's shot is kept once.
+shot followed within 2.5 s by a teammate's shot is kept once. A team's
+`goals_shot_unseen` counts its goals with no shot found, whose xG is in no `xg`; the
+coach page's goals-against-chances read (`cvReads`) says nothing while it is above 0.
 
 `tests/test_quality_seam.py`, `test_teams_seam.py`, `test_keepers_seam.py`,
 `test_events_seam.py`, `test_identity_seam.py` and `test_reconcile_seam.py` each

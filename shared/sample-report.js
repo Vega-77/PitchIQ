@@ -458,6 +458,8 @@ const SAMPLE_TEAMS = {
         shots: OUR_SHOTS.length,
         shots_on_target: 4,
         goals: 2,
+        // Every goal here has its shot, so the chances read can weigh them.
+        goals_shot_unseen: 0,
         xg: totalXg(OUR_SHOTS),
         tackles: 17,
         interceptions: 22,
@@ -553,6 +555,7 @@ const SAMPLE_TEAMS = {
         shots: THEIR_SHOTS.length,
         shots_on_target: 2,
         goals: 1,
+        goals_shot_unseen: 0,
         xg: totalXg(THEIR_SHOTS),
         tackles: 21,
         interceptions: 18,

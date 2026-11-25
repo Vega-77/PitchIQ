@@ -10,25 +10,25 @@
 // It has to be readable standing up, on a phone, in three minutes, by someone
 // who is about to talk to fifteen teenagers.
 
-import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=157';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=157';
+import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=158';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=158';
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch,
     readCvStats, cvConfidence,
-} from '../shared/db.js?v=157';
-import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=157';
+} from '../shared/db.js?v=158';
+import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=158';
 import {
     possessionIsInPlay, cvReads, xgTrust, groupStats, clockFromMatch,
     taggedTeamRows, taggedCount,
     SHARE, COUNT, RATE,
-} from '../shared/report.js?v=157';
-import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=157';
-import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=157';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=157';
+} from '../shared/report.js?v=158';
+import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=158';
+import { passResultsSeen, SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=158';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=158';
 import {
     byId, setText, toast, showOnly, clockText, timelineRow, plural, cardChips,
     tally, groupHead,
-} from '../shared/ui.js?v=157';
+} from '../shared/ui.js?v=158';
 
 const VIEWS = ['view-error', 'view-report'];
 
@@ -306,8 +306,11 @@ function cvTallies() {
         // computed it — see pitchiq/xg_bridge.py. One decimal place, because two
         // would claim a precision the noise measurement says is not there.
         ['attacking', xgLabel(), xg(ours.xg), xg(theirs.xg), 'high', events],
-        ['attacking', 'Entries into the final third', ours.final_third_entries,
-            theirs.final_third_entries, 'high', events],
+        // Completed passes only, so hidden with pass accuracy when most passes'
+        // results went unseen (`passResultsSeen`).
+        ['attacking', 'Entries into the final third',
+            passResultsSeen(ours) ? ours.final_third_entries : null,
+            passResultsSeen(theirs) ? theirs.final_third_entries : null, 'high', events],
     ];
 
     return rows

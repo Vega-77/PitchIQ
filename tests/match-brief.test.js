@@ -217,6 +217,23 @@ describe('cvReads', () => {
         assert.match(wasteful[0].detail, /and 0 scored/);
     });
 
+    test('a goal with no shot seen leaves goals against chances unsaid', () => {
+        // Woodbridge after session step 4.4: three goals from the kick-offs, two of
+        // them with no shot found, so their xG is in nobody's total.
+        assert.deepEqual(report.cvReads(cv({
+            xg: 0.2, goals: 3, goals_shot_unseen: 2, shots: 2,
+        })), []);
+        // A tagged score with more goals than the video tied to a shot, likewise.
+        assert.deepEqual(report.cvReads(cv({
+            xg: 0.2, goals: 1, goals_shot_unseen: 0, shots: 2,
+        }), { goals: 3 }), []);
+        // Every goal's shot seen: the read is back.
+        const flattered = report.cvReads(cv({
+            xg: 0.6, goals: 2, goals_shot_unseen: 0, shots: 4,
+        }));
+        assert.match(flattered[0].title, /scoreline is ahead of the chances/);
+    });
+
     test('a normal conversion rate is not a story', () => {
         assert.deepEqual(report.cvReads(cv({ xg: 1.4, goals: 1, shots: 8 })), []);
     });

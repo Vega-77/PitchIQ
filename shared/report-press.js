@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { clockOf } from './report-clock.js?v=157';
+import { clockOf } from './report-clock.js?v=158';
 
 // ------------------------------------------------------- the press, over time
 //
@@ -200,6 +200,12 @@ const SHAPE_WORDS = {
  * top of the same page is the tagged one, and a read saying "2 scored" under a
  * 1–0 is the page arguing with itself. The video still supplies the shots and
  * the expected goals, which nobody tags.
+ *
+ * The chances read weighs goals against xG, and only a goal whose shot was seen
+ * has its xG counted. Since session step 4.4 a goal can come from the kick-off
+ * after it with no shot found (`goals_shot_unseen`), and a tagged score can hold
+ * more goals than the video linked to a shot. Either way the two figures measure
+ * different things, so the read says nothing.
  */
 export function cvReads(cv, options = {}) {
     const ours = cv?.teams?.team_a;
@@ -257,7 +263,8 @@ export function cvReads(cv, options = {}) {
     // Chances created against chances taken. Both directions are worth saying:
     // one is bad luck or bad finishing, the other is a lead that flatters.
     const goals = options.goals ?? ours.goals;
-    if (ours.xg != null && goals != null && ours.shots) {
+    const goalsWithShot = (ours.goals ?? 0) - (ours.goals_shot_unseen || 0);
+    if (ours.xg != null && goals != null && ours.shots && goals <= goalsWithShot) {
         const gap = goals - ours.xg;
         if (gap <= -1.0) {
             reads.push({

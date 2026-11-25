@@ -212,7 +212,7 @@ def run_half_video(args) -> int:
 COUNTS = (
     'touches', 'passes_attempted', 'passes_completed', 'passes_unknown', 'progressive_passes',
     'final_third_entries', 'box_entries', 'switches', 'crosses', 'carries', 'shots',
-    'shots_on_target', 'goals', 'xg', 'tackles', 'interceptions',
+    'shots_on_target', 'goals', 'goals_shot_unseen', 'xg', 'tackles', 'interceptions',
     'recoveries', 'duels',
 )  # fmt: skip
 QUALITY_COUNTS = (

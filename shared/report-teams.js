@@ -2,8 +2,10 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, passRate, share, SHOT_RESULTS_SHOWN } from './report-format.js?v=157';
-import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=157';
+import {
+    num, passRate, passResultsSeen, share, SHOT_RESULTS_SHOWN,
+} from './report-format.js?v=158';
+import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=158';
 
 // ------------------------------------------------- comparing the two sides
 //
@@ -321,6 +323,8 @@ export function teamStatRows(cv, confidence = {}) {
         const escaped = phase?.escaped_defence;
         return started && escaped != null ? asPct(escaped / started) : null;
     };
+    // Completed-pass counts, hidden with the rate when most results went unseen.
+    const ifSeen = (pick) => (t) => (passResultsSeen(t) ? pick(t) : null);
     // Out of the passes whose result was seen, by the one rule (`passRate`).
     const accuracyIn = (side, third) => {
         const phase = side.phase_of_play;
@@ -402,7 +406,9 @@ export function teamStatRows(cv, confidence = {}) {
             { format: pctText, better: 'high' }),
         row('passing', 'Passes with no visible result', COUNT,
             (t) => t.passes_unknown || null),
-        row('passing', 'Progressive passes', COUNT, (t) => t.progressive_passes,
+        // Completed passes only (the owner's D2), so with most landings unseen
+        // these three are floors, and they are hidden like the rate above.
+        row('passing', 'Progressive passes', COUNT, ifSeen((t) => t.progressive_passes),
             { better: 'high' }),
         // How direct a side was, which is the question the buckets exist to
         // answer and which the raw counts do not. Shares of each side's own
@@ -414,9 +420,9 @@ export function teamStatRows(cv, confidence = {}) {
             (t) => ofAttempted(t, t.passes_by_length?.long), { format: pctText }),
         row('passing', 'Switches of play', COUNT, (t) => t.switches, { better: 'high' }),
 
-        row('attacking', 'Final-third entries', COUNT, (t) => t.final_third_entries,
+        row('attacking', 'Final-third entries', COUNT, ifSeen((t) => t.final_third_entries),
             { better: 'high' }),
-        row('attacking', 'Entries into the box', COUNT, (t) => t.box_entries,
+        row('attacking', 'Entries into the box', COUNT, ifSeen((t) => t.box_entries),
             { better: 'high' }),
         row('attacking', 'Crosses', COUNT, (t) => t.crosses, { better: 'high' }),
         row('attacking', 'Shots', COUNT, (t) => t.shots, { better: 'high' }),
