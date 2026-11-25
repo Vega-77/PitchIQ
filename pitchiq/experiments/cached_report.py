@@ -212,7 +212,8 @@ def run_half_video(args) -> int:
 COUNTS = (
     'touches', 'passes_attempted', 'passes_completed', 'passes_unknown', 'progressive_passes',
     'final_third_entries', 'box_entries', 'switches', 'crosses', 'carries', 'shots',
-    'shots_on_target', 'goals', 'xg', 'tackles', 'interceptions', 'recoveries', 'duels',
+    'shots_on_target', 'goals', 'xg', 'tackles', 'interceptions',
+    'recoveries', 'duels',
 )  # fmt: skip
 QUALITY_COUNTS = (
     'tracks', 'clusters', 'touches', 'unseen_spans', 'excluded_tracks', 'flagged_officials', 'no_ball_s',
@@ -386,6 +387,10 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
     out.update(
         tracks=tracks, clusters=clusters, keepers=keepers, participants=participants, events=events
     )
+    # On the video's clock, like the events, so the halves' lists simply follow each other.
+    for key in ('goals', 'kickoffs'):
+        lists = [h.get(key) for h in halves]
+        out[key] = None if all(v is None for v in lists) else [x for v in lists for x in v or []]
     out['reconciliation'] = None
     return out
 

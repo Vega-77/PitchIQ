@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from pitchiq.calibration import Calibration
-from pitchiq.events import GOAL, attach_xg, derive_events
+from pitchiq.events import attach_xg, derive_events
 from pitchiq.frame_table import FrameRecord, FrameTable
 from pitchiq.keeper import KeeperAssignment
 from pitchiq.pipeline import MatchReport
@@ -160,7 +160,7 @@ class TestTheHarness:
     def test_the_fixture_actually_produces_a_shot(self):
         log, _ = strike()
         assert len(log.shots()) == 1
-        assert log.shots()[0].outcome == GOAL
+        assert log.shots()[0].team == TEAM_A
 
 
 class TestAgainstTheRealModel:
@@ -251,7 +251,7 @@ class TestAgainstTheRealModel:
 
         assert data['teams'][TEAM_A]['xg'] == pytest.approx(log.shots()[0].xg, abs=1e-3)
 
-    def test_a_shot_from_the_six_yard_box_beats_one_from_forty_metres(self):
+    def test_a_shot_from_the_six_yard_box_beats_one_from_thirty_metres(self):
         pytest.importorskip('onnxruntime')
         """A sanity check on direction, not on calibration.
 
@@ -259,7 +259,7 @@ class TestAgainstTheRealModel:
         every xG in the report describes a shot at the wrong goal.
         """
         close, close_table = strike(x_m=L - 5.0)
-        far, far_table = strike(x_m=L - 40.0)
+        far, far_table = strike(x_m=L - 30.0)  # beyond 35 m is a long ball, not a shot
 
         close_xg, _ = next(iter(run(close, close_table)[0].values()))
         far_xg, _ = next(iter(run(far, far_table)[0].values()))

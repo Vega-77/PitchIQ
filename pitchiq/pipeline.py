@@ -45,6 +45,7 @@ from .frame_table import FrameTable, TrackedFramePass, attach_trajectory
 from .video_io import effective_fps, stride_for_fps, video_info
 from .identity import PlayerCluster, cluster_of_track, merge_tracks
 from .keeper import KeeperAssignment, identify_keepers, keeper_reports
+from .kickoffs import find_kickoffs, goals_from_kickoffs, link_goals
 from .touches import TouchSequence, segment_touches
 from .metrics import (
     MovementStats,
@@ -147,6 +148,10 @@ class MatchReport:
     clusters: list[PlayerCluster] = field(default_factory=list)
     keepers: KeeperAssignment | None = None
     keeper_stats: list = field(default_factory=list)
+    # The kick-offs found on the frames and the goals they give (`kickoffs.py`): None, not
+    # empty, without a calibration, because the centre spot is a place on the pitch.
+    kickoffs: list | None = None
+    goals: list | None = None
     participants: ParticipantReport | None = None
     # Where each team had the ball, not just how much. None without a
     # calibration: on a panning camera a third of the frame is not a third of
@@ -626,7 +631,7 @@ def _count(
 
     _identify(report, table, colour_samples, is_player)
     defending_ends = _defending_ends(context.orientation, context.side_of_team, context.period)
-    _touches_and_events(report, table, pitch, context, defending_ends, is_player)
+    _touches_and_events(report, table, pitch, context, defending_ends, is_player, start_s)
     # Gated on a calibration for the same reason shots themselves are: without
     # one there is no `start_m`, and a shot with no position on the pitch has
     # nothing to be expected about.
@@ -974,8 +979,13 @@ def _touches_and_events(
     context: MatchContext,
     defending_ends: dict[str, str],
     is_player,
+    start_s: float = 0.0,
 ) -> None:
-    """Keepers, touches, and everything built on them."""
+    """Keepers, touches, and everything built on them, and the goals from the kick-offs.
+
+    `start_s` is where the half starts in the video, which is how the half's own kick-off
+    is told from the ones after goals.
+    """
     report.keepers = identify_keepers(table, defending_ends)
 
     with report.timings.stage('touches and events'):
@@ -994,8 +1004,17 @@ def _touches_and_events(
             # stops a dribble reading as a chain of passes between strangers.
             identity=cluster_of_track(report.clusters),
         )
+        # The goals: the shot rule rarely sees one go in, the kick-off after it always
+        # happens. Each goal's shot, when one was found, has its outcome set to a goal.
+        report.kickoffs = find_kickoffs(table, pitch)
+        if report.kickoffs is not None:
+            goals, notes = goals_from_kickoffs(report.kickoffs, start_s)
+            report.goals, report.events = link_goals(goals, report.kickoffs, report.events)
+            report.warnings.extend(notes)
     if defending_ends and report.keepers.all_tracks():
-        report.keeper_stats = keeper_reports(report.events, report.keepers, pitch, defending_ends)
+        report.keeper_stats = keeper_reports(
+            report.events, report.keepers, pitch, defending_ends, goals=report.goals
+        )
 
 
 def _expected_goals(
@@ -1065,6 +1084,7 @@ def _reconcile(
         trajectory=report.ball,
         calibration=calibration,
         clock=clock,
+        goals=report.goals,
     )
     report.warnings.extend(warnings_for(report.reconciliation))
 

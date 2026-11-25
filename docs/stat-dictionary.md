@@ -49,13 +49,15 @@ from the map's players and the v17 ball.
 
    Detections closer than 0.25 s apart are merged. A ball gap of more than 12
    frames (`MAX_GAP_FRAMES`, 0.4 s) breaks the chain.
-4. **Events** (`pitchiq/events.py`, `derive_events`, line 515). Each pair of
+4. **Events** (`pitchiq/events.py`, `derive_events`, line 561). Each pair of
    consecutive touches becomes a pass, a defensive action, or nothing. A run
-   of touches by one player is a carry. A touch whose ball then crosses the
-   goal line is a shot. Who counts as "the same player" comes from the
-   identity clusters, so wrong joins in player ID move events between people.
-5. **Rollups** (`pitchiq/report_export.py`: `team_stats` line 368,
-   `track_stats` line 565). These are counts and ratios of those events,
+   of touches by one player is a carry. A struck touch whose ball heads into
+   the goal mouth is a shot. A kick-off in the middle of a half is a goal for
+   the other team (`pitchiq/kickoffs.py`, since 4.4). Who counts as "the same
+   player" comes from the identity clusters, so wrong joins in player ID move
+   events between people.
+5. **Rollups** (`pitchiq/report_export.py`: `team_stats` line 407,
+   `track_stats` line 615). These are counts and ratios of those events,
    published in `cvStats/summary` (see [report-schema.md](report-schema.md)).
 
 The things one fixed or panning camera can never give us decide most of the
@@ -71,9 +73,9 @@ The things one fixed or panning camera can never give us decide most of the
 
 | Stat | Our rule and inputs | Standard | Verdict |
 |---|---|---|---|
-| **Possession** / **Possession, ball in play** — share of the time each side had the ball. | `pitchiq/possession.py`. The holder is the player nearest the ball, within 1.0 player height (`POSSESSION_RADIUS_PLAYER_HEIGHTS`, line 39) and at least 0.5 player heights closer than the nearest opponent (line 110). Spells of 0.6 s or more (line 43). Share = team seconds / both teams' seconds (`live_s`, line 84). Contested time and time with no ball drop out of both. Dead time drops out only with a tagged log, and the label then says "ball in play". | Opta: a possession is a run of one team's sequences, ending when the opponent gains control. The page doesn't say how possession % is worked out. StatsBomb: a possession is a stretch with the ball in play and one team in control. | **Differs.** Our rule only names a holder while someone is on the ball, but people count a team as in possession through its passes. On wbr1's 120 Possession Lab answers (step 3.4), the answers give white 63% of team time and 44% of the half dead. Our rule gives 52% and says "nobody" at 107 of 117 moments. El Chato's model matches the split, at 63%, and Playmakers' is also being weighed. **Decide** D8. |
+| **Possession** / **Possession, ball in play** — share of the time each side had the ball. | `pitchiq/possession.py`. The holder is the player nearest the ball, within 1.0 player height (`POSSESSION_RADIUS_PLAYER_HEIGHTS`, line 39) and at least 0.5 player heights closer than the nearest opponent (line 110). Spells of 0.6 s or more (line 43). Share = team seconds / both teams' seconds (`live_s`, line 83). Contested time and time with no ball drop out of both. Dead time drops out only with a tagged log, and the label then says "ball in play". | Opta: a possession is a run of one team's sequences, ending when the opponent gains control. The page doesn't say how possession % is worked out. StatsBomb: a possession is a stretch with the ball in play and one team in control. | **Differs.** Our rule only names a holder while someone is on the ball, but people count a team as in possession through its passes. On wbr1's 120 Possession Lab answers (step 3.4), the answers give white 63% of team time and 44% of the half dead. Our rule gives 52% and says "nobody" at 107 of 117 moments. El Chato's model matches the split, at 63%, and Playmakers' is also being weighed. **Decide** D8. |
 | **Touches** — times a side's players touched the ball. | Count of touches (above). | Opta: the sum of every event where a player touches the ball. Losing events, such as aerial lost, don't count. | **Close.** Different unit: we count every change of the ball's motion near a player, so a dribble is several touches where Opta has one carry. A missing ball loses touches. It reads high in dribbles and low where the ball is lost. |
-| **Carries** | A run of 2 or more consecutive touches by one player that moved the ball 5 m or more (`_carries`, line 928; `MIN_CARRY_M`, line 187). Null without a calibration, since nothing measures the run. | Opta: a player moves the ball 5 m or more. StatsBomb: a player controls the ball at their feet, moving or standing still. | **Same** since 4.2 (D3), up to the ball's position. |
+| **Carries** | A run of 2 or more consecutive touches by one player that moved the ball 5 m or more (`_carries`, line 941; `MIN_CARRY_M`, line 196). Null without a calibration, since nothing measures the run. | Opta: a player moves the ball 5 m or more. StatsBomb: a player controls the ball at their feet, moving or standing still. | **Same** since 4.2 (D3), up to the ball's position. |
 | **Own / Middle / Opposition third** — where the ball was while each side had it. | `pitchiq/territory.py`: the ball's third while the side holds it, as a share of that side's own possession. Needs a calibration and a known direction of play. | Not defined by either. "Territory" and "field tilt" in the trade use touches or passes by third. | **Ours.** It inherits possession's moment errors. |
 
 ## Phases of play (Team block, "Phases")
@@ -84,7 +86,7 @@ From `pitchiq/possession_sequences.py`.
 |---|---|---|---|
 | **Possessions** | A side's consecutive events with no gap over 5 s (`MAX_GAP_S`, line 28). | Opta: consecutive sequences of one team until the opponent gains control. StatsBomb: a new possession also starts after a stoppage, even for the same team. | **Differs.** A 5 s gap is often the tracker or the ball going missing, which splits one possession in two. We don't split at stoppages unless they're tagged. The count is not comparable to a provider's. |
 | **Reached midfield / Reached the final third** | Share of possessions whose furthest point reached that third. | Not defined. | **Ours.** |
-| **Ended in a shot** | Share of possessions whose last event was a shot. | Not defined. | **Ours.** It is only as good as Shots, which is broken (see below). |
+| **Ended in a shot** | Share of possessions whose last event was a shot. | Not defined. | **Ours.** It is only as good as Shots, which undercount (see below). |
 | **Out from the back** | Of the possessions that started in the side's own third, the share that reached midfield. | Not defined. | **Ours.** |
 | **Passing at the back / in midfield / up front** | Completed passes / passes with a seen result, by the third each pass started in; no rate when more than half went unseen (`known_rate`, `events.py` line 72). | See Pass accuracy. | **Close** since 4.2 (D1), as Pass accuracy. |
 
@@ -92,13 +94,13 @@ From `pitchiq/possession_sequences.py`.
 
 | Stat | Our rule and inputs | Standard | Verdict |
 |---|---|---|---|
-| **Passes attempted** | Consecutive touches by two different players (`_between`, line 698), where the ball moved at least 1 player height and no faster than 12 player heights a second (lines 98, 117). A burst of claims within 0.7 s and 5 player heights is one pass (line 624). Restarts count too, because nothing tells them apart without a tagged log. | Opta: any attempted ball to a teammate, including goal kicks and set pieces played as passes. Crosses, keeper throws and throw-ins are excluded. StatsBomb counts throw-ins and keeper throws as passes, by pass type. | **Close.** Throw-ins and throws count, as in StatsBomb. Deflections, clearances and blocked shots that reach someone also count as passes. |
+| **Passes attempted** | Consecutive touches by two different players (`_between`, line 748), where the ball moved at least 1 player height and no faster than 12 player heights a second (lines 117, 136). A burst of claims within 0.7 s and 5 player heights is one pass (line 674). Restarts count too, because nothing tells them apart without a tagged log. | Opta: any attempted ball to a teammate, including goal kicks and set pieces played as passes. Crosses, keeper throws and throw-ins are excluded. StatsBomb counts throw-ins and keeper throws as passes, by pass type. | **Close.** Throw-ins and throws count, as in StatsBomb. Deflections, clearances and blocked shots that reach someone also count as passes. |
 | **Pass accuracy** (Team, half-time, player season, form chart) | Completed / passes with a seen result (`known_rate`, `events.py` line 72; `passRate` in `shared/report-format.js`). A pass is completed when the next touch is a teammate's, incomplete when it is an opponent's, and unknown when the ball was lost in between or either team is unknown. No rate when more than half are unknown. The page shows "Passes with no visible result" under it. | Opta: successful passes / attempts, where a successful pass reaches a teammate without an opponent touching it. StatsBomb records "Unknown" as its own outcome (for example, a foul given while the ball is in the air). | **Close** since 4.2 (D1). Leaving unknowns out assumes they complete as often as the rest. They probably don't, since long balls are lost more often, so 4.5 checks it against ground truth. On Woodbridge more than half are unknown, so no rate shows. |
-| **Progressive passes** | A completed pass that starts in the attacking two thirds and ends at least 25% closer to the centre of the goal (`is_progressive`, `zones.py` line 265; `PROGRESSIVE_CLOSER_SHARE`, line 35). | Opta: a **completed** pass in the attacking two-thirds that moves the ball at least 25% closer to goal. | **Same** since 4.2 (D2), up to the ball's position. |
-| **Played forward** | Share of each side's attempts whose angle from the touchline is under 60° (`_direction`, line 408; a 30° dead zone counts as sideways). | Not defined. | **Ours.** |
-| **Played long** | Share of attempts that are 30 m or more (`LONG_PASS_M`, line 141). Short is under 15 m. | Opta splits passes into short, medium and long but gives no thresholds. Its "launch" is a long high ball into space. | **Close.** No height, so a long ground pass counts as long. |
-| **Switches of play** | Lateral movement of at least half the measured pitch width (`is_switch`, `zones.py` line 289; `SWITCH_WIDTH_SHARE`, line 40). Any result. | StatsBomb: the ball crosses at least half the pitch's width (40 yards on its 80-yard-wide pitch). Opta: not defined. | **Same** as StatsBomb since 4.2 (D9). |
-| **Crosses** | Starts in the final third and a wide channel, ends in the penalty area (`is_cross`, `zones.py` line 304). Any result. | Opta: from a wide position, aimed at teammates centrally near goal, with some movement toward the middle. StatsBomb: from set wide attacking zones into a central zone (its Appendix 6). | **Close.** No height, so a low ball across the box counts. |
+| **Progressive passes** | A completed pass that starts in the attacking two thirds and ends at least 25% closer to the centre of the goal (`is_progressive`, `zones.py` line 301; `PROGRESSIVE_CLOSER_SHARE`, line 35). | Opta: a **completed** pass in the attacking two-thirds that moves the ball at least 25% closer to goal. | **Same** since 4.2 (D2), up to the ball's position. |
+| **Played forward** | Share of each side's attempts whose angle from the touchline is under 60° (`_direction`, line 445; a 30° dead zone counts as sideways). | Not defined. | **Ours.** |
+| **Played long** | Share of attempts that are 30 m or more (`LONG_PASS_M`, line 160). Short is under 15 m. | Opta splits passes into short, medium and long but gives no thresholds. Its "launch" is a long high ball into space. | **Close.** No height, so a long ground pass counts as long. |
+| **Switches of play** | Lateral movement of at least half the measured pitch width (`is_switch`, `zones.py` line 325; `SWITCH_WIDTH_SHARE`, line 40). Any result. | StatsBomb: the ball crosses at least half the pitch's width (40 yards on its 80-yard-wide pitch). Opta: not defined. | **Same** as StatsBomb since 4.2 (D9). |
+| **Crosses** | Starts in the final third and a wide channel, ends in the penalty area (`is_cross`, `zones.py` line 330). Any result. | Opta: from a wide position, aimed at teammates centrally near goal, with some movement toward the middle. StatsBomb: from set wide attacking zones into a central zone (its Appendix 6). | **Close.** No height, so a low ball across the box counts. |
 | **Passes** (Players table), **Passes completed** (player season) | The same rule, per player. | As above. | Same verdicts as above. It also depends on player ID joins. |
 | **Passing network** ("How the ball moved") | Completed passes between named players; each player's node is the average start point of their passes (`shared/passing.js`). Passes by unnamed figures are counted apart, not guessed. | Not defined. | **Ours.** Uses completed passes only, so the unknowns bug doesn't touch it, but it is thin when the ball is often lost. |
 
@@ -106,29 +108,29 @@ From `pitchiq/possession_sequences.py`.
 
 | Stat | Our rule and inputs | Standard | Verdict |
 |---|---|---|---|
-| **Final-third entries** | A completed pass that ends in the final third and started outside it (`_tags`, line 476). | Opta: not defined as a term. | **Close** since 4.2 (D2): completed passes only, as usually counted. |
-| **Entries into the box** | A completed pass that ends in the penalty area, from anywhere (`_tags`, line 476). | Not defined by either. | **Close** since 4.2 (D2). |
-| **Shots** | A touch whose ball, last seen within 2.5 s, has a straight ground path that **crosses the goal line between the posts**, struck at 6 player heights a second or more (`_as_shot`, line 940; `enters_goal_mouth`, `zones.py` line 208). | Opta and StatsBomb: any deliberate attempt to score with a legal part of the body: on target, off target, blocked and wayward. | **Differs**, badly. A shot wide, a save in front of the line and a block are never seen past the line between the posts, so they never count. A shot over the bar does count. Woodbridge shows 0 shots for a 3–2 game. This is step 4.4. |
-| **Shots on target** | Every detected shot (`_shot_outcome` returns on-target true on every path). **Hidden on the pages since 4.2** (D7, `SHOT_RESULTS_SHOWN`); still published. | Opta: goals, saves, and blocks by the last defender. Hitting the woodwork without scoring is off target. | **Differs.** Always equals Shots. 4.4. |
-| Shot outcome (shot log; drives video Goals and keeper Saves) | Within 2.5 s: a keeper touch is saved; an opponent within 5 m is blocked; any other player is off target; **nobody touches it means goal** (line 1055). | StatsBomb: goal, saved, blocked, off target, post, wayward. | **Differs.** An untouched shot becomes a goal, and a teammate's touch becomes off target. 4.4. |
-| **Expected goals** | The xG model trained on StatsBomb shots (foot and header models, `attach_xg`, line 1287), from shot place, angle and pressure. Hidden when the calibration error is too large (`xgTrust`). | Opta: how likely a chance is to be scored, 0 to 1, from similar past shots. | **Close** as a model. It is only as good as Shots, and headers need the coach's tag because we can't see height. The "Are the chance ratings right for your pitch?" check measures it against shots the coach marks. |
-| **Goals** (scoreline, Players table) | **Tagged.** The video's own goal count is not shown where a tagged score exists (`cvReads` uses the tagged one). | Opta: credited to the scorer, or to the defender for an own goal. | **Tagged.** |
+| **Final-third entries** | A completed pass that ends in the final third and started outside it (`_tags`, line 485). | Opta: not defined as a term. | **Close** since 4.2 (D2): completed passes only, as usually counted. |
+| **Entries into the box** | A completed pass that ends in the penalty area, from anywhere (`_tags`, line 485). | Not defined by either. | **Close** since 4.2 (D2). |
+| **Shots** | A touch whose ball, followed for 2.5 s, has a straight ground path that crosses the goal line between the posts, or is last seen within 3 m of the line heading between them (`_as_shot`, line 997; `reaches_goal_mouth`, `zones.py` line 234). It must be struck at 3 player heights a second or more, from no more than 35 m out (`SHOT_SPEED_PH_S`, `SHOT_MAX_DISTANCE_M`, lines 174–180). A shot followed within 2.5 s by a teammate's shot is one strike read twice, and only the second counts (`_struck_again`, line 1067). | Opta and StatsBomb: any deliberate attempt to score with a legal part of the body: on target, off target, blocked and wayward. | **Differs**, less since 4.4. A shot wide is never counted, and a shot over the bar is, because we can't see height. Most shots are lost: around Woodbridge's goals the ball is placed in only 9–26% of frames. Woodbridge (wbt) went from 0 shots to 3, all real; the eight dev halves gained one, also real. |
+| **Shots on target** | Shots saved or scored (`_shot_outcome`, line 1111; a goal's shot comes from its kick-off). **Hidden on the pages since 4.2** (D7, `SHOT_RESULTS_SHOWN`); still published. | Opta: goals, saves, and blocks by the last defender. Hitting the woodwork without scoring is off target. | **Close** since 4.4, but undercounts: a save shows only when the keeper is seen touching the ball within 2.5 s. |
+| Shot outcome (shot log; drives keeper Saves) | Within 2.5 s: a keeper touch is saved, on target; an opponent within 5 m of the shooter is blocked; anyone else, or nobody, is unknown (line 1111). The scorer's last shot before a goal's kick-off becomes the goal (`link_goals`, `kickoffs.py` line 223). | StatsBomb: goal, saved, blocked, off target, post, wayward. | **Close** since 4.4. Until then an untouched shot was a goal and a teammate's touch was off target. Unknown is common, because the ball is lost near the goal. |
+| **Expected goals** | The xG model trained on StatsBomb shots (foot and header models, `attach_xg`, line 1382), from shot place, angle and pressure. Hidden when the calibration error is too large (`xgTrust`). | Opta: how likely a chance is to be scored, 0 to 1, from similar past shots. | **Close** as a model. It is only as good as Shots, and headers need the coach's tag because we can't see height. The "Are the chance ratings right for your pitch?" check measures it against shots the coach marks. |
+| **Goals** (scoreline, Players table) | **Tagged** where the coach tagged a score (`cvReads` uses it). On video since 4.4, from kick-offs, because the ball is rarely seen going in: after a goal the team that conceded kicks off (Law 8). A kick-off is the ball still within 1.5 m of the centre spot for 2 s or more, at least 3 players a side with each team in its own half, and a player within 3 m of the ball (`find_kickoffs`, `kickoffs.py` line 115). The first one near the half's start is the half's own; each later one is a goal for the other team (`goals_from_kickoffs`, line 198). It is linked to the scorer's last shot in the 60 s before. If no shot was seen, the goal still counts, with no place and no xG. | Opta: credited to the scorer, or to the defender for an own goal. | **Close.** All five Woodbridge goals in each of its three runs (wb, wbr, wbt), and nothing else. Only Woodbridge has the v17 ball this needs, so it is checked on one game. No scorer, and an own goal reads as a goal for the right team. |
 | **Assists** | **Tagged.** | Opta: the final touch by a teammate that leads to the goal. None for own goals, direct free kicks or penalties. | **Tagged.** The coach's call. |
 
 ## Defending (Team block, Players table, half-time, player season)
 
-All four come from `_defensive_action` (line 816). It runs when the ball
+All four come from `_defensive_action` (line 868). It runs when the ball
 passes between the two teams on consecutive touches. It is always credited as
 won to the side that ended up with the ball.
 
 | Stat | Our rule and inputs | Standard | Verdict |
 |---|---|---|---|
-| **Tackles** / **Tackles won** | The loser had touched the ball twice running at under 4 player heights a second, and the ball then moved slowly to the opponent (line 854). | Opta: a ground challenge that takes the ball from an opponent in controlled possession. It is won if the tackler's side keeps the ball or it goes out safely, and lost if it goes to the opponent. StatsBomb: a duel of type Tackle, won or lost. | **Close.** Every tackle we find is "won"; lost and missed tackles aren't seen. |
-| **Interceptions** | Any other change of team that isn't a recovery or a duel. It is the catch-all (line 859). | Opta: a player reads a pass and moves into its line. StatsBomb: stopping a pass reaching its target by moving into the lane or reacting to it. | **Differs.** It also collects blocks, clearances and deflections, because one camera can't tell them apart. Clearance exists as a type but only a person can set it (`HUMAN_ONLY_TYPES`, line 59). **Decide** D5. |
-| **Recoveries** | Change of team after the ball went untouched for 1.5 s or more (`LOOSE_BALL_S`, line 77). | Opta: winning a ball neither side had, or one an opponent played straight to the player. StatsBomb: an attempt to recover a loose ball. | **Close.** A ball the detector lost for 1.5 s also looks loose. |
-| **Ground duels won** | Change of team within 0.5 s and 1.5 player heights (`_is_duel`, line 915), one for the winner. Ground only. | Opta: a 50–50 contest between two opponents; every duel won has a matching duel lost. Aerial duels are a separate kind. | **Close** since 4.2 (D6): named for what it counts. **Can't** for aerial duels, which need height. |
-| **Passes allowed per defensive action (PPDA)** and the press chart | Opponent passes (in play, known result) divided by our tackles, interceptions and duels, both counted outside our own defensive third (`count_pressing`, line 1169; `PPDA_ZONE_FRACTION` 2/3, line 179; `PPDA_ACTIONS`, line 183). Press blocks are 15 minutes long, and "Your press faded" shows when the last block is at least 1.8 times the first (`shared/report-press.js`). | Opta: opponent passes allowed **outside the pressing team's own defensive third**, divided by its defensive actions there: fouls, tackles, interceptions, challenges and blocked passes. | **Close** since 4.2 (D4): the zone is the right end, recoveries are out, and the label says what it measures. Fouls are out because we can't see them (noted on the page). |
-| **Lost in own third** and "N giveaways in your own third" | Incomplete passes that started in the side's own third (`turnovers_by_third`, line 1061). Unknown results are left out. The half-time remark shows at 5 or more. | Not defined. Opta's nearest is "high turnovers", which goes the other way: possessions won within 40 m of the opponent's goal. | **Ours.** Undercounts, because unknowns are left out. |
+| **Tackles** / **Tackles won** | The loser had touched the ball twice running at under 4 player heights a second, and the ball then moved slowly to the opponent (line 906). | Opta: a ground challenge that takes the ball from an opponent in controlled possession. It is won if the tackler's side keeps the ball or it goes out safely, and lost if it goes to the opponent. StatsBomb: a duel of type Tackle, won or lost. | **Close.** Every tackle we find is "won"; lost and missed tackles aren't seen. |
+| **Interceptions** | Any other change of team that isn't a recovery or a duel. It is the catch-all (line 911). | Opta: a player reads a pass and moves into its line. StatsBomb: stopping a pass reaching its target by moving into the lane or reacting to it. | **Differs.** It also collects blocks, clearances and deflections, because one camera can't tell them apart. Clearance exists as a type but only a person can set it (`HUMAN_ONLY_TYPES`, line 59). **Decide** D5. |
+| **Recoveries** | Change of team after the ball went untouched for 1.5 s or more (`LOOSE_BALL_S`, line 96). | Opta: winning a ball neither side had, or one an opponent played straight to the player. StatsBomb: an attempt to recover a loose ball. | **Close.** A ball the detector lost for 1.5 s also looks loose. |
+| **Ground duels won** | Change of team within 0.5 s and 1.5 player heights (`_is_duel`, line 928), one for the winner. Ground only. | Opta: a 50–50 contest between two opponents; every duel won has a matching duel lost. Aerial duels are a separate kind. | **Close** since 4.2 (D6): named for what it counts. **Can't** for aerial duels, which need height. |
+| **Passes allowed per defensive action (PPDA)** and the press chart | Opponent passes (in play, known result) divided by our tackles, interceptions and duels, both counted outside our own defensive third (`count_pressing`, line 1215; `PPDA_ZONE_FRACTION` 2/3, line 188; `PPDA_ACTIONS`, line 192). Press blocks are 15 minutes long, and "Your press faded" shows when the last block is at least 1.8 times the first (`shared/report-press.js`). | Opta: opponent passes allowed **outside the pressing team's own defensive third**, divided by its defensive actions there: fouls, tackles, interceptions, challenges and blocked passes. | **Close** since 4.2 (D4): the zone is the right end, recoveries are out, and the label says what it measures. Fouls are out because we can't see them (noted on the page). |
+| **Lost in own third** and "N giveaways in your own third" | Incomplete passes that started in the side's own third (`turnovers_by_third`, line 1151). Unknown results are left out. The half-time remark shows at 5 or more. | Not defined. Opta's nearest is "high turnovers", which goes the other way: possessions won within 40 m of the opponent's goal. | **Ours.** Undercounts, because unknowns are left out. |
 
 ## Team shape ("Where each team stood", Team block)
 
@@ -147,17 +149,17 @@ figures left out.
 
 ## Keepers ("Stats by position", keeper rows)
 
-From `pitchiq/keeper.py`. `identify_keepers` (line 166) takes a track as a
+From `pitchiq/keeper.py`. `identify_keepers` (line 172) takes a track as a
 keeper when at least 75% of its sightings are within 25 m of the goal its team
 defends (lines 28–36), unless a person named the keepers.
 
 | Stat | Our rule | Standard | Verdict |
 |---|---|---|---|
-| **Saves** | Opponent shots with outcome saved (`_count_shots`). **Hidden on the pages since 4.2** (D7). | Opta and StatsBomb: a keeper stops a shot that was on target. | **Differs.** It rests on the broken shot rule, so it's near zero by construction. 4.4. |
-| **Save percentage** | Saves / (saves + goals conceded on video). **Hidden on the pages since 4.2** (D7). | The usual saves / shots on target faced. | **Differs**, for the same reason. |
-| **Claims** | Any cross followed by a keeper event within 2 s (line 276). | StatsBomb: "Collected", the keeper catches the ball. A punch is a separate type. | **Close.** No height, so a punch or a fumble also counts as a claim. |
-| **Sweeper actions**, **Furthest from goal** | Any keeper event outside the penalty area, and the furthest of them (line 262). | StatsBomb: "Keeper Sweeper", the keeper comes off the line to collect or clear. | **Close.** Routine passes outside the box count. |
-| **Distributions**, **Kick / Punt / Throw accuracy**, **Average kick / punt** | Keeper passes. A throw is 25 m or less with no hold. A punt is 40 m or more after a hold of at least 1.5 s; the hold is the keeper's touches in the 4 s before the ball left, / 10 (`_hold_s`, `keeper.py` line 296), a proxy. Completed = the next touch is a teammate's; an unseen result is left out of the accuracy, by the Pass accuracy rule (line 331). | Opta: keeper throws are not passes. StatsBomb: passes by body part (keeper throw, drop kick). | **Close** since 4.2 (D1). The hold proxy decides throw against punt. |
+| **Saves** | Opponent shots with outcome saved (`_count_shots`, line 259). **Hidden on the pages since 4.2** (D7). | Opta and StatsBomb: a keeper stops a shot that was on target. | **Close** since 4.4, but undercounts: the strike and the keeper's touch must both be seen. |
+| **Save percentage** | Saves / (saves + goals conceded), goals conceded from the kick-offs since 4.4 (`keeper_reports`, line 248). **Hidden on the pages since 4.2** (D7). | The usual saves / shots on target faced. | **Differs.** Saves undercount and goals conceded don't, so it reads low. |
+| **Claims** | Any cross followed by a keeper event within 2 s (line 290). | StatsBomb: "Collected", the keeper catches the ball. A punch is a separate type. | **Close.** No height, so a punch or a fumble also counts as a claim. |
+| **Sweeper actions**, **Furthest from goal** | Any keeper event outside the penalty area, and the furthest of them (line 276). | StatsBomb: "Keeper Sweeper", the keeper comes off the line to collect or clear. | **Close.** Routine passes outside the box count. |
+| **Distributions**, **Kick / Punt / Throw accuracy**, **Average kick / punt** | Keeper passes. A throw is 25 m or less with no hold. A punt is 40 m or more after a hold of at least 1.5 s; the hold is the keeper's touches in the 4 s before the ball left, / 10 (`_hold_s`, `keeper.py` line 304), a proxy. Completed = the next touch is a teammate's; an unseen result is left out of the accuracy, by the Pass accuracy rule (line 339). | Opta: keeper throws are not passes. StatsBomb: passes by body part (keeper throw, drop kick). | **Close** since 4.2 (D1). The hold proxy decides throw against punt. |
 
 ## Running (Players table, player page, season tiles, form chart)
 
@@ -205,11 +207,13 @@ These go to the steps named:
   - PPDA counts the wrong end of the pitch, and its label says "per tackle".
   - The positions block uses per 90, against 80 everywhere else.
   - The camera-moved warning fires on the panning camera.
-- **4.4, shots:**
-  - Only shots seen crossing the line between the posts count.
-  - Every shot is on target.
-  - An untouched shot is a goal.
-  - Saves and save percentage rest on the same rule.
+- **4.4, shots** (fixed in 4.4):
+  - Only shots seen crossing the line between the posts counted. Now a ball
+    last seen within 3 m of the line, heading between the posts, counts too.
+  - Every shot was on target. Now only saves and goals are.
+  - An untouched shot was a goal. Now it is unknown, and goals come from
+    kick-offs.
+  - Saves and save percentage rested on the same rule.
 - **Can't, whatever we code:**
   - Aerial duels, headers (they need the coach's tag), over the bar, claims
     against punches, fouls, offside and restarts. The last four are tagged.
@@ -240,6 +244,34 @@ and the longest is 23 m. The long balls are the ones whose result is never seen,
 because the ball is lost in flight. Recomputed from the events by hand, the counts
 match (8 progressive passes, 1 entry). These figures are floors until the ball's
 landing is seen more often (4.4, 4.5).
+
+## 4.4 on Woodbridge, before and after
+
+The wbt stats step run again with goals from kick-offs and the shot fixes
+(`PitchIQ-data/s4-4`: `run_after.sh`, `compare.py`, `compare.json`). The before is
+the 4.2 run (`s4-2/after/wbt_report.json`, schema 18).
+
+| Figure | Ours (lighter, SB) | Theirs (WB) |
+|---|---|---|
+| Goals | 0 -> 3 | 0 -> 2 |
+| Shots, all on target | 0 -> 2 | 0 -> 1 |
+| Expected goals | none -> 0.17 | none -> 0.03 |
+| Keeper, first half | 0 shots faced | 1 faced, 1 save, 1 conceded |
+| Keeper, second half | 1 faced, 0 saves, 2 conceded | 1 faced, 0 saves, 2 conceded |
+
+The score now reads 3-2, the real one, so the pipeline's own score check
+(`run_checks.goals`) agrees with the scoreboard where it read 0-0. Each goal is
+the kick-off after it, named for the right team all five times. The three shots
+were checked on the video: a save at 31:54, and the strikes behind the goals at
+71:56 and 106:13, which are linked to them. The other three goals have no shot
+seen, so they have no place and no xG.
+
+On the eight dev halves (the older hybrid ball, which blanks dead balls, so no
+kick-offs there) shots went from 2 to 3. The new one, eb2 123:55, is a real strike
+the keeper dived at. The only other new find, co2 104:48, was a long ball from
+39 m that rolled to the keeper, and the 35 m cap drops it. The speed gate of 3 was
+set while looking at wbt's second-half goals, and that half is the held-out wb2
+video, so the wbt shot count is not a clean score.
 
 ## Decisions
 

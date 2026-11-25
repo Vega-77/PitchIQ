@@ -164,14 +164,16 @@ class TestEvents:
         assert strike.track_id == 100 + SHOOTER
         assert strike.speed_after_ph_s > SHOT_SPEED_PH_S
 
-    def test_the_shot_is_a_goal_at_the_end_that_team_attacks(self, calibrated):
+    def test_the_shot_is_at_the_end_that_team_attacks(self, calibrated):
         shots = _shots(calibrated)
         assert len(shots) == 1
         shot = shots[0]
         assert shot.team == TEAM_B
         assert calibrated.attacking_ends[TEAM_B] == 'left'
-        assert shot.outcome == 'goal'
-        assert shot.on_target is True
+        # Nobody touched it after the strike. A goal is read from the kick-off that
+        # follows (`kickoffs.py`), and this clip has none, so the outcome is unknown.
+        assert shot.outcome == 'unknown'
+        assert shot.on_target is False
 
     def test_the_shot_is_placed_on_the_pitch(self, calibrated):
         shot = _shots(calibrated)[0]

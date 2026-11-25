@@ -22,7 +22,7 @@ Rules that hold across all of it:
 
 - **Keys are never renamed.** Fields can be added. A change of meaning bumps
   `SCHEMA_VERSION` in `pitchiq/report_export.py`, whose comment block lists every
-  version and why it changed. The current version is 18.
+  version and why it changed. The current version is 19.
 - **Absent is not zero.** A figure nothing could measure is `null`, never `0`.
   Every page renders `null` as a dash. A key that is spelt wrong also reads as
   `undefined`, which is why the seam tests below exist.
@@ -64,6 +64,8 @@ Top level, from `report_export.build_report_json` (written by
 | `keepers` | list | per keeper: saves, shots faced, claims, distributions, sweeper actions, ... |
 | `events` | list | `event_id`, `type`, `timestamp_s`, `frame_index`, `track_id`, `team`, `start_m`, `end_m`, `distance_m`, `confidence`, `in_play`, `tags` |
 | `touches` | list | `timestamp_s`, `track_id`, `team`, `confidence`, `observed` |
+| `kickoffs` | list or null | every kick-off found: `timestamp_s`, `end_s`, `kicking_team` (null without a calibration, and in a map-only report) |
+| `goals` | list or null | each goal read from a kick-off: `team` (the scorers), `kickoff_s`, and `shot_event_id` with `timestamp_s` of the shot it came from, both null when no shot was found |
 | `reconciliation` | dict or null | where the tag log and the pipeline disagree (needs a tag log) |
 | `processing_s` | float | wall-clock seconds of the run |
 
@@ -85,7 +87,16 @@ unseen: `pitchiq/events.py::known_rate` in Python, `passRate` in
 is null without a calibration. `progressive_passes`, `final_third_entries` and
 `box_entries` count completed passes. `ppda` counts the zone outside the pressing
 team's own defensive third. Shots on target, saves and save percentage are still
-published but hidden on the pages until session step 4.4 (`SHOT_RESULTS_SHOWN`).
+published but hidden on the pages until session step 4.6 sets their bar
+(`SHOT_RESULTS_SHOWN`).
+
+Version 19 (session step 4.4) reads goals from kick-offs (`pitchiq/kickoffs.py`): a
+kick-off in the middle of a half is a goal for the team that did not take it. A team's
+`goals` and a keeper's `goals_conceded` count those, not shots whose ball went in. A
+shot nobody is seen touching has outcome `unknown`, not `goal`; only saves and goals are
+on target. A ball last seen within 3 m of the line heading between the posts counts as
+a shot, struck at 3 player heights a second or more, from no more than 35 m out. A
+shot followed within 2.5 s by a teammate's shot is kept once.
 
 `tests/test_quality_seam.py`, `test_teams_seam.py`, `test_keepers_seam.py`,
 `test_events_seam.py`, `test_identity_seam.py` and `test_reconcile_seam.py` each

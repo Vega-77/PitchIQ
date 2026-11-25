@@ -167,8 +167,17 @@ DIRECTION_DEADZONE_DEG = 30.0
 # shot.
 SHOT_LOOKAHEAD_S = 2.5
 
-# A shot has to actually be struck. In player heights per second.
-SHOT_SPEED_PH_S = 6.0
+# A shot has to actually be struck. In player heights per second, measured over the
+# ball's next sightings, so it reads low when the ball is lost straight after (in a crowded
+# box, at the posts). Woodbridge's two goals with a strike found read 3.3 and 3.5 against a
+# real 15 m/s or more, and a dribble touch read 1.4. Was 6.0 until session step 4.4.
+SHOT_SPEED_PH_S = 3.0
+
+# From further out, a ball heading for the goal is a long ball far more often than a shot:
+# 0.88% of the 55,891 StatsBomb shots the xG model was trained on (0.19% of their goals)
+# come from beyond 35 m. The one dev find from there, co2 104:48 at 39 m, was a long ball
+# that rolled to the keeper. Session step 4.4.
+SHOT_MAX_DISTANCE_M = 35.0
 
 # A defender touching the ball this close to the shooter blocked it rather than
 # saving or clearing it.
@@ -614,6 +623,10 @@ def derive_events(
             keeper_tracks,
             ordered[index + 1 :],
         )
+        if shot is not None and _struck_again(
+            current, following, touches, table, pitch, attacking_end, keeper_tracks, ordered[index + 2 :]
+        ):
+            shot = None
         if shot is not None:
             log.events.append(shot)
             continue
@@ -1004,8 +1017,11 @@ def _as_shot(
     if end_m is None:
         return None
 
-    if not zones.enters_goal_mouth(pitch, touch.ball_m, end_m, attacking_end):
+    if not zones.reaches_goal_mouth(pitch, touch.ball_m, end_m, attacking_end):
         return None
+    distance_m = zones.distance_to_goal(pitch, touch.ball_m[0], touch.ball_m[1], attacking_end)
+    if distance_m > SHOT_MAX_DISTANCE_M:
+        return None  # a long ball, not a shot
 
     # How fast the ball left the foot, not how far it got before someone else
     # touched it. Those differ most for exactly the shots worth catching: a
@@ -1039,14 +1055,40 @@ def _as_shot(
         else (),
         outcome=outcome,
         on_target=on_target,
-        distance_to_goal_m=zones.distance_to_goal(
-            pitch, touch.ball_m[0], touch.ball_m[1], attacking_end
-        ),
+        distance_to_goal_m=distance_m,
         angle_to_goal_rad=zones.angle_to_goal(
             pitch, touch.ball_m[0], touch.ball_m[1], attacking_end
         ),
         under_pressure=pressure > 0,
         pressure_count=pressure,
+    )
+
+
+def _struck_again(
+    touch: Touch,
+    following: Touch | None,
+    touches: TouchSequence,
+    table: FrameTable,
+    pitch: Pitch,
+    attacking_end,
+    keeper_tracks: set[int],
+    later: list[Touch],
+) -> bool:
+    """Whether the next touch, a teammate's within SHOT_LOOKAHEAD_S, is a shot itself.
+
+    Both touches then see the same ball reach the mouth, and the later one is the strike:
+    one shot read twice (a player whose track split at the moment of the kick, as at
+    Woodbridge 71:52), or a pass and the shot it set up. Either way it is one shot.
+    """
+    if following is None or following.team != touch.team:
+        return False
+    if following.timestamp_s - touch.timestamp_s > SHOT_LOOKAHEAD_S:
+        return False
+    return (
+        _as_shot(
+            following, None, touches, table, pitch, attacking_end(following.team), keeper_tracks, later
+        )
+        is not None
     )
 
 
@@ -1073,13 +1115,17 @@ def _shot_outcome(
     attacking_end: str,
     keeper_tracks: set[int],
 ) -> tuple[str, bool]:
-    """Goal, saved, blocked or off target.
+    """Saved, blocked or unknown, and whether it was on target.
 
-    On-target here means the ball's ground path crossed the line between the
-    posts. Height is not modelled, so a shot over the bar traces the same path
-    as one in the top corner and counts as on target — which inflates save
-    percentage. Stated on the way past because that is a number people read
-    closely.
+    Only what the touches show. A keeper getting to it is a save, on target. An
+    opponent within BLOCK_DISTANCE_M of the shooter blocked it, which Opta and
+    StatsBomb count as not on target. Anything else is unknown. Nobody touching it
+    is unknown too, not a goal: on one camera the ball is lost near the line far more
+    often than it goes in, and the goals come from the kick-off after them instead
+    (`kickoffs.link_goals`, which turns the scoring shot's outcome into a goal).
+    Height is not modelled, so a shot over the bar that the keeper never touched
+    reads exactly like one into the net. Until session step 4.4 every shot was on
+    target and an untouched one was a goal.
     """
     for other in later:
         if other.timestamp_s - touch.timestamp_s > SHOT_LOOKAHEAD_S:
@@ -1092,11 +1138,11 @@ def _shot_outcome(
 
         if other.team != touch.team and other.ball_m and touch.ball_m:
             if math.dist(touch.ball_m, other.ball_m) <= BLOCK_DISTANCE_M:
-                return (BLOCKED, True)
-        # Somebody else got to it before it crossed the line.
-        return (OFF_TARGET, True)
+                return (BLOCKED, False)
+        # Somebody else got to it first: a teammate, or an opponent nearer the goal.
+        return (UNKNOWN_OUTCOME, False)
 
-    return (GOAL, True)
+    return (UNKNOWN_OUTCOME, False)
 
 
 # ---------------------------------------------------------------- rollups

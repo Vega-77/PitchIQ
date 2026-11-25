@@ -149,7 +149,21 @@ from .teams import TEAM_A, TEAM_B
 #       the wrong end before; actions are tackles, interceptions and duels (no
 #       recoveries).
 #     * The camera-moved warning is not written for a panning camera's report.
-SCHEMA_VERSION = 18
+# 19: goals from kick-offs, and the shot rule's fixes (session step 4.4, `kickoffs.py`).
+#     * `goals` and `kickoffs` at the top level: every kick-off found ({timestamp_s,
+#       end_s, kicking_team}), and each goal read from one ({team, kickoff_s,
+#       shot_event_id, timestamp_s}, the shot's id and time null when no shot was found).
+#       Null, not empty, without a calibration.
+#     * A team's `goals` counts those goals, not the shots with outcome goal. The goals
+#       with no shot found are the top-level ones whose `shot_event_id` is null.
+#       A keeper's `goals_conceded` is the opponents' goals the same way.
+#     * Shots: a ball last seen within 3 m of the line, on a path into the mouth, counts
+#       (`zones.reaches_goal_mouth`); the strike needs 3 player heights a second, not 6;
+#       a shot followed within 2.5 s by a teammate's shot is the same one, kept once.
+#     * Shot `outcome`: an untouched shot is `unknown` (not `goal`), and so is one a
+#       teammate or a far opponent touched (not `off_target`). A goal's shot becomes `goal`
+#       from the kick-off. `on_target` is true only for `goal` and `saved`.
+SCHEMA_VERSION = 19
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.
@@ -399,6 +413,7 @@ def team_stats(
     attacking_end: str | None = None,
     opponent_attacking_end: str | None = None,
     span_s: tuple[float, float] | None = None,
+    goals: list | None = None,
 ) -> TeamStats:
     """Aggregate one team's events.
 
@@ -406,6 +421,9 @@ def team_stats(
     Without metres they are not zero — nobody counted them. The blocks measured
     from tracking rather than events (possession, shape, territory, phase of
     play, drift) are attached by `build_report_json`, not counted here.
+
+    `goals` are the run's `kickoffs.Goal`s. When given they are the team's goals,
+    whether or not a shot was found for each; without them, the shots marked goal.
     """
     stats = TeamStats(team=team)
     passes = log.passes(team)
@@ -451,7 +469,10 @@ def team_stats(
         shots = log.shots(team)
         stats.shots = len(shots)
         stats.shots_on_target = sum(1 for s in shots if s.on_target)
-        stats.goals = sum(1 for s in shots if s.outcome == GOAL)
+        if goals is None:
+            stats.goals = sum(1 for s in shots if s.outcome == GOAL)
+        else:
+            stats.goals = sum(1 for g in goals if g.team == team)
         scored = [s.xg for s in shots if s.xg is not None]
         stats.xg = sum(scored) if scored else None
         stats.shot_map = shot_marks(shots, attacking_end, pitch)
@@ -771,6 +792,7 @@ def build_report_json(
             attacking_end=ends.get(team),
             opponent_attacking_end=ends.get(other),
             span_s=span,
+            goals=getattr(report, 'goals', None),
         )
         stats.possession_pct = possession.share(team) if possession else None
         stats.shape = (report.shape or {}).get(team) or {}
@@ -833,6 +855,9 @@ def build_report_json(
         'teams': teams,
         'tracks': [t.to_json() for t in tracks],
         'keepers': [k.to_json() for k in report.keeper_stats],
+        # The goals, from the kick-offs after them, and the kick-offs (`kickoffs.py`).
+        'goals': _listed(getattr(report, 'goals', None)),
+        'kickoffs': _listed(getattr(report, 'kickoffs', None)),
         'clusters': [c.to_json() for c in report.clusters],
         # Every verdict, including the ones that changed nothing. An exclusion
         # that cannot be audited is indistinguishable from a bug.
@@ -851,6 +876,11 @@ def build_report_json(
         data['touches'] = log.to_json(include_touches=True).get('touches', [])
 
     return data
+
+
+def _listed(items: list | None) -> list[dict] | None:
+    """Each item's JSON, or None when the list was never made (no calibration)."""
+    return None if items is None else [item.to_json() for item in items]
 
 
 def _quality(report, log: EventLog) -> dict:
@@ -1067,6 +1097,8 @@ def map_report_json(
         'participants': [],
         'reconciliation': None,
         'events': [],
+        'goals': None,
+        'kickoffs': None,
     }
 
 

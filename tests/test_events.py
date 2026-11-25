@@ -25,10 +25,8 @@ from pitchiq.events import (
     CARRY,
     COMPLETED,
     DUEL,
-    GOAL,
     INCOMPLETE,
     INTERCEPTION,
-    OFF_TARGET,
     PASS,
     RECOVERY,
     SAVED,
@@ -461,28 +459,31 @@ class TestCalibrated:
 
 
 class TestShots(TestCalibrated):
-    def strike(self, x_m=95.0, y_m=MID_Y, then=None, speed_after=20.0):
+    def strike(self, x_m=95.0, y_m=MID_Y, then=None, speed_after=20.0, to=None):
         """A hard touch near goal, followed by the ball crossing the line.
 
         `speed_after` is what makes it a shot rather than a roll — the ball's
         speed leaving the foot, in player heights per second. Twenty is a
-        firmly struck ball: 1.8m per player height, so about 36 m/s.
+        firmly struck ball: 1.8m per player height, so about 36 m/s. `to` is
+        where the ball is last seen, (x, y) in metres; by default a metre past
+        the line, in line with the touch.
         """
         touches = [self.at(0.0, 7, TEAM_A, x_m, y_m, speed_after=speed_after)]
         touches.extend(then or [])
         calibration = identity_calibration(self.SCALE_PX_PER_M)
         table = table_for(touches, calibration=calibration)
 
-        # The ball travels on past the touch and over the goal line.
+        # The ball travels on past the touch to `to`, over the goal line by default.
+        to_x, to_y = to or (L + 1.0, y_m)
         for step in range(1, 20):
             t = step / FPS
-            x = x_m + (L + 1.0 - x_m) * step / 12.0
+            share = min(step / 12.0, 1.0)
             table.records.append(
                 FrameRecord(
                     frame_index=int(t * FPS) + 1,
                     timestamp_s=t,
                     players=np.empty((0, 6), dtype=np.float32),
-                    ball_xy=self.px(min(x, L + 1.0), y_m),
+                    ball_xy=self.px(x_m + (to_x - x_m) * share, y_m + (to_y - y_m) * share),
                     ball_observed=True,
                 )
             )
@@ -507,22 +508,65 @@ class TestShots(TestCalibrated):
         assert len(shots) == 1
         assert shots[0].track_id == 7
 
-    def test_an_untouched_shot_that_crosses_the_line_is_a_goal(self):
+    def test_an_untouched_shot_is_not_a_goal_by_itself(self):
+        """The ball is lost near the line far more often than it goes in; the kick-off after a
+        goal is what says it went in (`kickoffs.link_goals`)."""
         touches, table = self.strike()
-        assert self.run(touches, table).shots()[0].outcome == GOAL
+        shot = self.run(touches, table).shots()[0]
+        assert (shot.outcome, shot.on_target) == (UNKNOWN_OUTCOME, False)
 
-    def test_the_keeper_getting_to_it_is_a_save(self):
+    def test_the_keeper_getting_to_it_is_a_save_on_target(self):
         touches, table = self.strike(then=[self.at(0.3, 30, TEAM_B, L - 1.0, MID_Y)])
-        log = self.run(touches, table, keeper_tracks={30})
-        assert log.shots()[0].outcome == SAVED
+        shot = self.run(touches, table, keeper_tracks={30}).shots()[0]
+        assert (shot.outcome, shot.on_target) == (SAVED, True)
 
-    def test_a_defender_close_to_the_shooter_blocks_it(self):
+    def test_a_defender_close_to_the_shooter_blocks_it_off_target(self):
         touches, table = self.strike(then=[self.at(0.2, 20, TEAM_B, 97.0, MID_Y)])
-        assert self.run(touches, table).shots()[0].outcome == BLOCKED
+        shot = self.run(touches, table).shots()[0]
+        assert (shot.outcome, shot.on_target) == (BLOCKED, False)
 
     def test_a_defender_far_away_did_not_block_it(self):
         touches, table = self.strike(then=[self.at(0.5, 20, TEAM_B, 60.0, MID_Y)])
-        assert self.run(touches, table).shots()[0].outcome == OFF_TARGET
+        shot = self.run(touches, table).shots()[0]
+        assert (shot.outcome, shot.on_target) == (UNKNOWN_OUTCOME, False)
+
+    def test_a_ball_last_seen_just_short_of_the_line_heading_in_is_a_shot(self):
+        """Woodbridge 106:13: the scoring strike was last seen 1.6 m short of the line."""
+        touches, table = self.strike(to=(L - 2.0, MID_Y + 1.0))
+        assert len(self.run(touches, table).shots()) == 1
+
+    def test_a_ball_last_seen_short_of_the_line_heading_wide_is_not(self):
+        touches, table = self.strike(to=(L - 2.0, MID_Y + 15.0))
+        assert self.run(touches, table).shots() == []
+
+    def test_a_ball_stopping_well_short_of_the_line_is_not(self):
+        touches, table = self.strike(to=(L - 6.0, MID_Y))
+        assert self.run(touches, table).shots() == []
+
+    def test_a_ball_struck_from_beyond_35_m_is_a_long_ball(self):
+        """co2 104:48: a ball from 39 m rolled to the keeper."""
+        touches, table = self.strike(x_m=L - 38.0)
+        assert self.run(touches, table).shots() == []
+
+    def test_a_ball_struck_from_30_m_is_still_a_shot(self):
+        touches, table = self.strike(x_m=L - 30.0)
+        assert len(self.run(touches, table).shots()) == 1
+
+    def test_a_ball_struck_at_three_player_heights_a_second_counts(self):
+        touches, table = self.strike(speed_after=3.5)
+        assert len(self.run(touches, table).shots()) == 1
+
+    def test_a_touch_rolled_towards_goal_is_not_a_shot(self):
+        """Woodbridge 67:33: a dribble touch at 1.4 player heights a second."""
+        touches, table = self.strike(speed_after=1.4)
+        assert self.run(touches, table).shots() == []
+
+    def test_one_strike_read_as_two_teammates_is_one_shot(self):
+        """Woodbridge 71:52: the scorer's track split at the kick, and both pieces "shot"."""
+        second = self.at(0.3, 8, TEAM_A, 96.0, MID_Y, speed_after=20.0)
+        touches, table = self.strike(then=[second])
+        shots = self.run(touches, table).shots()
+        assert [s.track_id for s in shots] == [8]
 
     def test_distance_and_angle_are_measured_from_the_attacked_goal(self):
         touches, table = self.strike(x_m=L - 20.0)

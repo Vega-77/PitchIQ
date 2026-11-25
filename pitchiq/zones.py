@@ -227,6 +227,42 @@ def enters_goal_mouth(
     return centre_y - half <= y <= centre_y + half
 
 
+# A ball last seen this close to the goal line, on a path into the mouth, reached it.
+GOAL_MOUTH_REACH_M = 3.0
+
+
+def reaches_goal_mouth(
+    pitch: Pitch,
+    start_m: tuple[float, float],
+    end_m: tuple[float, float],
+    end: str,
+    reach_m: float = GOAL_MOUTH_REACH_M,
+) -> bool:
+    """Whether the segment crosses the goal line between the posts, or stops within
+    `reach_m` of the line on a path that would.
+
+    One fixed camera loses the ball most often in exactly that last stride. The keeper,
+    the posts, the net and the players in the six-yard box are what hide it, so a save or a
+    goal tends to be last seen just short of the line. Woodbridge's goals had the ball
+    placed in only 9-26% of the 45 s around them, and one scoring strike was last seen
+    1.6 m short. The path so far, carried on to the line, is where the ball was going.
+    Height is no more modelled here than in `enters_goal_mouth`.
+    """
+    if enters_goal_mouth(pitch, start_m, end_m, end):
+        return True
+    _check_end(end)
+    line_x = 0.0 if end == 'left' else pitch.length_m
+    x0, y0 = start_m
+    x1, y1 = end_m
+    if abs(x1 - line_x) > reach_m or x1 == x0:
+        return False
+    if (x1 - x0) * (line_x - x0) <= 0:
+        return False  # heading away from this line
+    y = y0 + (line_x - x0) / (x1 - x0) * (y1 - y0)
+    half = pitch.goal_width_m / 2
+    return pitch.width_m / 2 - half <= y <= pitch.width_m / 2 + half
+
+
 def leaves_play(
     pitch: Pitch, start_m: tuple[float, float], end_m: tuple[float, float]
 ) -> str | None:

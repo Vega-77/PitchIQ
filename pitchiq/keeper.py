@@ -227,8 +227,14 @@ def keeper_reports(
     keepers: KeeperAssignment,
     pitch: Pitch,
     defending_end_of_team: dict[str, str],
+    goals: list | None = None,
 ) -> list[KeeperReport]:
-    """Everything the event log can say about each goalkeeper."""
+    """Everything the event log can say about each goalkeeper.
+
+    `goals` are `kickoffs.Goal`s. When given, goals conceded are counted from them,
+    because most goals have no shot found and a keeper's goals conceded is the
+    opponents' goals, whether the shot was seen or not.
+    """
     reports: list[KeeperReport] = []
 
     for team, tracks in sorted(keepers.by_team.items()):
@@ -238,6 +244,8 @@ def keeper_reports(
         report = KeeperReport(team=team, track_ids=sorted(tracks))
 
         _count_shots(log, report, team, tracks)
+        if goals is not None:
+            report.goals_conceded = sum(1 for g in goals if g.team != team)
         if end is not None:
             report.end_known = True
             _count_positional(log, report, pitch, tracks, end)

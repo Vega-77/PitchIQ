@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from ._util import round_or_none
 from . import zones
+from .kickoffs import GOAL_LOOKBACK_S
 from .phases import VideoClock, clock_of
 
 # A tagger taps a goal after the ball crosses the line, usually after watching
@@ -260,6 +261,7 @@ def reconcile(
     clock: VideoClock | None = None,
     goal_window_s: float = GOAL_WINDOW_S,
     stoppage_window_s: float = STOPPAGE_WINDOW_S,
+    goals=None,
 ) -> Reconciliation:
     """Compare what the pipeline derived against what somebody tagged.
 
@@ -267,16 +269,32 @@ def reconcile(
     returns it. Both halves degrade independently: no calibration means no ball
     exits and the goals are still compared; no tagged log at all means there is
     nothing to compare and the result is empty rather than wrong.
+
+    `goals` are `kickoffs.Goal`s, the pipeline's goals when given. One with its
+    shot found is compared at the shot. One without is known only from the
+    kick-off after it, so it matches a tagged goal in the GOAL_LOOKBACK_S before
+    that kick-off, and its time here is the kick-off's.
     """
     entries: list[Disagreement] = []
 
     # ---- goals ----
-    cv_goals = sorted(
-        e.timestamp_s for e in (log.events if log else []) if getattr(e, 'outcome', None) == GOAL
-    )
+    if goals is None:
+        cv_goals = sorted(
+            e.timestamp_s
+            for e in (log.events if log else [])
+            if getattr(e, 'outcome', None) == GOAL
+        )
+        kickoffs = []
+    else:
+        cv_goals = sorted(g.timestamp_s for g in goals if g.timestamp_s is not None)
+        kickoffs = sorted(g.kickoff_s for g in goals if g.timestamp_s is None)
     tag_goals = tagged_times(tag_entries, {GOAL}, clock)
 
     agreed, cv_only, tag_only = pair_up(cv_goals, tag_goals, goal_window_s)
+    half = GOAL_LOOKBACK_S / 2
+    by_kickoff, kickoff_only, tag_only = pair_up([k - half for k in kickoffs], tag_only, half)
+    agreed += [(cv_s + half, tag_s) for cv_s, tag_s in by_kickoff]
+    cv_only += [cv_s + half for cv_s in kickoff_only]
     for cv_s, tag_s in agreed:
         entries.append(Disagreement(GOAL, AGREED, cv_s=cv_s, tag_s=tag_s, tag_type=GOAL))
     for cv_s in cv_only:
