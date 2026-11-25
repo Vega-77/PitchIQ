@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .events import CARRY, GOAL, SAVED, EventLog, Pass
+from .events import CARRY, COMPLETED, GOAL, SAVED, UNKNOWN_OUTCOME, EventLog, Pass, known_rate
 from .frame_table import FrameTable
 from .pitch import Pitch
 from . import zones
@@ -37,6 +37,9 @@ MIN_TRACK_SIGHTINGS = 15
 
 # A hold long enough to mark a dead-ball restart rather than open play.
 HOLD_S = 1.5
+
+# How far back before a kick the keeper's touches count towards its hold.
+HOLD_WINDOW_S = 4.0
 
 # Distribution bands, in metres.
 THROW_MAX_M = 25.0
@@ -66,7 +69,8 @@ class KeeperDistribution:
     timestamp_s: float
     kind: str  # 'throw' | 'kick' | 'punt' | 'unknown'
     distance_m: float
-    completed: bool
+    # None when the video never saw where it went: neither found a teammate nor lost.
+    completed: bool | None
 
 
 @dataclass
@@ -100,11 +104,13 @@ class KeeperReport:
         return [d for d in self.distributions if d.kind == kind]
 
     def accuracy(self, kind: str) -> float | None:
-        """The completed share of distributions of `kind`, 0..1, or None if there were none."""
+        """The completed share of distributions of `kind` with a seen result, 0..1.
+
+        None if there were none, or too few results were seen (`events.known_rate`).
+        """
         held = self._of_kind(kind)
-        if not held:
-            return None
-        return sum(1 for d in held if d.completed) / len(held)
+        unknown = sum(1 for d in held if d.completed is None)
+        return known_rate(sum(1 for d in held if d.completed), len(held), unknown)
 
     def mean_distance_m(self, kind: str) -> float | None:
         """The mean length in metres of distributions of `kind`, or None if there were none."""
@@ -287,10 +293,27 @@ def _count_positional(
             report.claims += 1
 
 
-def _collect_distribution(log: EventLog, report: KeeperReport, tracks: set[int]) -> None:
-    """Throws, kicks and punts, and whether they found a teammate."""
-    holds = {e.timestamp_s: e for e in log.by_type(CARRY) if e.track_id in tracks}
+def _hold_s(log: EventLog, tracks: set[int], at_s: float) -> float:
+    """How long the keeper held the ball before playing it at `at_s`, in seconds.
 
+    Read off the keeper's own touches in the HOLD_WINDOW_S before the kick, a tenth of a
+    second each. Not off carries: a keeper holding the ball goes nowhere, and since the
+    owner's D3 a run under MIN_CARRY_M is not a carry. A log without its touches (one read
+    back from JSON) falls back to the carries it has.
+    """
+    if log.touches is not None:
+        times = [t.timestamp_s for t in log.touches if t.track_id in tracks]
+        held = sum(1 for t in times if 0 <= at_s - t <= HOLD_WINDOW_S)
+        return held / 10.0 if held >= 2 else 0.0
+    hold = 0.0
+    for carry in log.by_type(CARRY):
+        if carry.track_id in tracks and 0 <= at_s - carry.timestamp_s <= HOLD_WINDOW_S:
+            hold = max(hold, getattr(carry, 'touches', 0) / 10.0)
+    return hold
+
+
+def _collect_distribution(log: EventLog, report: KeeperReport, tracks: set[int]) -> None:
+    """Throws, kicks and punts, and whether they found a teammate (None: not seen)."""
     for event in log.events:
         if not isinstance(event, Pass) or event.track_id not in tracks:
             continue
@@ -298,17 +321,14 @@ def _collect_distribution(log: EventLog, report: KeeperReport, tracks: set[int])
             continue
 
         distance = math.dist(event.start_m, event.end_m)
-        hold = 0.0
-        for start, carry in holds.items():
-            if 0 <= event.timestamp_s - start <= 4.0:
-                hold = max(hold, getattr(carry, 'touches', 0) / 10.0)
+        hold = _hold_s(log, tracks, event.timestamp_s)
 
         report.distributions.append(
             KeeperDistribution(
                 timestamp_s=event.timestamp_s,
                 kind=_distribution_kind(distance, hold),
                 distance_m=distance,
-                completed=event.outcome == 'completed',
+                completed=None if event.outcome == UNKNOWN_OUTCOME else event.outcome == COMPLETED,
             )
         )
 

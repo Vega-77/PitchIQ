@@ -302,6 +302,10 @@ class TestWhatIsSaid:
     def test_no_motion_at_all_is_not_an_error(self):
         assert camera_warnings(None, calibrated=True) == []
 
+    def test_a_panning_camera_says_nothing(self):
+        """Fitted to every frame, a move invalidates nothing (38 false notes, 8 Nov)."""
+        assert camera_warnings(self.moved_at(60.0), calibrated=True, per_frame=True) == []
+
 
 class TestJson:
     def test_the_whole_thing_survives_json(self):

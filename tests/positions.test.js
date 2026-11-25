@@ -93,7 +93,7 @@ describe('positionHolders', () => {
 });
 
 describe('roleStatRows', () => {
-    test('reads the role row, distance per 90 included', () => {
+    test('reads the role row, distance per 80 included', () => {
         const rows = new Map(P.roleStatRows({
             minutes: 45, occupied_share: 0.98, players_mean: 1.04, touches: 31,
             passes_attempted: 20, passes_completed: 15, carries: 4, shots: 1, goals: 0,
@@ -102,8 +102,17 @@ describe('roleStatRows', () => {
         assert.equal(rows.get('Minutes filled'), '45 min');
         assert.equal(rows.get('Passes completed'), '15 of 20 (75%)');
         assert.equal(rows.get('Distance'), '4.5 km');
-        assert.equal(rows.get('Distance per 90 minutes there'), '9.0 km');
+        assert.equal(rows.get('Distance per 80 minutes there'), '8.0 km');
         assert.equal(rows.get('Seen by the camera, not guessed'), '71%');
+    });
+
+    test('the pass rate leaves out the passes with no visible result', () => {
+        const rows = new Map(P.roleStatRows({
+            minutes: 45, touches: 31, passes_attempted: 20, passes_completed: 15,
+            passes_unknown: 4, carries: 4, shots: 1, goals: 0,
+            defensive_actions: 6, distance_m: 4500,
+        }));
+        assert.equal(rows.get('Passes completed'), '15 of 20 (94%), 4 unseen');
     });
 
     test('a role nobody stood in has dashes, not zeros, where nothing was measured', () => {
@@ -112,7 +121,7 @@ describe('roleStatRows', () => {
             passes_attempted: 0, passes_completed: 0, carries: 0, shots: 0, goals: 0,
             defensive_actions: 0, distance_m: 0, seen_share: null,
         }));
-        assert.equal(rows.get('Distance per 90 minutes there'), '–');
+        assert.equal(rows.get('Distance per 80 minutes there'), '–');
         assert.equal(rows.get('Seen by the camera, not guessed'), '–');
         assert.equal(P.minutesText(0.4), '<1 min');
     });

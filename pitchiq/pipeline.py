@@ -418,8 +418,9 @@ def _event_line(events: EventLog) -> str:
 
     passes = events.passes()
     completed = sum(1 for p in passes if p.outcome == 'completed')
+    unknown = sum(1 for p in passes if p.outcome == 'unknown')
     return (
-        f'{len(passes)} passes ({completed} completed), '
+        f'{len(passes)} passes ({completed} completed, {unknown} unseen), '
         f'{len(events.shots())} shots, '
         f'{len(events.by_type(TACKLE, INTERCEPTION, RECOVERY, DUEL))} defensive, '
         f'{len(events.by_type(CARRY))} carries'
@@ -536,7 +537,7 @@ def analyse_match(
     if panned is not None:
         _hold_still(report, table, panned)
     _follow_the_ball(report, table, ball_candidates, panned)
-    _check_the_view(report, table, calibration)
+    _check_the_view(report, table, calibration, per_frame=panned is not None)
     _split_teams(report, table, colour_samples, context.ours_kit)
     if context.ours_kit and context.side_of_team is None:
         context = replace(context, side_of_team={TEAM_A: 'us', TEAM_B: 'them'})
@@ -751,7 +752,10 @@ def _follow_the_ball(
 
 
 def _check_the_view(
-    report: MatchReport, table: FrameTable, calibration: Calibration | None
+    report: MatchReport,
+    table: FrameTable,
+    calibration: Calibration | None,
+    per_frame: bool = False,
 ) -> None:
     """Did the camera hold still, and how much of the pitch was in it?
 
@@ -763,7 +767,7 @@ def _check_the_view(
     """
     with report.timings.stage('camera'):
         report.camera = detect_camera_shift(table)
-    report.warnings.extend(camera_warnings(report.camera, calibration is not None))
+    report.warnings.extend(camera_warnings(report.camera, calibration is not None, per_frame))
 
     if calibration is not None:
         report.coverage = pitch_coverage(calibration)

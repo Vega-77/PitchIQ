@@ -39,7 +39,9 @@ from .events import (
     INTERCEPTION,
     RECOVERY,
     TACKLE,
+    UNKNOWN_OUTCOME,
     EventLog,
+    known_rate,
     ppda,
     pressing_segments,
     turnovers_by_third,
@@ -132,7 +134,22 @@ from .teams import TEAM_A, TEAM_B
 #     roles (back, middle, front x left, centre, right), each with minutes, touches,
 #     passes, carries, defensive actions, distance, a heat map and who stood there when.
 #     Additive; null on a run without the map's half reports.
-SCHEMA_VERSION = 17
+# 18: the stat definitions the owner set on 24 Nov 2026 (docs/stat-dictionary.md,
+#     D1-D10; session step 4.2). Meanings change, keys stay:
+#     * `passes_unknown` per team, per track, per phase third and per position: passes
+#       whose result was never seen. `pass_accuracy` (and every rate built like it,
+#       keeper kick/punt/throw accuracy included) is completed over the passes with a
+#       seen result, and null when more than half went unseen (`events.known_rate`).
+#     * `carries` needs the ball moved 5 m or more (StatsBomb), so it is null, not 0,
+#       without a calibration.
+#     * `progressive_passes`: completed, from the attacking two thirds, ending at least
+#       25% closer to the goal (Opta). `final_third_entries` and `box_entries` count
+#       completed passes only. A switch is a ball across half the pitch's width.
+#     * `ppda`: the zone is outside the pressing team's own defensive third, which was
+#       the wrong end before; actions are tackles, interceptions and duels (no
+#       recoveries).
+#     * The camera-moved warning is not written for a panning camera's report.
+SCHEMA_VERSION = 18
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.
@@ -171,6 +188,8 @@ class TeamStats:
 
     passes_attempted: int = 0
     passes_completed: int = 0
+    # Passes whose result the video never saw: neither completed nor incomplete (D1).
+    passes_unknown: int = 0
     passes_by_length: dict[str, int] = field(default_factory=dict)
     passes_by_direction: dict[str, int] = field(default_factory=dict)
     progressive_passes: int | None = None
@@ -179,7 +198,8 @@ class TeamStats:
     switches: int | None = None
     crosses: int | None = None
 
-    carries: int = 0
+    # None without a calibration: a carry is a run of MIN_CARRY_M or more.
+    carries: int | None = 0
 
     shots: int | None = None
     shots_on_target: int | None = None
@@ -235,10 +255,12 @@ class TeamStats:
 
     @property
     def pass_accuracy(self) -> float | None:
-        """None when nothing was attempted. Zero would claim they all failed."""
-        if not self.passes_attempted:
-            return None
-        return self.passes_completed / self.passes_attempted
+        """Completed over passes with a seen result (`events.known_rate`).
+
+        None when nothing was attempted, since zero would claim they all failed, and when
+        too few results were seen to stand for the rest.
+        """
+        return known_rate(self.passes_completed, self.passes_attempted, self.passes_unknown)
 
     def to_json(self) -> dict:
         """This team's stats as a JSON-ready dict."""
@@ -248,6 +270,7 @@ class TeamStats:
             'touches': _num(self.touches),
             'passes_attempted': _num(self.passes_attempted),
             'passes_completed': _num(self.passes_completed),
+            'passes_unknown': _num(self.passes_unknown),
             'pass_accuracy': round_or_none(self.pass_accuracy, 3),
             'passes_by_length': {k: _num(v) for k, v in self.passes_by_length.items()},
             'passes_by_direction': {k: _num(v) for k, v in self.passes_by_direction.items()},
@@ -306,7 +329,8 @@ class TrackStats:
     touches: int = 0
     passes_attempted: int = 0
     passes_completed: int = 0
-    carries: int = 0
+    passes_unknown: int = 0
+    carries: int | None = 0
     shots: int | None = None
     goals: int | None = None
     xg: float | None = None
@@ -348,6 +372,7 @@ class TrackStats:
             'touches': _num(self.touches),
             'passes_attempted': _num(self.passes_attempted),
             'passes_completed': _num(self.passes_completed),
+            'passes_unknown': _num(self.passes_unknown),
             'pass_accuracy': round_or_none(self.pass_accuracy, 3),
             'carries': _num(self.carries),
             'shots': _num(self.shots),
@@ -387,8 +412,12 @@ def team_stats(
 
     stats.passes_attempted = len(passes)
     stats.passes_completed = sum(1 for p in passes if p.outcome == COMPLETED)
+    stats.passes_unknown = sum(1 for p in passes if p.outcome == UNKNOWN_OUTCOME)
     stats.touches = sum(1 for t in (log.touches or []) if t.team == team)
-    stats.carries = sum(1 for e in log.by_type(CARRY) if e.team == team)
+    # A carry needs metres to measure its length in; without them nobody counted.
+    stats.carries = (
+        sum(1 for e in log.by_type(CARRY) if e.team == team) if calibrated else None
+    )
 
     for name, kind in (
         ('tackles', TACKLE),
@@ -589,6 +618,8 @@ def track_stats(
                     stats.passes_attempted += 1
                     if event.outcome == COMPLETED:
                         stats.passes_completed += 1
+                    elif event.outcome == UNKNOWN_OUTCOME:
+                        stats.passes_unknown += 1
                 elif event.type == CARRY:
                     stats.carries += 1
                 elif event.type == TACKLE:
@@ -606,6 +637,8 @@ def track_stats(
         # A cluster is several tracks, so its touches arrive out of order.
         stats.touch_times_s.sort()
 
+        if not calibrated:
+            stats.carries = None  # a carry's length needs metres; nobody counted
         if calibrated:
             shots = [s for s in log.shots() if s.track_id in cluster.track_ids]
             stats.shots = len(shots)

@@ -28,17 +28,16 @@ DEFENSIVE_THIRD = 'defensive'
 MIDDLE_THIRD = 'middle'
 ATTACKING_THIRD = 'attacking'
 
-# Progressive-pass thresholds, in metres gained towards the goal. These are the
-# widely used Wyscout/Opta-style bands, and they are a *convention* rather than
-# a measured fact — a coach comparing our number to a broadcast graphic will
-# assume ours is broken if we invent our own. Named here so the choice is
-# visible rather than buried in an expression.
-PROGRESSIVE_OWN_HALF_M = 30.0
-PROGRESSIVE_CROSSING_HALFWAY_M = 15.0
-PROGRESSIVE_OPPONENT_HALF_M = 10.0
+# A progressive pass, as Opta defines it (the owner's D2): played in the attacking two
+# thirds, it ends at least this much closer to the centre of the goal than it started.
+# One published rule, so a coach can set our number beside a broadcast graphic. It
+# replaced banded 30/15/10 m gains on 24 Nov 2026.
+PROGRESSIVE_CLOSER_SHARE = 0.25
 
-# A switch of play: a ball moved this far across the pitch.
-SWITCH_LATERAL_M = 40.0
+# A switch of play: a ball moved across at least this share of the pitch's width
+# (StatsBomb; the owner's D9). Our pitches are 55-68 m wide, so a fixed 40 m was
+# 59-73% of them.
+SWITCH_WIDTH_SHARE = 0.5
 
 # How many defenders make a defensive line. Four matches the usual back four; a
 # side playing three at the back will read a metre or two deeper than it is.
@@ -269,36 +268,27 @@ def is_progressive(
     end_m: tuple[float, float],
     attacking_end: str,
 ) -> bool:
-    """Whether a pass counts as progressive under the usual banded thresholds.
+    """Whether a pass is progressive as Opta defines it.
 
-    The bands exist because 20 metres out of your own penalty area is a routine
-    ball, while 20 metres from the edge of their box is a chance. See the
-    PROGRESSIVE_* constants for the caveat about these being a convention.
+    Played from outside the passer's own defensive third, it ends at least
+    PROGRESSIVE_CLOSER_SHARE closer to the centre of the goal being attacked. The
+    share, not a fixed gain, is what makes 20 metres out of your own box routine and
+    20 metres from the edge of theirs a chance. Whether it was completed is the
+    caller's question (`events._tags`).
     """
     _check_end(attacking_end)
-    gained = progressive_distance(pitch, start_m, end_m, attacking_end)
-    if gained <= 0:
-        return False
-
-    halfway = pitch.length_m / 2
-
     # Distance from own goal line, measured along the direction of attack.
-    def forward(x: float) -> float:
-        return x if attacking_end == 'right' else pitch.length_m - x
-
-    start_forward = forward(start_m[0])
-    end_forward = forward(end_m[0])
-
-    if end_forward <= halfway:
-        return gained >= PROGRESSIVE_OWN_HALF_M
-    if start_forward < halfway:
-        return gained >= PROGRESSIVE_CROSSING_HALFWAY_M
-    return gained >= PROGRESSIVE_OPPONENT_HALF_M
+    start_forward = start_m[0] if attacking_end == 'right' else pitch.length_m - start_m[0]
+    if start_forward < pitch.length_m / 3:
+        return False
+    before = distance_to_goal(pitch, start_m[0], start_m[1], attacking_end)
+    after = distance_to_goal(pitch, end_m[0], end_m[1], attacking_end)
+    return after <= before * (1 - PROGRESSIVE_CLOSER_SHARE)
 
 
-def is_switch(start_m: tuple[float, float], end_m: tuple[float, float]) -> bool:
-    """A ball moved a long way across the pitch. Direction-agnostic by nature."""
-    return abs(end_m[1] - start_m[1]) >= SWITCH_LATERAL_M
+def is_switch(pitch: Pitch, start_m: tuple[float, float], end_m: tuple[float, float]) -> bool:
+    """A ball moved across at least half the pitch's width. Direction-agnostic by nature."""
+    return abs(end_m[1] - start_m[1]) >= pitch.width_m * SWITCH_WIDTH_SHARE
 
 
 def is_cross(

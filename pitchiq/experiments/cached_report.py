@@ -48,7 +48,7 @@ import numpy as np
 
 from pitchiq.cli.event_report import load_tag_log, load_video_timing
 from pitchiq.detector import CLASS_PERSON
-from pitchiq.events import MIN_PRESSING_ACTIONS
+from pitchiq.events import MIN_PRESSING_ACTIONS, known_rate
 from pitchiq.experiments.player_lab import _paths
 from pitchiq.map_table import HalfTable
 from pitchiq.panning_camera import PannedCamera
@@ -210,7 +210,7 @@ def run_half_video(args) -> int:
 # ---------------------------------------------------------------- merging
 
 COUNTS = (
-    'touches', 'passes_attempted', 'passes_completed', 'progressive_passes',
+    'touches', 'passes_attempted', 'passes_completed', 'passes_unknown', 'progressive_passes',
     'final_third_entries', 'box_entries', 'switches', 'crosses', 'carries', 'shots',
     'shots_on_target', 'goals', 'xg', 'tackles', 'interceptions', 'recoveries', 'duels',
 )  # fmt: skip
@@ -314,11 +314,12 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
             t[key] = None
             for s in sides:
                 t[key] = _add(t[key], s.get(key))
-        t['pass_accuracy'] = (
-            round(t['passes_completed'] / t['passes_attempted'], 3)
-            if t.get('passes_attempted')
-            else None
+        rate = known_rate(
+            t.get('passes_completed') or 0,
+            t.get('passes_attempted') or 0,
+            t.get('passes_unknown') or 0,
         )
+        t['pass_accuracy'] = round(rate, 3) if rate is not None else None
         t['possession_pct'] = _wmean([s.get('possession_pct') for s in sides], durations)
         possessed = [(s.get('possession_pct') or 0) * d for s, d in zip(sides, durations)]
         t['territory'] = _wmean([s.get('territory') for s in sides], possessed)

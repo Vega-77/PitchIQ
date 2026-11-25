@@ -339,6 +339,7 @@ def _empty_role() -> dict:
         'touches': 0,
         'passes_attempted': 0,
         'passes_completed': 0,
+        'passes_unknown': 0,
         'carries': 0,
         'shots': 0,
         'goals': 0,
@@ -421,6 +422,7 @@ def half_block(
         if kind == 'pass':
             row['passes_attempted'] += 1
             row['passes_completed'] += int(e.get('outcome') == 'completed')
+            row['passes_unknown'] += int(e.get('outcome') == 'unknown')
         elif kind == 'carry':
             row['carries'] += 1
         elif kind == 'shot':
@@ -477,6 +479,7 @@ COUNT_KEYS = (
     'touches',
     'passes_attempted',
     'passes_completed',
+    'passes_unknown',
     'carries',
     'shots',
     'goals',

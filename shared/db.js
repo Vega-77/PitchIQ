@@ -7,14 +7,14 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=156';
-import { EVENT_TYPES } from './events.js?v=156';
+import { db } from './firebase-init.js?v=157';
+import { EVENT_TYPES } from './events.js?v=157';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes,
-} from './report.js?v=156';
+} from './report.js?v=157';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -1010,6 +1010,7 @@ export function seasonTotals(reports) {
         cvTouches: acc.cvTouches + (r.cvTouches || 0),
         cvPassesAttempted: acc.cvPassesAttempted + (r.cvPassesAttempted || 0),
         cvPassesCompleted: acc.cvPassesCompleted + (r.cvPassesCompleted || 0),
+        cvPassesUnknown: acc.cvPassesUnknown + (r.cvPassesUnknown || 0),
         cvCarries: acc.cvCarries + (r.cvCarries || 0),
         cvTackles: acc.cvTackles + (r.cvTackles || 0),
         cvInterceptions: acc.cvInterceptions + (r.cvInterceptions || 0),
@@ -1031,6 +1032,7 @@ export function seasonTotals(reports) {
         matches: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
         yellowCards: 0, redCards: 0, fouls: 0,
         cvMatches: 0, cvTouches: 0, cvPassesAttempted: 0, cvPassesCompleted: 0,
+        cvPassesUnknown: 0,
         cvCarries: 0, cvTackles: 0, cvInterceptions: 0, cvRecoveries: 0,
         cvShots: 0, cvXg: 0, cvDistanceM: 0, cvTopSpeedKmh: 0, cvSprintCount: 0,
         cvAccelerations: 0, cvTopAcceleration: 0,

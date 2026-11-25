@@ -31,8 +31,9 @@
 
 import {
     PITCH_LENGTH_M, PITCH_WIDTH_M, pitchMarkings,
-} from './pitch-backdrop.js?v=156';
-import { svgEl as el } from './svg.js?v=156';
+} from './pitch-backdrop.js?v=157';
+import { svgEl as el } from './svg.js?v=157';
+import { SHOT_RESULTS_SHOWN } from './report-format.js?v=157';
 
 // Only the attacking half is drawn. A shot from inside your own half is worth
 // about 0.005 xG and happens twice a season; giving it half the picture costs
@@ -65,10 +66,15 @@ export function markRadius(xg, trust = 'shot') {
     return MIN_R + (MAX_R - MIN_R) * Math.sqrt(clamped);
 }
 
-/** Which visual class a shot gets, from its outcome. */
-export function markClass(mark) {
+/**
+ * Which visual class a shot gets, from its outcome.
+ *
+ * On target is not drawn until session step 4.4 (`SHOT_RESULTS_SHOWN`): every
+ * shot that was not a goal looks alike until then.
+ */
+export function markClass(mark, shown = SHOT_RESULTS_SHOWN) {
     if (mark?.outcome === 'goal') return 'is-goal';
-    if (mark?.on_target) return 'is-on-target';
+    if (shown && mark?.on_target) return 'is-on-target';
     return 'is-off';
 }
 
@@ -87,9 +93,10 @@ export function markClass(mark) {
  * why. A circle that shrank for an unstated reason is a claim the reader cannot
  * check.
  */
-export function markLabel(mark, xgTrust = 'shot') {
+export function markLabel(mark, xgTrust = 'shot', shown = SHOT_RESULTS_SHOWN) {
+    const missed = shown ? (mark?.on_target ? 'On target' : 'Off target') : 'Shot';
     return [
-        mark?.outcome === 'goal' ? 'Goal' : (mark?.on_target ? 'On target' : 'Off target'),
+        mark?.outcome === 'goal' ? 'Goal' : missed,
         mark?.is_header ? 'header' : null,
         (xgTrust === 'shot' && mark?.xg != null) ? `${mark.xg.toFixed(2)} xG` : null,
     ].filter(Boolean).join(' · ');

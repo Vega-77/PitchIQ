@@ -22,7 +22,7 @@ Rules that hold across all of it:
 
 - **Keys are never renamed.** Fields can be added. A change of meaning bumps
   `SCHEMA_VERSION` in `pitchiq/report_export.py`, whose comment block lists every
-  version and why it changed. The current version is 16.
+  version and why it changed. The current version is 18.
 - **Absent is not zero.** A figure nothing could measure is `null`, never `0`.
   Every page renders `null` as a dash. A key that is spelt wrong also reads as
   `undefined`, which is why the seam tests below exist.
@@ -75,6 +75,17 @@ layout of every other grid), `seen_share` and `kept_share`. A report written by
 `python -m pitchiq map_report` from the map alone has it, plus `shape` with
 `width_m` and `depth_m` null, and every event figure null with a warning saying
 why. See `pitchiq/map_stats.py::report_block` and `docs/design/map_stats.md`.
+
+The stat definitions (version 18) follow the owner's answers in
+`docs/stat-dictionary.md`. `passes_unknown` (per team, track, phase third and
+position) counts passes whose result was never seen. Every pass accuracy is
+completed over the passes with a seen result, and null when more than half went
+unseen: `pitchiq/events.py::known_rate` in Python, `passRate` in
+`shared/report-format.js` on the pages. `carries` needs 5 m of ball movement and
+is null without a calibration. `progressive_passes`, `final_third_entries` and
+`box_entries` count completed passes. `ppda` counts the zone outside the pressing
+team's own defensive third. Shots on target, saves and save percentage are still
+published but hidden on the pages until session step 4.4 (`SHOT_RESULTS_SHOWN`).
 
 `tests/test_quality_seam.py`, `test_teams_seam.py`, `test_keepers_seam.py`,
 `test_events_seam.py`, `test_identity_seam.py` and `test_reconcile_seam.py` each

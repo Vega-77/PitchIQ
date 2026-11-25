@@ -2,9 +2,9 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, count } from './report-format.js?v=156';
-import { knownMinutes } from './report-clock.js?v=156';
-import { positionOf } from './report-positions.js?v=156';
+import { num, count, passRate } from './report-format.js?v=157';
+import { knownMinutes } from './report-clock.js?v=157';
+import { positionOf } from './report-positions.js?v=157';
 
 // ------------------------------------------------ a player's season, grouped
 //
@@ -119,13 +119,11 @@ export function seasonGroups(reports, totals, options = {}) {
     });
 
     const ball = [seen(t.cvTouches ?? 0, 'Touches')];
-    if (t.cvPassesAttempted) {
-        ball.push(
-            seen(`${Math.round((t.cvPassesCompleted / t.cvPassesAttempted) * 100)}%`,
-                'Pass accuracy'),
-            seen(t.cvPassesCompleted, 'Passes completed'),
-        );
-    }
+    // Out of the passes whose result was seen (the owner's D1), and absent
+    // when more than half of them were not.
+    const rate = passRate(t.cvPassesCompleted, t.cvPassesAttempted, t.cvPassesUnknown);
+    if (rate != null) ball.push(seen(`${Math.round(rate * 100)}%`, 'Pass accuracy'));
+    if (t.cvPassesAttempted) ball.push(seen(t.cvPassesCompleted, 'Passes completed'));
     if (t.cvCarries) ball.push(seen(t.cvCarries, 'Carries'));
     if (t.cvShots) ball.push(seen(t.cvShots, 'Shots'));
 

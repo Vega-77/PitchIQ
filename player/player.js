@@ -9,34 +9,35 @@
 // publish time. There is no live match data on this page by design; see the
 // note on collection-group rules in firestore.rules.
 
-import { onUser, signOut, configWarning } from '../shared/auth.js?v=156';
+import { onUser, signOut, configWarning } from '../shared/auth.js?v=157';
 import {
     myReports, seasonTotals, cvPlayerConfidence, knownMinutes,
-} from '../shared/db.js?v=156';
-import { CARD_COLOURS } from '../shared/events.js?v=156';
-import { mountRail } from '../shared/rail.js?v=156';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=156';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=156';
-import { startMotion } from '../shared/motion.js?v=156';
-import { renderHeatmap } from '../shared/heatmap.js?v=156';
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=156';
+} from '../shared/db.js?v=157';
+import { CARD_COLOURS } from '../shared/events.js?v=157';
+import { mountRail } from '../shared/rail.js?v=157';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=157';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=157';
+import { startMotion } from '../shared/motion.js?v=157';
+import { renderHeatmap } from '../shared/heatmap.js?v=157';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=157';
+import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=157';
 import {
     xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
     playerWobbleNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
-} from '../shared/report.js?v=156';
+} from '../shared/report.js?v=157';
 import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
-} from '../shared/season.js?v=156';
-import { renderForms } from '../shared/form-chart.js?v=156';
+} from '../shared/season.js?v=157';
+import { renderForms } from '../shared/form-chart.js?v=157';
 import {
     samplePlayerReport, sampleSeason, SAMPLE_NOTICE,
-} from '../shared/sample-report.js?v=156';
-import { renderMatchVideo } from '../shared/match-video.js?v=156';
+} from '../shared/sample-report.js?v=157';
+import { renderMatchVideo } from '../shared/match-video.js?v=157';
 import {
     byId, setText, toast, showOnly, clockText, statCard, fillStatGroup,
     figure, cardChips, plural, minutesChart, tally, coverageStrip,
-} from '../shared/ui.js?v=156';
+} from '../shared/ui.js?v=157';
 
 const VIEWS = ['view-empty', 'view-reports', 'view-match'];
 
@@ -444,7 +445,9 @@ function renderPlayerShots(report) {
 
     const totals = shotSummary(marks, trust);
     setText('md-shots-note',
-        `${plural(totals.shots, 'shot')}, ${totals.onTarget} on target`
+        plural(totals.shots, 'shot')
+        // Hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`).
+        + (SHOT_RESULTS_SHOWN ? `, ${totals.onTarget} on target` : '')
         + (totals.goals ? `, ${plural(totals.goals, 'goal')}` : '')
         + (totals.xg != null
             ? ` — worth about ${totals.xg.toFixed(2)} expected goals.`

@@ -426,6 +426,17 @@ describe('seasonForm', () => {
         assert.equal(form.measured, 0);
     });
 
+    test('pass accuracy pools the passes whose result was seen', () => {
+        // The owner's D1. A match with over half unseen has no rate to pool.
+        const form = season.seasonForm([
+            { opponentName: 'b', cvMinutesTracked: 80, cvPassesAttempted: 20,
+              cvPassesCompleted: 5, cvPassesUnknown: 15 },
+            { opponentName: 'a', cvMinutesTracked: 80, cvPassesAttempted: 24,
+              cvPassesCompleted: 15, cvPassesUnknown: 4 },
+        ], 'passAccuracy');
+        assert.equal(form.pooled, 15 / 20);
+    });
+
     test('top speed pools as a maximum and is marked as bent downward', () => {
         const form = season.seasonForm([
             { opponentName: 'b', cvMinutesTracked: 60, cvTopSpeedKmh: 26.0 },

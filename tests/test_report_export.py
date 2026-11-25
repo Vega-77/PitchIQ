@@ -629,6 +629,31 @@ class TestTeamRollup:
         assert stats.passes_completed == 1
         assert stats.pass_accuracy == pytest.approx(0.5)
 
+    def test_unseen_passes_are_counted_and_left_out_of_the_rate(self):
+        """The owner's D1: completed over passes with a seen result."""
+        log = EventLog(
+            events=[
+                a_pass(1, TEAM_A),
+                a_pass(2, TEAM_A, outcome='incomplete'),
+                a_pass(3, TEAM_A, outcome='unknown'),
+            ]
+        )
+        stats = team_stats(log, TEAM_A, calibrated=False)
+        assert stats.passes_attempted == 3
+        assert stats.passes_unknown == 1
+        assert stats.pass_accuracy == pytest.approx(0.5)
+        assert stats.to_json()['passes_unknown'] == 1
+
+    def test_mostly_unseen_passes_have_no_rate(self):
+        log = EventLog(
+            events=[
+                a_pass(1, TEAM_A),
+                a_pass(2, TEAM_A, outcome='unknown'),
+                a_pass(3, TEAM_A, outcome='unknown'),
+            ]
+        )
+        assert team_stats(log, TEAM_A, calibrated=False).pass_accuracy is None
+
     def test_length_and_direction_are_bucketed(self):
         log = EventLog(
             events=[

@@ -2,8 +2,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, share } from './report-format.js?v=156';
-import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=156';
+import { num, passRate, share, SHOT_RESULTS_SHOWN } from './report-format.js?v=157';
+import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=157';
 
 // ------------------------------------------------- comparing the two sides
 //
@@ -254,6 +254,8 @@ export function teamStatRows(cv, confidence = {}) {
     const theirs = cv?.teams?.team_b || null;
 
     const quality = cv.quality || {};
+    // `shotResults` overrides `SHOT_RESULTS_SHOWN` so a test can draw both states.
+    const shotResults = confidence.shotResults ?? SHOT_RESULTS_SHOWN;
     const events = confidence.events || null;
     const possession = confidence.possession || null;
     const trust = xgTrust(cv.calibrationErrorM);
@@ -319,12 +321,13 @@ export function teamStatRows(cv, confidence = {}) {
         const escaped = phase?.escaped_defence;
         return started && escaped != null ? asPct(escaped / started) : null;
     };
+    // Out of the passes whose result was seen, by the one rule (`passRate`).
     const accuracyIn = (side, third) => {
         const phase = side.phase_of_play;
         const attempted = phase?.passes?.[third] || 0;
         const completed = phase?.passes_completed?.[third];
-        return attempted && completed != null
-            ? asPct(completed / attempted) : null;
+        if (!attempted || completed == null) return null;
+        return asPct(passRate(completed, attempted, phase?.passes_unknown?.[third]));
     };
 
     return [
@@ -392,8 +395,13 @@ export function teamStatRows(cv, confidence = {}) {
 
         row('passing', 'Passes attempted', COUNT, (t) => t.passes_attempted || null,
             { better: 'high' }),
+        // Out of the passes whose result was seen (the owner's D1), so the row
+        // under it says how many were not. A dash here with a big number under
+        // it is the rule at work: over half unseen, no rate.
         row('passing', 'Pass accuracy', RATE, (t) => asPct(t.pass_accuracy),
             { format: pctText, better: 'high' }),
+        row('passing', 'Passes with no visible result', COUNT,
+            (t) => t.passes_unknown || null),
         row('passing', 'Progressive passes', COUNT, (t) => t.progressive_passes,
             { better: 'high' }),
         // How direct a side was, which is the question the buckets exist to
@@ -412,8 +420,11 @@ export function teamStatRows(cv, confidence = {}) {
             { better: 'high' }),
         row('attacking', 'Crosses', COUNT, (t) => t.crosses, { better: 'high' }),
         row('attacking', 'Shots', COUNT, (t) => t.shots, { better: 'high' }),
-        row('attacking', 'Shots on target', COUNT, (t) => t.shots_on_target,
-            { better: 'high' }),
+        // Hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`).
+        ...(shotResults ? [
+            row('attacking', 'Shots on target', COUNT, (t) => t.shots_on_target,
+                { better: 'high' }),
+        ] : []),
         // Withheld, not zeroed, when the calibration is too loose to support it.
         // A team total averages a lot of per-shot noise away, which is why it
         // survives a band that per-shot xG does not — but not every band.
@@ -425,12 +436,13 @@ export function teamStatRows(cv, confidence = {}) {
         row('defending', 'Interceptions', COUNT, (t) => t.interceptions,
             { better: 'high' }),
         row('defending', 'Recoveries', COUNT, (t) => t.recoveries, { better: 'high' }),
-        row('defending', 'Ground duels', COUNT, (t) => t.duels, { better: 'high' }),
+        // One duel for the winner, which is what "won" says (the owner's D6).
+        row('defending', 'Ground duels won', COUNT, (t) => t.duels, { better: 'high' }),
         // Passes allowed per defensive action. Not a share of anything — the
         // two sides do not divide a fixed quantity of pressing between them —
         // so it is drawn against whichever was larger. Fewer means pressing
         // harder, so the low side is the good one and the bar has to be told.
-        row('defending', 'Passes allowed per tackle (PPDA)', LEVEL, (t) => t.ppda,
+        row('defending', 'Passes allowed per defensive action (PPDA)', LEVEL, (t) => t.ppda,
             { format: (v) => v.toFixed(1), better: 'low' }),
         // The giveaways that turn straight into a chance against you. A single
         // turnover count cannot say this, which is why it is counted by third.
@@ -442,7 +454,7 @@ export function teamStatRows(cv, confidence = {}) {
             cv.calibrationErrorM),
 
         ...keeperStatRows(cv.keepers, {
-            events, shape: shapeConfidence(cv.calibrationErrorM),
+            events, shape: shapeConfidence(cv.calibrationErrorM), shotResults,
         }),
     ];
 }
@@ -584,6 +596,7 @@ export function keeperStatRows(keepers, confidence = {}) {
     // The metre figures rest on the homography, not on the event detector, so
     // they carry the calibration's band instead of the event band.
     const shape = confidence.shape || null;
+    const shotResults = confidence.shotResults ?? SHOT_RESULTS_SHOWN;
 
     const row = (label, kind, pick, options = {}) => {
         const { format = (v) => v, better = null, confidence: mark = events,
@@ -609,12 +622,17 @@ export function keeperStatRows(keepers, confidence = {}) {
     const furthest = (k) => (k.sweeper_actions ? k.sweeper_max_distance_m : null);
 
     return [
-        row('Saves', COUNT, (k) => k.saves),
-        // Saves out of the shots that actually reached the line — saves plus
-        // goals conceded, not shots faced. A keeper who was never tested has no
-        // percentage at all, which `groupStats` turns into a dash.
-        row('Save percentage', RATE, (k) => asPct(k.save_pct),
-            { format: pctText, better: 'high', explained: true }),
+        // Hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`): a save is a
+        // shot on target that did not go in.
+        ...(shotResults ? [
+            row('Saves', COUNT, (k) => k.saves),
+            // Saves out of the shots that actually reached the line — saves
+            // plus goals conceded, not shots faced. A keeper who was never
+            // tested has no percentage at all, which `groupStats` turns into
+            // a dash.
+            row('Save percentage', RATE, (k) => asPct(k.save_pct),
+                { format: pctText, better: 'high', explained: true }),
+        ] : []),
         row('Claims', COUNT, (k) => k.claims),
         row('Sweeper actions', COUNT, (k) => k.sweeper_actions),
         row('Furthest from goal', LEVEL, furthest,

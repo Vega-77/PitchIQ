@@ -62,6 +62,25 @@ COMPLETED = 'completed'
 INCOMPLETE = 'incomplete'
 UNKNOWN_OUTCOME = 'unknown'
 
+# A pass rate is completed / (completed + incomplete): a pass whose result the video never
+# saw is neither (the owner's D1, docs/stat-dictionary.md). Past this share of unknown
+# results there is no rate at all, until step 4.5 shows whether the known ones are a fair
+# sample of the rest.
+MAX_UNKNOWN_SHARE = 0.5
+
+
+def known_rate(completed: int, attempted: int, unknown: int) -> float | None:
+    """completed / (attempted - unknown), or None when too few results were seen.
+
+    The one pass-rate rule for teams, players, thirds and keepers, so no two pages disagree.
+    None when nothing was attempted, when no result was seen, or when more than
+    MAX_UNKNOWN_SHARE of them were not.
+    """
+    known = attempted - unknown
+    if attempted <= 0 or known <= 0 or unknown > attempted * MAX_UNKNOWN_SHARE:
+        return None
+    return completed / known
+
 GOAL = 'goal'
 SAVED = 'saved'
 BLOCKED = 'blocked'
@@ -155,8 +174,17 @@ SHOT_SPEED_PH_S = 6.0
 # saving or clearing it.
 BLOCK_DISTANCE_M = 5.0
 
-# PPDA is conventionally measured outside the pressing team's own 40%.
-PPDA_ZONE_FRACTION = 0.6
+# PPDA counts outside the pressing team's own defensive third (Opta; the owner's D4): the
+# two thirds of the pitch nearest the opponent's own goal, where their build-up is pressed.
+PPDA_ZONE_FRACTION = 2 / 3
+
+# PPDA's defensive actions. Recoveries are out (D4): picking up a loose ball nobody
+# contested is not a challenge on the passer.
+PPDA_ACTIONS = (TACKLE, INTERCEPTION, DUEL)
+
+# A carry moves the ball at least this far (Opta; the owner's D3). Two touches on the spot
+# are a player controlling the ball, not carrying it.
+MIN_CARRY_M = 5.0
 
 # How long a slice of the match one pressing figure covers.
 #
@@ -445,22 +473,31 @@ def _pressure(table: FrameTable, touch: Touch) -> int:
     return count
 
 
-def _tags(pitch: Pitch, start_m, end_m, attacking_end: str | None) -> tuple[str, ...]:
-    """Everything geographic we can say about a ball played from A to B."""
+def _tags(
+    pitch: Pitch, start_m, end_m, attacking_end: str | None, completed: bool = True
+) -> tuple[str, ...]:
+    """Everything geographic we can say about a ball played from A to B.
+
+    Progressive, into the box and into the final third say where a teammate got the ball,
+    so they need a `completed` pass (the owner's D2). A switch and a cross are attempts:
+    they count whatever happened next.
+    """
     if start_m is None or end_m is None or attacking_end is None:
         return ()
 
     tags: list[str] = []
-    if zones.is_progressive(pitch, start_m, end_m, attacking_end):
+    if completed and zones.is_progressive(pitch, start_m, end_m, attacking_end):
         tags.append('progressive')
-    if zones.is_switch(start_m, end_m):
+    if zones.is_switch(pitch, start_m, end_m):
         tags.append('switch')
     if zones.is_cross(pitch, start_m, end_m, attacking_end):
         tags.append('cross')
-    if zones.in_penalty_area(pitch, end_m[0], end_m[1], attacking_end):
+    if completed and zones.in_penalty_area(pitch, end_m[0], end_m[1], attacking_end):
         tags.append('into_box')
-    if zones.in_final_third(pitch, end_m[0], attacking_end) and not zones.in_final_third(
-        pitch, start_m[0], attacking_end
+    if (
+        completed
+        and zones.in_final_third(pitch, end_m[0], attacking_end)
+        and not zones.in_final_third(pitch, start_m[0], attacking_end)
     ):
         tags.append('final_third_entry')
     return tuple(tags)
@@ -785,7 +822,9 @@ def _between(
             start_m=current.ball_m,
             end_m=following.ball_m,
             confidence=confidence,
-            tags=_tags(pitch, current.ball_m, following.ball_m, attacking_end),
+            tags=_tags(
+                pitch, current.ball_m, following.ball_m, attacking_end, outcome == COMPLETED
+            ),
             receiver_track_id=following.track_id if outcome == COMPLETED else None,
             outcome=outcome,
             length_m=length_m,
@@ -892,21 +931,26 @@ def _carries(
     pitch: Pitch,
     identity: dict[int, int] | None = None,
 ) -> list[Carry]:
-    """Runs of consecutive touches by one player.
+    """Runs of consecutive touches by one player that moved the ball MIN_CARRY_M or more.
 
     Shares `_same_person` with `_between` deliberately: the two split the same
     sequence between them, so a disagreement about who is who would drop
     touches out of both — counted as neither a pass nor a carry.
+
+    A run that went nowhere, or one with no metres to measure it in, is not a carry: the
+    player controlled the ball, and `log.touches` still has every touch of it.
     """
     carries: list[Carry] = []
     run: list[Touch] = []
 
     def flush() -> None:
-        """Close the current run of same-player touches as a Carry when it has two or more."""
+        """Close the current run of same-player touches as a Carry when it went far enough."""
         if len(run) < 2:
             return
         first, last = run[0], run[-1]
         distance = math.dist(first.ball_m, last.ball_m) if first.ball_m and last.ball_m else None
+        if distance is None or distance < MIN_CARRY_M:
+            return
         carries.append(
             Carry(
                 event_id=_event_id(first, CARRY),
@@ -1134,8 +1178,12 @@ def count_pressing(
 
     One definition of the zone, one definition of an action, used by both the
     whole-match figure and every segment of it. Two implementations of "outside
-    their own 40%" is exactly how a chart ends up disagreeing with the number
-    printed above it.
+    their own defensive third" is exactly how a chart ends up disagreeing with
+    the number printed above it.
+
+    The zone is where the opponent builds up: the PPDA_ZONE_FRACTION of the pitch
+    nearest their own goal. Until 24 Nov 2026 this measured from the other end,
+    the opponent's attacking 60%, which is the pressing team's own defensive end.
 
     `since_s` is inclusive and `until_s` exclusive, so consecutive segments
     tile the window without counting an event on a boundary twice.
@@ -1143,14 +1191,14 @@ def count_pressing(
     if attacking_end_of_opponent is None:
         return None
 
-    boundary = pitch.length_m * (1 - PPDA_ZONE_FRACTION)
+    boundary = pitch.length_m * PPDA_ZONE_FRACTION
 
     def in_zone(point) -> bool:
         if point is None:
             return False
         # Distance from the opponent's own goal line, along their attack.
         forward = point[0] if attacking_end_of_opponent == 'right' else pitch.length_m - point[0]
-        return forward >= boundary
+        return forward <= boundary
 
     def in_span(event) -> bool:
         if since_s is not None and event.timestamp_s < since_s:
@@ -1167,7 +1215,7 @@ def count_pressing(
     )
     actions = sum(
         1
-        for e in log.by_type(TACKLE, INTERCEPTION, RECOVERY, DUEL)
+        for e in log.by_type(*PPDA_ACTIONS)
         if e.in_play and e.team == pressing_team and in_span(e) and in_zone(e.start_m)
     )
     return PressingCount(allowed=allowed, actions=actions)
@@ -1181,8 +1229,9 @@ def ppda(
 ) -> float | None:
     """Opponent passes allowed per defensive action, in the pressing zone.
 
-    Lower means more aggressive pressing. Conventionally measured outside the
-    pressing team's own 40% of the pitch.
+    Lower means more aggressive pressing. Measured outside the pressing team's
+    own defensive third, as Opta does, over tackles, interceptions and duels
+    (`PPDA_ACTIONS`).
 
         This will read systematically HIGHER than Opta's. Fouls are a defensive
         action in their definition and are undetectable from bounding boxes, so

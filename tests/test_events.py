@@ -38,6 +38,7 @@ from pitchiq.events import (
     EventLog,
     Pass,
     derive_events,
+    known_rate,
     ppda,
     pressing_segments,
     turnovers_by_third,
@@ -157,10 +158,34 @@ class TestPasses:
         assert log.passes()[0].receiver_track_id is None
 
     def test_the_same_player_twice_is_a_carry_not_a_pass(self):
-        log = derive([touch(0.0, 1, TEAM_A), touch(0.3, 1, TEAM_A)])
+        log = derive(
+            [
+                touch(0.0, 1, TEAM_A, m=(30.0, MID_Y)),
+                touch(1.0, 1, TEAM_A, m=(36.0, MID_Y)),
+            ]
+        )
         assert log.passes() == []
         assert len(log.by_type(CARRY)) == 1
         assert log.by_type(CARRY)[0].touches == 2
+
+    def test_a_run_under_five_metres_is_not_a_carry(self):
+        """The owner's D3: a carry moves the ball 5 m or more (StatsBomb's floor).
+
+        The touches are still touches; only the carry is not claimed.
+        """
+        log = derive(
+            [
+                touch(0.0, 1, TEAM_A, m=(30.0, MID_Y)),
+                touch(1.0, 1, TEAM_A, m=(34.0, MID_Y)),
+            ]
+        )
+        assert log.passes() == []
+        assert log.by_type(CARRY) == []
+
+    def test_a_run_with_no_metres_is_not_a_carry(self):
+        """Without a calibration nothing says how far the ball went."""
+        log = derive([touch(0.0, 1, TEAM_A), touch(1.0, 1, TEAM_A)])
+        assert log.by_type(CARRY) == []
 
     def test_length_is_none_without_a_calibration(self):
         """Not zero. A zero-length pass is a measurement; this is an absence."""
@@ -366,13 +391,37 @@ class TestCalibrated:
         assert long_ball.passes()[0].length_bucket == 'long'
 
     def test_a_long_forward_ball_is_tagged_progressive(self):
+        """From 65 m out to 30 m out: far more than a quarter closer (Opta, D4)."""
+        log = self.derive(
+            [
+                self.at(0.0, 1, TEAM_A, 40.0, MID_Y),
+                self.at(3.0, 2, TEAM_A, 75.0, MID_Y),
+            ]
+        )
+        assert 'progressive' in log.passes()[0].tags
+
+    def test_an_incomplete_ball_is_not_progressive(self):
+        """Opta counts completed passes only; the cross tag is the exception."""
+        log = self.derive(
+            [
+                self.at(0.0, 1, TEAM_A, 40.0, MID_Y),
+                self.at(3.0, 9, TEAM_B, 75.0, MID_Y),
+            ]
+        )
+        [the_pass] = log.passes()
+        assert the_pass.outcome == INCOMPLETE
+        assert 'progressive' not in the_pass.tags
+        assert 'final_third_entry' not in the_pass.tags
+
+    def test_a_long_ball_from_the_defensive_third_is_not_progressive(self):
+        """Opta's progressive pass starts in the attacking two thirds."""
         log = self.derive(
             [
                 self.at(0.0, 1, TEAM_A, 10.0, MID_Y),
                 self.at(3.0, 2, TEAM_A, 45.0, MID_Y),
             ]
         )
-        assert 'progressive' in log.passes()[0].tags
+        assert 'progressive' not in log.passes()[0].tags
 
     def test_entering_the_final_third_is_tagged_once(self):
         log = self.derive(
@@ -495,6 +544,29 @@ class TestShots(TestCalibrated):
         assert 'in_box' in self.run(touches, table).shots()[0].tags
 
 
+class TestKnownRate:
+    """The one pass-accuracy rule (the owner's D1), shared by every rate."""
+
+    def test_unseen_results_are_left_out(self):
+        assert known_rate(3, 5, 1) == pytest.approx(0.75)
+
+    def test_with_none_unseen_it_is_the_plain_rate(self):
+        assert known_rate(3, 4, 0) == pytest.approx(0.75)
+
+    def test_exactly_half_unseen_still_gets_a_rate(self):
+        assert known_rate(1, 4, 2) == pytest.approx(0.5)
+
+    def test_over_half_unseen_has_no_rate(self):
+        """A rate from the few results seen would speak for passes nobody saw."""
+        assert known_rate(1, 4, 3) is None
+
+    def test_nothing_attempted_has_no_rate(self):
+        assert known_rate(0, 0, 0) is None
+
+    def test_all_unseen_has_no_rate(self):
+        assert known_rate(0, 2, 2) is None
+
+
 class TestPpda:
     def test_it_is_none_without_a_direction_of_play(self):
         log = derive([touch(0.0, 1, TEAM_A), touch(1.0, 2, TEAM_A)])
@@ -506,10 +578,10 @@ class TestPpda:
         assert ppda(log, PITCH, TEAM_A, 'right') is None
 
 
-# Team B attacks right, so its own defensive 40% is the left of the pitch and
-# the zone team A presses in is everything from x = 40 rightwards.
-IN_ZONE = (70.0, MID_Y)
-OUT_OF_ZONE = (10.0, MID_Y)
+# Team B attacks right, so it builds up from the left. The zone team A presses
+# in is everything outside team A's own defensive third: x = 70 and below.
+IN_ZONE = (30.0, MID_Y)
+OUT_OF_ZONE = (90.0, MID_Y)
 
 
 def a_pass(t, at=IN_ZONE, team=TEAM_B, outcome=COMPLETED, in_play=True):
@@ -615,6 +687,15 @@ class TestPressingSegments:
         assert first['allowed'] == 20
         assert first['actions'] == 0
         assert first['ppda'] is None
+
+    def test_a_recovery_is_not_a_defensive_action(self):
+        """The owner's D7: tackles, interceptions and duels; a loose ball is not a press."""
+        events = [a_pass(float(i)) for i in range(10)]
+        events += [an_action(float(100 + i)) for i in range(4)]
+        events += [an_action(float(110 + i), kind=RECOVERY) for i in range(4)]
+        events += [an_action(float(120 + i), kind=DUEL) for i in range(1)]
+        first = self.segments(events)[0]
+        assert first['actions'] == 5
 
     def test_the_zone_and_the_restarts_are_the_same_ones_ppda_uses(self):
         events = [
@@ -878,11 +959,14 @@ class TestWhoCountsAsOnePlayer:
     """
 
     def _dribble(self):
-        """One player, three touches, three track ids — the churn case."""
+        """One player, three touches, three track ids — the churn case.
+
+        In metres, because a carry is measured (5 m or more, the owner's D3).
+        """
         return [
-            touch(0.0, 1, TEAM_A),
-            touch(1.0, 2, TEAM_A),
-            touch(2.0, 3, TEAM_A),
+            touch(0.0, 1, TEAM_A, m=(30.0, MID_Y)),
+            touch(1.0, 2, TEAM_A, m=(34.0, MID_Y)),
+            touch(2.0, 3, TEAM_A, m=(38.0, MID_Y)),
         ]
 
     def test_churned_ids_read_as_passes_without_the_index(self):

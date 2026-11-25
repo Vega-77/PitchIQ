@@ -205,6 +205,23 @@ describe('cvStatsByPlayer', () => {
         assert.equal(none[ME].passAccuracy, null);
     });
 
+    test('pass accuracy leaves out the passes with no visible result', () => {
+        // The owner's D1: completed over the passes whose result was seen.
+        const out = report.cvStatsByPlayer([
+            track(0, { passes_attempted: 6, passes_completed: 3, passes_unknown: 1 }),
+            track(1, { passes_attempted: 4, passes_completed: 3, passes_unknown: 1 }),
+        ], { 0: ME, 1: ME });
+        assert.equal(out[ME].passes_unknown, 2);
+        assert.equal(out[ME].passAccuracy, 6 / 8);
+
+        // Over half unseen is no rate at all, as in Python's `known_rate`.
+        const blind = report.cvStatsByPlayer(
+            [track(0, { passes_attempted: 4, passes_completed: 1, passes_unknown: 3 })],
+            { 0: ME },
+        );
+        assert.equal(blind[ME].passAccuracy, null);
+    });
+
     test('a null stat on one figure does not poison the sum', () => {
         // Uncalibrated runs emit null for anything in metres.
         const out = report.cvStatsByPlayer(

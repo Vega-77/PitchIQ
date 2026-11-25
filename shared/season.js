@@ -35,6 +35,8 @@
 // note under the chart says it in words. A downward bias plotted beside three
 // unbiased traces reads as a player who is slowing down.
 
+import { passRate } from './report-format.js?v=157';
+
 // Minutes of tracking below which a single match is not a point on a chart.
 //
 // Ten minutes is a sixth of a half. A rate from less than that is a statement
@@ -47,6 +49,16 @@ export const MIN_POINT_MINUTES = 10;
 const MIN_POINT_ATTEMPTS = 10;
 
 const num = (value) => (typeof value === 'number' && isFinite(value) ? value : null);
+
+// The passes a match's rate is out of: those whose result was seen (the
+// owner's D1), or null when the rule withholds that match's rate.
+const knownPasses = (r) => {
+    const attempted = num(r?.cvPassesAttempted);
+    if (attempted == null) return null;
+    const unseen = num(r?.cvPassesUnknown) ?? 0;
+    return passRate(r?.cvPassesCompleted, attempted, unseen) == null
+        ? null : attempted - unseen;
+};
 
 /**
  * The measures worth tracing across a season.
@@ -82,8 +94,10 @@ const FORM_MEASURES = [
         key: 'passAccuracy',
         label: 'Pass accuracy',
         kind: 'rate',
-        of: (r) => num(r?.cvPassesCompleted),
-        per: (r) => num(r?.cvPassesAttempted),
+        // Out of the passes whose result was seen (the owner's D1). A match
+        // where more than half went unseen has no rate to pool, as on its page.
+        of: (r) => (knownPasses(r) == null ? null : num(r?.cvPassesCompleted)),
+        per: knownPasses,
         weight: (r) => num(r?.cvMinutesTracked),
         floor: MIN_POINT_ATTEMPTS,
         format: (v) => `${Math.round(v * 100)}%`,

@@ -22,9 +22,7 @@ from pitchiq.zones import (
     ATTACKING_THIRD,
     DEFENSIVE_THIRD,
     MIDDLE_THIRD,
-    PROGRESSIVE_CROSSING_HALFWAY_M,
-    PROGRESSIVE_OPPONENT_HALF_M,
-    PROGRESSIVE_OWN_HALF_M,
+    PROGRESSIVE_CLOSER_SHARE,
     angle_to_goal,
     channel,
     crosses_goal_line,
@@ -227,38 +225,26 @@ class TestProgression:
     def test_a_backward_pass_is_never_progressive(self):
         assert not is_progressive(PITCH, (60.0, 34.0), (40.0, 34.0), 'right')
 
-    def test_own_half_needs_the_long_threshold(self):
-        """Both ends inside our own half: 30m, and 29 is not enough."""
-        start = 5.0
-        short = start + PROGRESSIVE_OWN_HALF_M - 1.0
-        exact = start + PROGRESSIVE_OWN_HALF_M
-        assert not is_progressive(PITCH, (start, 34.0), (short, 34.0), 'right')
-        assert is_progressive(PITCH, (start, 34.0), (exact, 34.0), 'right')
+    def test_it_needs_a_quarter_closer_to_goal(self):
+        """Opta: at least 25% closer to the centre of the goal than it started."""
+        start = (50.0, MID_Y)  # 55 m from the goal
+        exact = L - 55.0 * (1 - PROGRESSIVE_CLOSER_SHARE)
+        assert is_progressive(PITCH, start, (exact, MID_Y), 'right')
+        assert not is_progressive(PITCH, start, (exact - 1.0, MID_Y), 'right')
 
-    def test_crossing_halfway_needs_the_middle_threshold(self):
-        start = L / 2 - 5.0
-        exact = start + PROGRESSIVE_CROSSING_HALFWAY_M
-        assert is_progressive(PITCH, (start, 34.0), (exact, 34.0), 'right')
-        assert not is_progressive(
-            PITCH, (start, 34.0), (start + PROGRESSIVE_CROSSING_HALFWAY_M - 1, 34.0), 'right'
-        )
+    def test_nothing_from_the_defensive_third_is_progressive(self):
+        """Opta counts the attacking two thirds only, however far the ball goes."""
+        assert not is_progressive(PITCH, (L / 3 - 1.0, MID_Y), (100.0, MID_Y), 'right')
+        assert is_progressive(PITCH, (L / 3, MID_Y), (100.0, MID_Y), 'right')
 
-    def test_opponent_half_needs_only_the_short_threshold(self):
-        start = L / 2 + 5.0
-        exact = start + PROGRESSIVE_OPPONENT_HALF_M
-        assert is_progressive(PITCH, (start, 34.0), (exact, 34.0), 'right')
-        assert not is_progressive(
-            PITCH, (start, 34.0), (start + PROGRESSIVE_OPPONENT_HALF_M - 1, 34.0), 'right'
-        )
+    def test_closer_counts_across_the_pitch_too(self):
+        """Measured to the goal, not along the pitch: a ball infield from the wing gains."""
+        assert is_progressive(PITCH, (80.0, 2.0), (80.0, MID_Y), 'right')
 
     def test_progression_mirrors(self):
-        """The same pass, mirrored, is progressive for the other end.
-
-        Attacking left, moving from x=100 to x=70 gains 30m — identical to
-        attacking right from x=5 to x=35.
-        """
-        assert is_progressive(PITCH, (L - 5.0, 34.0), (L - 35.0, 34.0), 'left')
-        assert not is_progressive(PITCH, (L - 5.0, 34.0), (L - 35.0, 34.0), 'right')
+        """The same pass, mirrored, is progressive for the other end."""
+        assert is_progressive(PITCH, (L - 50.0, 34.0), (L - 80.0, 34.0), 'left')
+        assert not is_progressive(PITCH, (L - 50.0, 34.0), (L - 80.0, 34.0), 'right')
 
 
 class TestCrossesAndSwitches:
@@ -277,8 +263,16 @@ class TestCrossesAndSwitches:
         assert not is_cross(PITCH, (L - 95.0, 3.0), (L - 100.0, MID_Y), 'right')
 
     def test_a_switch_is_lateral_and_end_agnostic(self):
-        assert is_switch((50.0, 5.0), (55.0, 60.0))
-        assert not is_switch((50.0, 30.0), (90.0, 38.0))
+        assert is_switch(PITCH, (50.0, 5.0), (55.0, 60.0))
+        assert not is_switch(PITCH, (50.0, 30.0), (90.0, 38.0))
+
+    def test_a_switch_is_half_the_pitch_width(self):
+        """StatsBomb's rule, so a narrow pitch needs a shorter ball (D9)."""
+        assert is_switch(PITCH, (50.0, 5.0), (50.0, 5.0 + W / 2))
+        assert not is_switch(PITCH, (50.0, 5.0), (50.0, 4.0 + W / 2))
+        narrow = Pitch(width_m=56.0)
+        assert is_switch(narrow, (50.0, 5.0), (50.0, 33.0))
+        assert not is_switch(PITCH, (50.0, 5.0), (50.0, 33.0))
 
 
 class TestDefensiveLine:

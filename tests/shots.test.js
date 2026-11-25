@@ -539,11 +539,20 @@ describe('markRadius', () => {
 });
 
 describe('markClass', () => {
+    // On target is hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`); `true`
+    // draws it as 4.4 will.
     test('three outcomes and no more', () => {
+        assert.equal(markMod.markClass({ outcome: 'goal', on_target: true }, true), 'is-goal');
+        assert.equal(
+            markMod.markClass({ outcome: 'saved', on_target: true }, true), 'is-on-target',
+        );
+        assert.equal(markMod.markClass({ outcome: 'off_target' }, true), 'is-off');
+        assert.equal(markMod.markClass(null, true), 'is-off');
+    });
+
+    test('until step 4.4 a shot is a goal or not', () => {
         assert.equal(markMod.markClass({ outcome: 'goal', on_target: true }), 'is-goal');
-        assert.equal(markMod.markClass({ outcome: 'saved', on_target: true }), 'is-on-target');
-        assert.equal(markMod.markClass({ outcome: 'off_target' }), 'is-off');
-        assert.equal(markMod.markClass(null), 'is-off');
+        assert.equal(markMod.markClass({ outcome: 'saved', on_target: true }), 'is-off');
     });
 });
 
@@ -553,15 +562,21 @@ describe('markLabel', () => {
         // spot for a reason the reader cannot see — and on the player's own
         // page there is nothing else on screen that would explain it.
         assert.equal(
-            markMod.markLabel({ xg: 0.43, is_header: true, on_target: true }),
+            markMod.markLabel({ xg: 0.43, is_header: true, on_target: true }, 'shot', true),
             'On target · header · 0.43 xG',
         );
     });
 
     test('a foot shot says nothing extra', () => {
         assert.equal(
-            markMod.markLabel({ xg: 0.72, on_target: true }), 'On target · 0.72 xG',
+            markMod.markLabel({ xg: 0.72, on_target: true }, 'shot', true),
+            'On target · 0.72 xG',
         );
+    });
+
+    test('until step 4.4 a shot that missed or was saved is just a shot', () => {
+        assert.equal(markMod.markLabel({ xg: 0.72, on_target: true }), 'Shot · 0.72 xG');
+        assert.equal(markMod.markLabel({ xg: 0.72, outcome: 'goal' }), 'Goal · 0.72 xG');
     });
 
     test('a header the run could not score still says it was one', () => {
@@ -577,7 +592,7 @@ describe('markLabel', () => {
         // A number the map has stopped drawing but a tooltip still reports is
         // the same claim made quietly, and the quiet one gets written down.
         assert.equal(
-            markMod.markLabel({ xg: 0.43, on_target: true }, 'total'), 'On target',
+            markMod.markLabel({ xg: 0.43, on_target: true }, 'total', true), 'On target',
         );
         assert.equal(markMod.markRadius(0.43, 'total'), markMod.markRadius(0.9, 'total'));
     });

@@ -239,6 +239,7 @@ function samplePositions(figures, ours) {
             touches,
             passes_attempted: passes,
             passes_completed: completed,
+            passes_unknown: Math.round(passes * 0.03),
             carries,
             shots,
             goals,
@@ -439,7 +440,9 @@ const SAMPLE_TEAMS = {
         touches: 604,
         passes_attempted: 341,
         passes_completed: 246,
-        pass_accuracy: 0.721,
+        // Results never seen, left out of the rate: 246 / (341 - 12).
+        passes_unknown: 12,
+        pass_accuracy: 0.748,
         // Buckets named by pitchiq/events.py::_bucket and ::_direction. They
         // sum to passes_attempted, which is the check worth having: a
         // breakdown that does not add up to its own total is the kind of
@@ -502,6 +505,7 @@ const SAMPLE_TEAMS = {
             ended: { shot: 10, lost: 44, stopped: 34 },
             passes: { defensive: 121, middle: 154, attacking: 76 },
             passes_completed: { defensive: 111, middle: 108, attacking: 41 },
+            passes_unknown: { defensive: 3, middle: 5, attacking: 4 },
             escaped_defence: 23,
         },
         shape_drift: {
@@ -536,7 +540,8 @@ const SAMPLE_TEAMS = {
         touches: 471,
         passes_attempted: 268,
         passes_completed: 171,
-        pass_accuracy: 0.638,
+        passes_unknown: 9,
+        pass_accuracy: 0.66,
         passes_by_length: { short: 141, medium: 88, long: 39 },
         passes_by_direction: { forward: 118, sideways: 96, backward: 54 },
         progressive_passes: 61,
@@ -579,6 +584,7 @@ const SAMPLE_TEAMS = {
             ended: { shot: 8, lost: 33, stopped: 30 },
             passes: { defensive: 84, middle: 119, attacking: 65 },
             passes_completed: { defensive: 74, middle: 65, attacking: 32 },
+            passes_unknown: { defensive: 2, middle: 4, attacking: 3 },
             escaped_defence: 19,
         },
         shape_drift: null,
@@ -915,6 +921,7 @@ export function samplePlayerReport() {
         cvTouches: 61,
         cvPassesAttempted: 38,
         cvPassesCompleted: 29,
+        cvPassesUnknown: 1,
         cvCarries: 17,
         cvTackles: 3,
         cvInterceptions: 4,

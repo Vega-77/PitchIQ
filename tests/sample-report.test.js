@@ -225,12 +225,22 @@ describe('the sample breakdowns add up', () => {
     });
 
     test('completed passes never exceed attempted', () => {
+        // The rate is out of the passes whose result was seen (the owner's D1).
         for (const key of ['team_a', 'team_b']) {
             const t = sample.sampleCvSummary().teams[key];
-            assert.ok(t.passes_completed <= t.passes_attempted);
+            assert.ok(t.passes_completed + t.passes_unknown <= t.passes_attempted);
             assert.ok(Math.abs(
-                t.passes_completed / t.passes_attempted - t.pass_accuracy,
+                t.passes_completed / (t.passes_attempted - t.passes_unknown)
+                    - t.pass_accuracy,
             ) < 0.001);
+        }
+    });
+
+    test('the unseen passes by third add up to the whole', () => {
+        for (const key of ['team_a', 'team_b']) {
+            const t = sample.sampleCvSummary().teams[key];
+            const thirds = Object.values(t.phase_of_play.passes_unknown);
+            assert.equal(thirds.reduce((a, b) => a + b, 0), t.passes_unknown);
         }
     });
 });

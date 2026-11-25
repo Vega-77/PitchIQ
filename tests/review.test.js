@@ -234,6 +234,21 @@ describe('the review reaches the numbers a player sees', () => {
         assert.equal(out.amir.passAccuracy, 7 / 9);
     });
 
+    test('an unseen pass moved to a teammate takes its unseen result along', () => {
+        // Otherwise the rate's denominator stays with the wrong player.
+        const unseen = tracks.map((t) => ({ ...t, passes_unknown: 2 }));
+        const out = report.cvStatsByPlayer(unseen, mapping, {
+            events: [ev('e1', 'pass', 3, { outcome: 'unknown' })],
+            review: { byEvent: { e1: { status: 'edited', playerId: 'sam' } } },
+            clusters,
+        });
+        assert.equal(out.amir.passes_attempted, 9);
+        assert.equal(out.amir.passes_unknown, 1);
+        assert.equal(out.sam.passes_unknown, 3);
+        assert.equal(out.amir.passAccuracy, 8 / 8);
+        assert.equal(out.sam.passAccuracy, 3 / 3);
+    });
+
     test('an incomplete pass rejected takes only the attempt', () => {
         const out = stats(
             [ev('e1', 'pass', 3, { outcome: 'incomplete' })],

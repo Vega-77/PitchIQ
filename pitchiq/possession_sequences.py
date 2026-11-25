@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import zones
-from .events import EventLog, INCOMPLETE, COMPLETED
+from .events import COMPLETED, INCOMPLETE, UNKNOWN_OUTCOME, EventLog, known_rate
 from .pitch import Pitch
 
 # Two events by the same team this far apart are not one possession. A pass and
@@ -203,6 +203,8 @@ class PhaseOfPlay:
     # `turnovers_by_third` already uses.
     passes: dict[str, int] = field(default_factory=dict)
     passes_completed: dict[str, int] = field(default_factory=dict)
+    # Passes whose result was never seen, by third (the owner's D1).
+    passes_unknown: dict[str, int] = field(default_factory=dict)
 
     def share_reaching(self, third: str) -> float | None:
         """Of everything this team started, how much got this far."""
@@ -211,11 +213,12 @@ class PhaseOfPlay:
         return self.reached.get(third, 0) / self.total
 
     def accuracy_in(self, third: str) -> float | None:
-        """The completed share of passes in `third`, 0..1, or None if there were none."""
-        attempted = self.passes.get(third, 0)
-        if not attempted:
-            return None
-        return self.passes_completed.get(third, 0) / attempted
+        """The completed share of passes in `third` with a seen result (`events.known_rate`)."""
+        return known_rate(
+            self.passes_completed.get(third, 0),
+            self.passes.get(third, 0),
+            self.passes_unknown.get(third, 0),
+        )
 
     def out_of_defence(self) -> tuple[int, int] | None:
         """Possessions that began in our own third, and how many escaped it.
@@ -239,6 +242,7 @@ class PhaseOfPlay:
             'ended': dict(self.ended),
             'passes': dict(self.passes),
             'passes_completed': dict(self.passes_completed),
+            'passes_unknown': dict(self.passes_unknown),
             'escaped_defence': self.escaped_defence,
         }
 
@@ -271,6 +275,7 @@ def phase_of_play(
         report.reached[third] = 0
         report.passes[third] = 0
         report.passes_completed[third] = 0
+        report.passes_unknown[third] = 0
     for ending in (ENDED_SHOT, ENDED_LOST, ENDED_STOPPED):
         report.ended[ending] = 0
 
@@ -292,5 +297,7 @@ def phase_of_play(
             report.passes[third] += 1
             if event.outcome == COMPLETED:
                 report.passes_completed[third] += 1
+            elif event.outcome == UNKNOWN_OUTCOME:
+                report.passes_unknown[third] += 1
 
     return report

@@ -7,7 +7,8 @@
 // "left back" here is whoever was playing there, which is the question this
 // block answers. Pure functions only; the drawing is coach/match-play.js.
 
-import { NOT_A_PLAYER } from './report-player.js?v=156';
+import { NOT_A_PLAYER } from './report-player.js?v=157';
+import { passRate } from './report-format.js?v=157';
 
 const POSITION_LINES = ['back', 'middle', 'front'];
 const POSITION_SIDES = ['left', 'centre', 'right'];
@@ -129,17 +130,26 @@ export function minutesText(minutes) {
     return `${Math.round(minutes)} min`;
 }
 
+// The length of a match at this level, which is what a "per match" distance
+// is per: 80 minutes, not the professional 90 (the owner's answer, 24 Nov 2026).
+const MATCH_MINUTES = 80;
+
 /**
  * The rows of the stats table for one role: [label, value] pairs, value text.
- * Distance per 90 minutes in the role, as the raw total mostly says how long
- * someone stood there.
+ * Distance per 80 minutes (a match here) in the role, as the raw total mostly
+ * says how long someone stood there.
  */
 export function roleStatRows(row) {
     if (!row) return [];
     const pct = (share) => (share == null ? '–' : `${Math.round(share * 100)}%`);
-    const per90 = row.minutes > 0 ? (row.distance_m / 1000) * (90 / row.minutes) : null;
+    const perMatch = row.minutes > 0
+        ? (row.distance_m / 1000) * (MATCH_MINUTES / row.minutes) : null;
+    // The rate is out of the passes whose result was seen (the owner's D1).
+    const unseen = row.passes_unknown || 0;
+    const rate = passRate(row.passes_completed, row.passes_attempted, unseen);
     const passes = row.passes_attempted
-        ? `${row.passes_completed} of ${row.passes_attempted} (${pct(row.passes_completed / row.passes_attempted)})`
+        ? `${row.passes_completed} of ${row.passes_attempted} (${pct(rate)})`
+            + (unseen ? `, ${unseen} unseen` : '')
         : '0';
     return [
         ['Minutes filled', minutesText(row.minutes)],
@@ -151,7 +161,7 @@ export function roleStatRows(row) {
         ['Shots (goals)', `${row.shots} (${row.goals})`],
         ['Defensive actions', String(row.defensive_actions)],
         ['Distance', `${(row.distance_m / 1000).toFixed(1)} km`],
-        ['Distance per 90 minutes there', per90 == null ? '–' : `${per90.toFixed(1)} km`],
+        ['Distance per 80 minutes there', perMatch == null ? '–' : `${perMatch.toFixed(1)} km`],
         ['Seen by the camera, not guessed', pct(row.seen_share)],
     ];
 }

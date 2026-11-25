@@ -203,19 +203,26 @@ def detect_camera_shift(
     return CameraMotion(shifts=shifts, checked=compared > 0)
 
 
-def camera_warnings(motion: CameraMotion | None, calibrated: bool) -> list[str]:
+def camera_warnings(
+    motion: CameraMotion | None, calibrated: bool, per_frame: bool = False
+) -> list[str]:
     """What to say about it, and only when it changes what a reader should do.
 
     Silent without a calibration. With no homography there are no metres to
     invalidate, and warning that a camera moved on a run that never claimed a
     distance would be noise on every uncalibrated clip.
 
+    Silent on a panning camera (`per_frame`): its calibration is fitted to every
+    frame, so a move invalidates nothing, and the warning's "fitted before that"
+    is false. It fired 38 times on Woodbridge's first half (8 Nov report).
+    `quality.camera` still records the moves.
+
     Silent, too, when it could not be checked. `trustworthy` is `not warnings`,
     and a fifteen-second clip with four people in it has not earned a verdict
     either way — `quality.camera.checked` carries that fact for anyone who wants
     it, without condemning the run.
     """
-    if motion is None or not calibrated or not motion.moved:
+    if motion is None or not calibrated or per_frame or not motion.moved:
         return []
 
     first = motion.first_s or 0.0

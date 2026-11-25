@@ -224,6 +224,20 @@ class TestReport:
         assert report.accuracy('punt') is None
         assert report.mean_distance_m('punt') is None
 
+    def test_an_unseen_result_is_left_out_of_accuracy(self):
+        """The owner's D1, for the keeper's balls too."""
+        report = KeeperReport(team=TEAM_A)
+        report.distributions.append(KeeperDistribution(1.0, 'kick', 35.0, True))
+        report.distributions.append(KeeperDistribution(2.0, 'kick', 35.0, None))
+        assert report.accuracy('kick') == 1.0
+
+    def test_mostly_unseen_results_have_no_accuracy(self):
+        report = KeeperReport(team=TEAM_A)
+        report.distributions.append(KeeperDistribution(1.0, 'kick', 35.0, True))
+        report.distributions.append(KeeperDistribution(2.0, 'kick', 35.0, None))
+        report.distributions.append(KeeperDistribution(3.0, 'kick', 35.0, None))
+        assert report.accuracy('kick') is None
+
     def test_punches_are_absent_rather_than_zero(self):
         """Nothing distinguishes a punch from a catch without ball height.
 

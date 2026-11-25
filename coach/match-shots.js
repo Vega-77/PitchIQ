@@ -3,18 +3,18 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=156';
-import { SAMPLE_NOTICE, isSample } from '../shared/sample-report.js?v=156';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=157';
+import { SAMPLE_NOTICE, isSample } from '../shared/sample-report.js?v=157';
 import {
     xgTrust, SHOT_RESULTS, shotLedger, sumXgTallies, xgCalibration, calibrationNote,
     headerCorrection, headerNote, correctedShotMarks,
-} from '../shared/report.js?v=156';
-import { byId, setText, plural } from '../shared/ui.js?v=156';
-import { activeCv, matchXgTally, state } from './shell.js?v=156';
-import { clockAt, queueReviewSave, toMatchClock } from './review.js?v=156';
-import { seekMatchVideo } from './footage.js?v=156';
-import { redrawCvNote, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=156';
-import { renderPassing } from './match-play.js?v=156';
+} from '../shared/report.js?v=157';
+import { byId, setText, plural } from '../shared/ui.js?v=157';
+import { activeCv, matchXgTally, state } from './shell.js?v=157';
+import { clockAt, queueReviewSave, toMatchClock } from './review.js?v=157';
+import { seekMatchVideo } from './footage.js?v=157';
+import { redrawCvNote, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=157';
+import { renderPassing } from './match-play.js?v=157';
 
 /**
  * Both sides' shots, side by side.

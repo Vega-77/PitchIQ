@@ -10,24 +10,25 @@
 // It has to be readable standing up, on a phone, in three minutes, by someone
 // who is about to talk to fifteen teenagers.
 
-import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=156';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=156';
+import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=157';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=157';
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch,
     readCvStats, cvConfidence,
-} from '../shared/db.js?v=156';
-import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=156';
+} from '../shared/db.js?v=157';
+import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=157';
 import {
     possessionIsInPlay, cvReads, xgTrust, groupStats, clockFromMatch,
     taggedTeamRows, taggedCount,
     SHARE, COUNT, RATE,
-} from '../shared/report.js?v=156';
-import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=156';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=156';
+} from '../shared/report.js?v=157';
+import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=157';
+import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=157';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=157';
 import {
     byId, setText, toast, showOnly, clockText, timelineRow, plural, cardChips,
     tally, groupHead,
-} from '../shared/ui.js?v=156';
+} from '../shared/ui.js?v=157';
 
 const VIEWS = ['view-error', 'view-report'];
 
@@ -296,8 +297,11 @@ function cvTallies() {
             'high', events],
         ['defending', 'Recoveries', ours.recoveries, theirs.recoveries, 'high', events],
         ['attacking', 'Shots', ours.shots, theirs.shots, 'high', events],
-        ['attacking', 'Shots on target', ours.shots_on_target, theirs.shots_on_target,
-            'high', events],
+        // Hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`).
+        ...(SHOT_RESULTS_SHOWN ? [
+            ['attacking', 'Shots on target', ours.shots_on_target, theirs.shots_on_target,
+                'high', events],
+        ] : []),
         // The catalog's headline number, and until 2026-08-02 the pipeline never
         // computed it — see pitchiq/xg_bridge.py. One decimal place, because two
         // would claim a precision the noise measurement says is not there.

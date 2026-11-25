@@ -3,31 +3,31 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvStatsByPlayer } from '../shared/db.js?v=156';
+import { cvStatsByPlayer } from '../shared/db.js?v=157';
 import {
     samplePassEvents, samplePassMapping, samplePositionMapping, sampleShapeGrids, sampleSubRoster,
     sampleSubEvents, sampleSubClock,
-} from '../shared/sample-report.js?v=156';
+} from '../shared/sample-report.js?v=157';
 import {
     playersByTrack, passingNetwork, foldEdges, strongestLink, networkNote,
-} from '../shared/passing.js?v=156';
-import { renderPassMap } from '../shared/pass-map.js?v=156';
+} from '../shared/passing.js?v=157';
+import { renderPassMap } from '../shared/pass-map.js?v=157';
 import {
     mergeHeatmaps, orientedCentroid, renderTeamHeatmap, SEEN_OK,
-} from '../shared/heatmap.js?v=156';
+} from '../shared/heatmap.js?v=157';
 import {
     NOT_A_PLAYER, pressingTrend, pressingNote, pressingRead, substitutionWindows,
     substitutionRead, substitutionNote, CHANGE_REASONS, matchClockMap, groupByPosition,
     positionalPlay, MAX_BAND_M,
-} from '../shared/report.js?v=156';
-import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=156';
+} from '../shared/report.js?v=157';
+import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=157';
 import {
     busiestRole, hasPositions, minutesText, positionHolders, positionLayout, positionName,
     roleStatRows,
-} from '../shared/positions.js?v=156';
-import { byId, setText, clockText, plural } from '../shared/ui.js?v=156';
-import { activeCv, state, teamLabels } from './shell.js?v=156';
-import { clockMap } from './review.js?v=156';
+} from '../shared/positions.js?v=157';
+import { byId, setText, clockText, plural } from '../shared/ui.js?v=157';
+import { activeCv, state, teamLabels } from './shell.js?v=157';
+import { clockMap } from './review.js?v=157';
 
 // ------------------------------------------------ where each player played
 //

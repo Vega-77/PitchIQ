@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .events import known_rate
 from .pitch import Pitch
 from .report_export import drawn
 
@@ -404,6 +405,9 @@ def player_report_fields(
         f'{CV_FIELD_PREFIX}Touches': track_stats.get('touches'),
         f'{CV_FIELD_PREFIX}PassesAttempted': track_stats.get('passes_attempted'),
         f'{CV_FIELD_PREFIX}PassesCompleted': track_stats.get('passes_completed'),
+        # The passes whose result was never seen, so a page can leave them out of the
+        # rate (the owner's D1, docs/stat-dictionary.md).
+        f'{CV_FIELD_PREFIX}PassesUnknown': track_stats.get('passes_unknown'),
         # No `cvPassAccuracy`: every page divides the two fields above, and a
         # derived copy is one `cvReportFields` would not clear on re-publish
         # (docs/design/publish_to_firestore.md).
@@ -478,6 +482,7 @@ SUMMED_FIELDS = (
     'touches',
     'passes_attempted',
     'passes_completed',
+    'passes_unknown',
     'carries',
     'tackles',
     'interceptions',
@@ -530,10 +535,11 @@ def merge_track_stats(tracks: list[dict]) -> dict:
         merged[field] = max(values) if values else None
 
     # Recomputed, never averaged: the accuracy of two fragments is the accuracy
-    # of everything they attempted between them.
-    attempted = merged.get('passes_attempted')
-    merged['pass_accuracy'] = (
-        (merged.get('passes_completed') or 0) / attempted if attempted else None
+    # of everything they attempted between them, by the one rule (`known_rate`).
+    merged['pass_accuracy'] = known_rate(
+        merged.get('passes_completed') or 0,
+        merged.get('passes_attempted') or 0,
+        merged.get('passes_unknown') or 0,
     )
 
     touches: list[float] = []

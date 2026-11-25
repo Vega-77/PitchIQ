@@ -2,6 +2,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
+import { SHOT_RESULTS_SHOWN } from './report-format.js?v=157';
+
 // --------------------------------------------------------- stats, by kind
 //
 // The coach's match view was one grid of twenty-five boxes in the order they
@@ -49,8 +51,11 @@ export const STAT_TYPES = [
         title: 'Goalkeeping',
         note: 'The shots and the goals themselves are up in Attacking, from '
             + 'the other side’s point of view; these are what the keeper did '
-            + 'about them. Save percentage is out of the shots that reached '
-            + 'the line, not out of every shot faced.',
+            + 'about them.'
+            + (SHOT_RESULTS_SHOWN
+                ? ' Save percentage is out of the shots that reached the line, '
+                    + 'not out of every shot faced.'
+                : ''),
     },
     {
         id: 'shape',

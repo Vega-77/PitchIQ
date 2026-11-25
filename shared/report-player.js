@@ -2,10 +2,10 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count } from './report-format.js?v=156';
-import { knownMinutes } from './report-clock.js?v=156';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=156';
-import { correctedShotMarks } from './report-shots.js?v=156';
+import { count, passRate } from './report-format.js?v=157';
+import { knownMinutes } from './report-clock.js?v=157';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=157';
+import { correctedShotMarks } from './report-shots.js?v=157';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -52,7 +52,7 @@ export const MAX_TOUCH_TIMES = 400;
 export const NOT_A_PLAYER = '__not_a_player';
 
 const SUMMED = [
-    'touches', 'passes_attempted', 'passes_completed', 'carries',
+    'touches', 'passes_attempted', 'passes_completed', 'passes_unknown', 'carries',
     'tackles', 'interceptions', 'recoveries', 'shots', 'goals', 'xg',
     'distance_m', 'sprint_count', 'sprint_distance_m', 'minutes_tracked',
     // Bursts add across fragments the way sprints do. A cluster that could not
@@ -131,9 +131,9 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
         acc.shotMap.sort((a, b) => (a.video_s ?? 0) - (b.video_s ?? 0));
         acc.touchTimes = acc.touchTimes.slice(0, MAX_TOUCH_TIMES);
         acc.clusters.sort((a, b) => a - b);
-        acc.passAccuracy = acc.passes_attempted
-            ? acc.passes_completed / acc.passes_attempted
-            : null;
+        acc.passAccuracy = passRate(
+            acc.passes_completed, acc.passes_attempted, acc.passes_unknown,
+        );
     }
 
     // The coach's verdicts, applied last. See `reviewedCorrections` for what
@@ -154,9 +154,9 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
             acc[key] = Math.max(0, acc[key] + change);
         }
         acc.reviewed = true;
-        acc.passAccuracy = acc.passes_attempted
-            ? acc.passes_completed / acc.passes_attempted
-            : null;
+        acc.passAccuracy = passRate(
+            acc.passes_completed, acc.passes_attempted, acc.passes_unknown,
+        );
     }
     return out;
 }
@@ -254,6 +254,11 @@ function reviewedCorrections(events, review, clusters, byCluster) {
         if (event.type === 'pass' && event.outcome === 'completed') {
             bump(from, 'passes_completed', -1);
         }
+        // An unseen result travels the same way, so the rate's denominator
+        // moves with the pass (the owner's D1).
+        if (event.type === 'pass' && event.outcome === 'unknown') {
+            bump(from, 'passes_unknown', -1);
+        }
         if (rejected) continue;
 
         // And back on, wherever the coach put it. A pass retyped into a shot
@@ -264,6 +269,9 @@ function reviewedCorrections(events, review, clusters, byCluster) {
         bump(to, becomes, +1);
         if (!retyped && event.type === 'pass' && event.outcome === 'completed') {
             bump(to, 'passes_completed', +1);
+        }
+        if (!retyped && event.type === 'pass' && event.outcome === 'unknown') {
+            bump(to, 'passes_unknown', +1);
         }
     }
 
@@ -295,7 +303,7 @@ function sumXg(marks) {
 
 const CV_REPORT_KEYS = [
     'cvMinutesOnPitch', 'cvMinutesFilmed', 'cvTrackedShare', 'cvTouches',
-    'cvPassesAttempted', 'cvPassesCompleted', 'cvCarries', 'cvTackles',
+    'cvPassesAttempted', 'cvPassesCompleted', 'cvPassesUnknown', 'cvCarries', 'cvTackles',
     'cvInterceptions', 'cvRecoveries', 'cvShots', 'cvXg', 'cvDistanceM',
     'cvTopSpeedKmh', 'cvSprintCount', 'cvAccelerations', 'cvTopAcceleration',
     'cvPositionNoiseM',
@@ -337,6 +345,9 @@ export function cvReportFields(stats, coverage = null, shotRows = null) {
         cvTouches: num(stats.touches),
         cvPassesAttempted: num(stats.passes_attempted),
         cvPassesCompleted: num(stats.passes_completed),
+        // The passes whose result was never seen, so a page can leave them out
+        // of the rate (the owner's D1).
+        cvPassesUnknown: num(stats.passes_unknown),
         cvCarries: num(stats.carries),
         cvTackles: num(stats.tackles),
         cvInterceptions: num(stats.interceptions),

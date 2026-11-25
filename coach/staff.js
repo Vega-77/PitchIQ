@@ -3,11 +3,11 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { updateTeamKit, getTeam, listStaff, inviteCoach, removeCoach } from '../shared/db.js?v=156';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=156';
-import { byId, toast, kitPicker } from '../shared/ui.js?v=156';
-import { state } from './shell.js?v=156';
-import { renderHero } from './season.js?v=156';
+import { updateTeamKit, getTeam, listStaff, inviteCoach, removeCoach } from '../shared/db.js?v=157';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=157';
+import { byId, toast, kitPicker } from '../shared/ui.js?v=157';
+import { state } from './shell.js?v=157';
+import { renderHero } from './season.js?v=157';
 
 // ---------------------------------------------------------------- staff
 

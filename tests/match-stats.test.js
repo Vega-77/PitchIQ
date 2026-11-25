@@ -421,8 +421,19 @@ describe('keeperStatRows', () => {
         assert.deepEqual(report.keeperStatRows([]), []);
     });
 
-    test('both keepers draw side by side, in the unit the row prints', () => {
+    // Saves are hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`); these
+    // tests draw them, as 4.4 will.
+    const SHOWN = { shotResults: true };
+
+    test('saves and save percentage wait on step 4.4', () => {
         const rows = labelled(report.keeperStatRows([OURS, THEIRS]));
+        assert.equal(rows.Saves, undefined);
+        assert.equal(rows['Save percentage'], undefined);
+        assert.equal(rows.Claims.value, OURS.claims);
+    });
+
+    test('both keepers draw side by side, in the unit the row prints', () => {
+        const rows = labelled(report.keeperStatRows([OURS, THEIRS], SHOWN));
         assert.equal(rows.Saves.value, 3);
         assert.equal(rows['Save percentage'].value, '75%');
         assert.equal(rows['Save percentage'].themValue, '50%');
@@ -438,10 +449,12 @@ describe('keeperStatRows', () => {
         // colour close to his outfielders is the one that goes missing, and it
         // can be either side. Dropping the block would take the keeper who was
         // found down with the one who was not.
-        const rows = labelled(report.keeperStatRows([THEIRS]));
+        const rows = labelled(report.keeperStatRows([THEIRS], SHOWN));
         assert.equal(rows.Saves.value, null);
         assert.equal(rows.Saves.themValue, 2);
-        assert.equal(report.groupStats(report.keeperStatRows([THEIRS]))[0].rows.length, 11);
+        assert.equal(
+            report.groupStats(report.keeperStatRows([THEIRS], SHOWN))[0].rows.length, 11,
+        );
     });
 
     test('a kind he never attempted is a dash, not nought per cent', () => {
@@ -473,7 +486,7 @@ describe('keeperStatRows', () => {
             sweeper_max_distance_m: null, distributions: null,
         });
         const groups = report.groupStats(
-            report.keeperStatRows([blind(OURS), blind(THEIRS)]),
+            report.keeperStatRows([blind(OURS), blind(THEIRS)], SHOWN),
         );
         assert.deepEqual(
             groups[0].rows.map((r) => r.label),
@@ -486,7 +499,7 @@ describe('keeperStatRows', () => {
         // They rest on the homography. An event detector that did well says
         // nothing about whether 21 metres was 21 metres.
         const rows = labelled(report.keeperStatRows(
-            [OURS, THEIRS], { events: 'high', shape: 'low' },
+            [OURS, THEIRS], { events: 'high', shape: 'low', shotResults: true },
         ));
         assert.equal(rows.Saves.confidence, 'high');
         assert.equal(rows['Furthest from goal'].confidence, 'low');
@@ -496,7 +509,7 @@ describe('keeperStatRows', () => {
     test('only the rate with the workload divided out is marked good or bad', () => {
         // Eight saves is either an excellent keeper or ten bad outfielders,
         // and a count cannot tell those apart.
-        const rows = report.keeperStatRows([OURS, THEIRS]);
+        const rows = report.keeperStatRows([OURS, THEIRS], SHOWN);
         const better = rows.filter((r) => r.better).map((r) => r.label);
         assert.deepEqual(better, ['Save percentage', 'Kick accuracy',
                                   'Punt accuracy', 'Throw accuracy']);
@@ -513,11 +526,15 @@ describe('keeperStatRows', () => {
     test('teamStatRows carries the block through to the page', () => {
         // The whole point of the task: nothing in coach.js changed, so the
         // block has to arrive through the one function that page calls.
-        const rows = report.teamStatRows({
+        const cv = {
             quality: {}, teams: { team_a: { possession_pct: 0.5 } },
             keepers: [OURS, THEIRS],
-        });
+        };
+        const rows = report.teamStatRows(cv, SHOWN);
         assert.ok(rows.some((r) => r.type === 'keeping' && r.label === 'Saves'));
+        // And the switch reaches the keeper rows from the team call.
+        assert.ok(!report.teamStatRows(cv).some((r) => r.label === 'Saves'));
+        assert.ok(report.teamStatRows(cv).some((r) => r.label === 'Claims'));
     });
 });
 
@@ -927,7 +944,7 @@ describe('the opponent reaches the report', () => {
         };
         const rows = report.groupStats(report.teamStatRows(cv))
             .flatMap((g) => g.rows);
-        const ppda = find(rows, 'Passes allowed per tackle (PPDA)');
+        const ppda = find(rows, 'Passes allowed per defensive action (PPDA)');
         assert.ok(ppda, 'the row was dropped along with their figure');
         assert.equal(ppda.value, null);
         assert.equal(ppda.themValue, '8.2');
