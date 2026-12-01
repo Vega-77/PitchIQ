@@ -1453,10 +1453,11 @@ def score_of(r: Run) -> tuple[tuple[int, int] | None, str]:
 
 def self_check(r: Run, full: Path) -> None:
     """The finished report checked against itself (run_checks); each flag goes to run.log,
-    notify.log and the top of the report's warnings. Nothing stops."""
+    notify.log and the top of the report's warnings, and each stat's state on this match
+    (stat_bar) goes into the report. Nothing stops."""
     import numpy as np
 
-    from pitchiq import run_checks
+    from pitchiq import run_checks, stat_bar
     from pitchiq.balltrack import ball17
 
     report = json.loads(full.read_text(encoding='utf-8'))
@@ -1471,10 +1472,18 @@ def self_check(r: Run, full: Path) -> None:
     report['self_checks'] = run_checks.as_json(checks)
     report['warnings'] = flags + [w for w in report.get('warnings') or [] if w not in flags]
     report['trustworthy'] = bool(report.get('trustworthy')) and not flags
+    # What each stat may show on this match (session step 4.6, docs/stat-bar.md).
+    report['stat_bar'] = stat_bar.stat_bar(report, report['self_checks'])
     full.write_text(json.dumps(report, indent=1), encoding='utf-8')
     for c in checks:
         verdict = {True: 'ok', False: 'FLAG', None: 'not checked'}[c.ok]
         r.say(f'self-check {c.key}: {verdict}: {c.text}')
+    shown = stat_bar.shown(report['stat_bar'])
+    each = [k for k in shown if k in stat_bar.PER_PLAYER]
+    r.say(
+        f'stat bar: {len(shown)} of {len(stat_bar.PICKED)} picked stats shown ({", ".join(shown)})'
+        + (f'; {", ".join(each)} only for players tracked 70% of their minutes' if each else '')
+    )
     if flags:
         r.tell('self-checks', '\n'.join(flags))
 

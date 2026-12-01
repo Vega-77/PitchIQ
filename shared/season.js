@@ -35,7 +35,8 @@
 // note under the chart says it in words. A downward bias plotted beside three
 // unbiased traces reads as a player who is slowing down.
 
-import { passRate } from './report-format.js?v=158';
+import { passRate } from './report-format.js?v=159';
+import { MPM_MIN_MINUTES } from './report-clock.js?v=159';
 
 // Minutes of tracking below which a single match is not a point on a chart.
 //
@@ -75,7 +76,8 @@ const FORM_MEASURES = [
         of: (r) => num(r?.cvDistanceM),
         per: (r) => num(r?.cvMinutesTracked),
         weight: (r) => num(r?.cvMinutesTracked),
-        floor: MIN_POINT_MINUTES,
+        // Metres a minute from 20 tracked minutes (the owner's B6), not 10.
+        floor: MPM_MIN_MINUTES,
         format: (v) => Math.round(v),
         biased: null,
     },

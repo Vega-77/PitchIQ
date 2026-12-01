@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { SHOT_RESULTS_SHOWN } from './report-format.js?v=158';
+import { SHOT_RESULTS_SHOWN } from './report-format.js?v=159';
 
 // --------------------------------------------------------- stats, by kind
 //
@@ -92,12 +92,24 @@ export const STAT_TYPES = [
  * page looking complete. This way it is visibly wrong, and
  * `every row carries a type this module knows` catches it in the test suite
  * before anyone sees it.
+ *
+ * A row the stat bar hid (`barRows`, session step 4.6) carries its reason as
+ * `hidden` and goes into its group's `hidden` list instead, so the group still
+ * draws, with a line saying what is missing and why.
  */
 export function groupStats(rows) {
-    const known = new Map(STAT_TYPES.map((type) => [type.id, { ...type, rows: [] }]));
+    const fresh = (type) => ({ ...type, rows: [], hidden: [] });
+    const known = new Map(STAT_TYPES.map((type) => [type.id, fresh(type)]));
     const extra = new Map();
+    const groupOf = (type) => known.get(type)
+        || extra.get(type)
+        || extra.set(type, fresh({ id: type, title: type })).get(type);
 
     for (const row of rows || []) {
+        if (row?.hidden) {
+            groupOf(row.type).hidden.push({ label: row.label, text: row.hidden });
+            continue;
+        }
         // Absent is not zero, one more time. A null here is a figure the
         // pipeline could not measure — usually for want of a calibration — and
         // a box reading 0 would say it looked and found none.
@@ -109,15 +121,11 @@ export function groupStats(rows) {
         // missing for that reason.
         if (row == null) continue;
         if (row.value == null && (!row.kind || row.themValue == null)) continue;
-        const group = known.get(row.type)
-            || extra.get(row.type)
-            || extra.set(row.type, { id: row.type, title: row.type, rows: [] })
-                .get(row.type);
-        group.rows.push(row);
+        groupOf(row.type).rows.push(row);
     }
 
     return [...known.values(), ...extra.values()]
-        .filter((group) => group.rows.length)
+        .filter((group) => group.rows.length || group.hidden.length)
         .map((group) => (
             group.note && !group.rows.some((row) => row.explained)
                 ? { ...group, note: '' }

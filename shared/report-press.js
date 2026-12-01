@@ -2,7 +2,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { clockOf } from './report-clock.js?v=158';
+import { clockOf } from './report-clock.js?v=159';
+import { isHidden } from './report-bar.js?v=159';
 
 // ------------------------------------------------------- the press, over time
 //
@@ -213,12 +214,14 @@ export function cvReads(cv, options = {}) {
 
     const reads = [];
     const pct = (v) => Math.round(v * 100);
+    // A read never says what the stat bar hid on this match (session step 4.6).
+    const shown = (...keys) => !keys.some((key) => isHidden(cv.statBar, key));
 
     // Where the ball was, not just how much of it you had. The two come apart
     // exactly where it matters: a side pinned in its own half can hold 60% of
     // the ball and be losing.
     const territory = ours.territory;
-    if (territory && territory.defensive >= PINNED_BACK_SHARE) {
+    if (shown('territory') && territory && territory.defensive >= PINNED_BACK_SHARE) {
         reads.push({
             title: 'You had the ball, but not where it counts',
             detail: `${pct(territory.defensive)}% of your possession was in your `
@@ -234,7 +237,7 @@ export function cvReads(cv, options = {}) {
         .map(([key, [grew, shrank]]) => [key, change[key], grew, shrank])
         .filter(([, value]) => value != null && Math.abs(value) >= SHAPE_MOVE_M);
 
-    if (moved.length) {
+    if (shown('shape') && moved.length) {
         reads.push({
             title: 'Your shape changed during the half',
             detail: moved
@@ -247,7 +250,7 @@ export function cvReads(cv, options = {}) {
     // Giveaways in front of your own goal. A single turnover count cannot say
     // this, which is why it is counted by third.
     const lost = ours.turnovers_by_third;
-    if (lost && lost.defensive >= DANGEROUS_GIVEAWAYS) {
+    if (shown('lost_own_third') && lost && lost.defensive >= DANGEROUS_GIVEAWAYS) {
         reads.push({
             title: `${lost.defensive} giveaways in your own third`,
             detail: 'Passes lost in front of your own goal — the ones that turn '
@@ -258,13 +261,14 @@ export function cvReads(cv, options = {}) {
     // Whether the press lasted. The half-time page is the one place this read
     // can still be acted on, which is most of why it exists.
     const faded = pressingRead(pressingTrend(ours.pressing_segments, options));
-    if (faded) reads.push(faded);
+    if (faded && shown('ppda')) reads.push(faded);
 
     // Chances created against chances taken. Both directions are worth saying:
     // one is bad luck or bad finishing, the other is a lead that flatters.
     const goals = options.goals ?? ours.goals;
     const goalsWithShot = (ours.goals ?? 0) - (ours.goals_shot_unseen || 0);
-    if (ours.xg != null && goals != null && ours.shots && goals <= goalsWithShot) {
+    if (shown('xg', 'shots', 'goals') && ours.xg != null && goals != null && ours.shots
+        && goals <= goalsWithShot) {
         const gap = goals - ours.xg;
         if (gap <= -1.0) {
             reads.push({

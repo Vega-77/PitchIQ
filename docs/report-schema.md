@@ -55,6 +55,8 @@ Top level, from `report_export.build_report_json` (written by
 | `pitch` | dict or null | `length_m`, `width_m` of the measured pitch (null uncalibrated) |
 | `trustworthy` | bool | false when `warnings` says a number should not be shown as fact |
 | `warnings` | list of str | plain-language reasons, shown to the coach as written |
+| `self_checks` | list | the run's checks of the finished report (`pitchiq/run_checks.py`): `key`, `ok` (true, false, or null when not checked), `text`. Written by `process_match`, not `build_report_json` |
+| `stat_bar` | dict | what each stat may show on this match (session step 4.6, `pitchiq/stat_bar.py`, `docs/stat-bar.md`): `version`, `stats` (each stat's `state`, `shown`, `floor` or `hidden`, and `text`, the reason or label), `label` (a sentence for an odd match, or null). Written by `process_match` right after `self_checks` |
 | `quality` | dict | how much was seen: ball seen / filled share, tracks per cluster, position noise, blind spells, pitch coverage, realtime factor, ... |
 | `timing` | dict or null | where the run's seconds went, and whether it keeps up with a live half (not published; null when the run was not timed) |
 | `teams` | dict | `team_a`, `team_b`: possession, passes, shots, xG, territory, shape, pressing, `field_position`, ... per team |
@@ -87,8 +89,8 @@ unseen: `pitchiq/events.py::known_rate` in Python, `passRate` in
 is null without a calibration. `progressive_passes`, `final_third_entries` and
 `box_entries` count completed passes. `ppda` counts the zone outside the pressing
 team's own defensive third. Shots on target, saves and save percentage are still
-published but hidden on the pages until session step 4.6 sets their bar
-(`SHOT_RESULTS_SHOWN`).
+published but hidden on the pages (`SHOT_RESULTS_SHOWN`). Session step 4.6 set
+their bar: hidden until the video finds 2 in 3 shots (`stat_bar`).
 
 Version 19 (session step 4.4) reads goals from kick-offs (`pitchiq/kickoffs.py`): a
 kick-off in the middle of a half is a goal for the team that did not take it. A team's
@@ -112,7 +114,7 @@ paths (`_check_path` refuses anything else) and never creates a player report.
 
 | document | built by | holds |
 |---|---|---|
-| `cvStats/summary` | `summary_payload` | `schemaVersion`, `source`, `window`, `durationS`, `calibrated`, `period`, `periodSource`, `calibrationErrorM`, `quality`, `warnings`, `trustworthy`, `teams`, `keepers`, `participants` (capped notes), `reconciliation`. Not events, touches or timing. |
+| `cvStats/summary` | `summary_payload` | `schemaVersion`, `source`, `window`, `durationS`, `calibrated`, `period`, `periodSource`, `calibrationErrorM`, `quality`, `warnings`, `trustworthy`, `teams`, `keepers`, `participants` (capped notes), `reconciliation`, `statBar` (the report's `stat_bar`, worked out at publish from its self-checks when a report has none). Not events, touches or timing. |
 | `cvStats/events` | `events_payload` | up to `MAX_EVENTS` (1500) events, trimmed to what the review tool and passing network need (`startM` drawn on 105 x 68), plus `truncated`, `droppedBelowConfidence`, `counts` |
 | `cvStats/identity` | `identity_payload` | `clusters`, `tracks`, `playerByCluster` (the reviewer's mapping) |
 | `cvStats/thumbs` | `thumbs_payload` | `byCluster`: the cropped pictures, apart so a coach can delete them alone |
@@ -140,6 +142,13 @@ The browser writes the same report from the coach's match view
 `cvMinutesOnPitch`, `cvMinutesFilmed`, `cvTrackedShare`, `cvClusterCount` and
 `cvReviewed`. `CV_REPORT_KEYS` beside it is the clearing list: the 26 names
 nulled when a coach un-maps a cluster, so last week's numbers cannot stay behind.
+
+Both writers send a stat the match's bar hides as null (`stat_bar.barred_fields` in
+Python, `barPlayerFields` in `shared/report-bar.js`; `PLAYER_FIELDS` in each says which
+fields stand on which stat, and `tests/test_stat_bar.py` holds the two equal). A
+player never reads the team document, so this is how their page hides what the
+coach's hides. With xG hidden, each `cvShotMap` mark keeps its place and loses `xg`
+and `xg_header`.
 
 The field names are assembled from `CV_FIELD_PREFIX` in Python, so no text
 search connects the two sides. `tests/test_cv_field_seam.py` does: the union of

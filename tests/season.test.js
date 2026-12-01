@@ -367,14 +367,25 @@ describe('seasonForm', () => {
     });
 
     test('the season figure is pooled, not the mean of the match rates', () => {
-        // A full match at 100 and a ten-minute fragment at 40. The mean of the
-        // two rates is 70; the player's actual season is 5400m over 60 minutes,
-        // which is 90. The fragment gets a sixth of the say, not half.
+        // A full match at 100 and a 25-minute fragment at 40. The mean of the
+        // two rates is 70; the player's actual season is 6000m over 75 minutes,
+        // which is 80. The fragment gets a third of the say, not half.
         const form = season.seasonForm([
-            filmed('recent', 10, 400), filmed('older', 50, 5000),
+            filmed('recent', 25, 1000), filmed('older', 50, 5000),
         ], 'distancePerMin');
-        assert.equal(form.pooled, 90);
+        assert.equal(form.pooled, 80);
         assert.notEqual(form.pooled, 70);
+    });
+
+    test('metres a minute need 20 tracked minutes (B6, docs/stat-bar.md)', () => {
+        const form = season.seasonForm([
+            filmed('short', 19, 1900), filmed('full', 50, 5000),
+        ], 'distancePerMin');
+        assert.equal(form.points[1].thin, true);
+        assert.equal(form.points[1].value, null);
+        assert.equal(form.pooled, 100);
+        assert.equal(report.metresPerMinute(1900, 19), null);
+        assert.equal(report.metresPerMinute(2000, 20), 100);
     });
 
     test('oldest match is first, whatever order the database used', () => {

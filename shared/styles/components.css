@@ -223,6 +223,22 @@ button.list-item, a.list-item { cursor: pointer; }
     margin: 3px 0 0;
 }
 
+/* A stat the bar kept off this match, and why (session step 4.6,
+   shared/stat-bar.js). Quiet, like the note above: it explains a gap and is
+   not a figure. */
+.stat-group .stat-hidden {
+    font-size: 0.78rem;
+    color: var(--text-faint);
+    margin: 8px 0 0;
+}
+.stat-label-odd {
+    font-size: 0.82rem;
+    color: var(--text-dim);
+    border-left: 3px solid var(--warn, var(--line));
+    padding: 4px 0 4px 10px;
+    margin: 0 0 12px;
+}
+
 .stat-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));

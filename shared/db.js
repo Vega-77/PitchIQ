@@ -7,14 +7,15 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=158';
-import { EVENT_TYPES } from './events.js?v=158';
+import { db } from './firebase-init.js?v=159';
+import { EVENT_TYPES } from './events.js?v=159';
+import { distanceShown } from './report-bar.js?v=159';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes,
-} from './report.js?v=158';
+} from './report.js?v=159';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -784,6 +785,7 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
         cvByPlayer,
         coverageContext,
         cvShotRows: extra.cvShotRows || null,
+        matchStatBar: extra.matchStatBar || null,
     };
 
     for (const player of players) {
@@ -826,7 +828,7 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
 function playerReportDoc(player, linkedUid, context) {
     const {
         matchId, match, team, score, log, roster, counts,
-        cvByPlayer, coverageContext, cvShotRows,
+        cvByPlayer, coverageContext, cvShotRows, matchStatBar,
     } = context;
     return {
         linkedUid: linkedUid ?? null,
@@ -889,6 +891,7 @@ function playerReportDoc(player, linkedUid, context) {
             // The coach's body-part tags, so a player's own shot map
             // and xG say what the coach's screen says.
             cvShotRows,
+            matchStatBar,
         ),
     };
 }
@@ -1017,7 +1020,9 @@ export function seasonTotals(reports) {
         cvRecoveries: acc.cvRecoveries + (r.cvRecoveries || 0),
         cvShots: acc.cvShots + (r.cvShots || 0),
         cvXg: acc.cvXg + (r.cvXg || 0),
-        cvDistanceM: acc.cvDistanceM + (r.cvDistanceM || 0),
+        // Only matches where the video held the player for most of their filmed
+        // minutes (the owner's B6, session step 4.6); a fragment is not a total.
+        cvDistanceM: acc.cvDistanceM + (distanceShown(r.cvDistanceM, r.cvTrackedShare) || 0),
         cvTopSpeedKmh: Math.max(acc.cvTopSpeedKmh, r.cvTopSpeedKmh || 0),
         cvSprintCount: acc.cvSprintCount + (r.cvSprintCount || 0),
         // Matches where it could not be measured contribute nothing rather

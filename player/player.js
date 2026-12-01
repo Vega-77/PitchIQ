@@ -9,35 +9,36 @@
 // publish time. There is no live match data on this page by design; see the
 // note on collection-group rules in firestore.rules.
 
-import { onUser, signOut, configWarning } from '../shared/auth.js?v=158';
+import { onUser, signOut, configWarning } from '../shared/auth.js?v=159';
 import {
     myReports, seasonTotals, cvPlayerConfidence, knownMinutes,
-} from '../shared/db.js?v=158';
-import { CARD_COLOURS } from '../shared/events.js?v=158';
-import { mountRail } from '../shared/rail.js?v=158';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=158';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=158';
-import { startMotion } from '../shared/motion.js?v=158';
-import { renderHeatmap } from '../shared/heatmap.js?v=158';
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=158';
-import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=158';
+} from '../shared/db.js?v=159';
+import { CARD_COLOURS } from '../shared/events.js?v=159';
+import { mountRail } from '../shared/rail.js?v=159';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=159';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=159';
+import { startMotion } from '../shared/motion.js?v=159';
+import { renderHeatmap } from '../shared/heatmap.js?v=159';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=159';
+import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=159';
+import { distanceShown } from '../shared/report-bar.js?v=159';
 import {
     xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
     playerWobbleNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
-} from '../shared/report.js?v=158';
+} from '../shared/report.js?v=159';
 import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
-} from '../shared/season.js?v=158';
-import { renderForms } from '../shared/form-chart.js?v=158';
+} from '../shared/season.js?v=159';
+import { renderForms } from '../shared/form-chart.js?v=159';
 import {
     samplePlayerReport, sampleSeason, SAMPLE_NOTICE,
-} from '../shared/sample-report.js?v=158';
-import { renderMatchVideo } from '../shared/match-video.js?v=158';
+} from '../shared/sample-report.js?v=159';
+import { renderMatchVideo } from '../shared/match-video.js?v=159';
 import {
     byId, setText, toast, showOnly, clockText, statCard, fillStatGroup,
     figure, cardChips, plural, minutesChart, tally, coverageStrip,
-} from '../shared/ui.js?v=158';
+} from '../shared/ui.js?v=159';
 
 const VIEWS = ['view-empty', 'view-reports', 'view-match'];
 
@@ -322,9 +323,12 @@ function renderMatchStats(report) {
     if (report.cvTouches != null) {
         grid.append(statCard(report.cvTouches, 'Touches', 'is-muted', trust));
     }
-    if (report.cvDistanceM != null) {
+    // Only for a player the video held for most of their filmed minutes (the
+    // owner's B6, session step 4.6): below that the total is a fragment.
+    const distance = distanceShown(report.cvDistanceM, report.cvTrackedShare);
+    if (distance != null) {
         grid.append(statCard(
-            (report.cvDistanceM / 1000).toFixed(2), 'km covered', 'is-muted', trust,
+            (distance / 1000).toFixed(2), 'km covered', 'is-muted', trust,
         ));
     }
     // Beside the total rather than instead of it. The kilometres are the figure
@@ -430,7 +434,9 @@ function renderPlayerShots(report) {
     // this report. A player comparing their map to what their coach was shown
     // has to be looking at the same claim.
     const trust = xgTrust(report.cvCalibrationErrorM);
-    const sized = trust === 'shot';
+    // Marks with no xG at all are the run's bar hiding the chance ratings
+    // (session step 4.6), and nothing can be sized by them.
+    const sized = trust === 'shot' && marks.some((mark) => mark.xg != null);
 
     const drawn = renderShotMap(byId('md-shots'), marks, {
         onPick: (mark) => seekTo(clock.toClock(mark.video_s || 0).clockS, clock),
@@ -444,8 +450,9 @@ function renderPlayerShots(report) {
     if (!drawn) return;
 
     const totals = shotSummary(marks, trust);
+    // What the video saw, which is not every shot (the owner's B3).
     setText('md-shots-note',
-        plural(totals.shots, 'shot')
+        'The video saw ' + plural(totals.shots, 'shot')
         // Hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`).
         + (SHOT_RESULTS_SHOWN ? `, ${totals.onTarget} on target` : '')
         + (totals.goals ? `, ${plural(totals.goals, 'goal')}` : '')

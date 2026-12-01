@@ -4,8 +4,8 @@
 
 import {
     num, passRate, passResultsSeen, share, SHOT_RESULTS_SHOWN,
-} from './report-format.js?v=158';
-import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=158';
+} from './report-format.js?v=159';
+import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=159';
 
 // ------------------------------------------------- comparing the two sides
 //
@@ -236,6 +236,65 @@ export function taggedTeamRows(counts, { subs = null, goals = true, dropEmpty = 
     return rows;
 }
 
+// The stat each row stands on, for the bar for showing a stat (session step 4.6,
+// `shared/report-bar.js`, docs/stat-bar.md). By type where a whole group is one
+// stat, by label otherwise. `tests/stat-bar.test.js` builds every row from a
+// full report and fails on one without a key.
+const BAR_OF_TYPE = { shape: 'shape', position: 'team_position' };
+const BAR_OF_LABEL = {
+    'Possession': 'possession',
+    'Possession, ball in play': 'possession',
+    'Touches': 'touches',
+    'Carries': 'carries',
+    'Own third': 'territory',
+    'Middle third': 'territory',
+    'Opposition third': 'territory',
+    'Possessions': 'possessions',
+    'Reached midfield': 'possessions',
+    'Reached the final third': 'possessions',
+    'Ended in a shot': 'possessions',
+    'Out from the back': 'possessions',
+    'Passing at the back': 'pass_accuracy',
+    'Passing in midfield': 'pass_accuracy',
+    'Passing up front': 'pass_accuracy',
+    'Passes attempted': 'passes',
+    'Pass accuracy': 'pass_accuracy',
+    'Passes with no visible result': 'passes',
+    'Progressive passes': 'progressive',
+    'Played forward': 'forward_long',
+    'Played long': 'forward_long',
+    'Switches of play': 'switches',
+    'Final-third entries': 'entries',
+    'Entries into the box': 'entries',
+    'Crosses': 'crosses',
+    'Shots': 'shots',
+    'Shots on target': 'on_target',
+    'Expected goals': 'xg',
+    'Tackles': 'tackles',
+    'Interceptions': 'interceptions',
+    'Recoveries': 'recoveries',
+    'Ground duels won': 'duels',
+    'Passes allowed per defensive action (PPDA)': 'ppda',
+    'Lost in own third': 'lost_own_third',
+    'Saves': 'saves',
+    'Save percentage': 'saves',
+    'Claims': 'claims',
+    'Sweeper actions': 'claims',
+    'Furthest from goal': 'claims',
+    'Distributions': 'distribution',
+    'Kick accuracy': 'distribution',
+    'Punt accuracy': 'distribution',
+    'Throw accuracy': 'distribution',
+    'Average kick': 'distribution',
+    'Average punt': 'distribution',
+};
+
+function withBar(rows) {
+    return rows.map((row) => (row
+        ? { ...row, bar: BAR_OF_TYPE[row.type] ?? BAR_OF_LABEL[row.label] ?? null }
+        : row));
+}
+
 /**
  * The video-derived figures for the coach's own side, typed and labelled.
  *
@@ -334,7 +393,7 @@ export function teamStatRows(cv, confidence = {}) {
         return asPct(passRate(completed, attempted, phase?.passes_unknown?.[third]));
     };
 
-    return [
+    return withBar([
         {
             // The label carries the denominator, because the denominator
             // changed. With a tagged log the dead time is out of it and this is
@@ -462,7 +521,7 @@ export function teamStatRows(cv, confidence = {}) {
         ...keeperStatRows(cv.keepers, {
             events, shape: shapeConfidence(cv.calibrationErrorM), shotResults,
         }),
-    ];
+    ]);
 }
 
 /**
@@ -504,7 +563,7 @@ export function shapeStatRows(shape, theirShape, calibrationErrorM) {
         };
     };
 
-    return [
+    return withBar([
         row('Average width', 'width_m'),
         row('Average depth', 'depth_m'),
         // Mean distance from each player to their own team's centre.
@@ -518,7 +577,7 @@ export function shapeStatRows(shape, theirShape, calibrationErrorM) {
         // uncalibrated or unassigned run shows three rows rather than a fourth
         // reading nothing.
         row('Defensive line', 'line_m'),
-    ];
+    ]);
 }
 
 /**
@@ -556,14 +615,14 @@ export function positionStatRows(position, theirPosition, calibrationErrorM) {
     };
     const pct = (value) => `${Math.round(value)}%`;
 
-    return [
+    return withBar([
         row('Average position', LEVEL, (side) => side.height_m, metres),
         row('Time in own third', RATE, third('third_share', 'defensive'), pct),
         row('Time in middle third', RATE, third('third_share', 'middle'), pct),
         row('Time in final third', RATE, third('third_share', 'attacking'), pct),
         row('Game in their final third', RATE,
             third('play_third_share', 'attacking'), pct),
-    ];
+    ]);
 }
 
 /**
@@ -627,7 +686,7 @@ export function keeperStatRows(keepers, confidence = {}) {
     // and got exactly nowhere.
     const furthest = (k) => (k.sweeper_actions ? k.sweeper_max_distance_m : null);
 
-    return [
+    return withBar([
         // Hidden until session step 4.4 (`SHOT_RESULTS_SHOWN`): a save is a
         // shot on target that did not go in.
         ...(shotResults ? [
@@ -658,7 +717,7 @@ export function keeperStatRows(keepers, confidence = {}) {
             { format: metres, confidence: shape }),
         row('Average punt', LEVEL, (k) => k.mean_punt_distance_m,
             { format: metres, confidence: shape }),
-    ];
+    ]);
 }
 
 /**

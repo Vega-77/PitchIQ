@@ -102,6 +102,9 @@ def a_report(tracks=None, clusters=None, **extra):
             'warnings': ['no calibration supplied'],
             'trustworthy': False,
             'teams': {'team_a': {'passes_attempted': 12}},
+            # Every stat shown, so the figures below reach the player's report. What
+            # a bar hides is tested beside the per-player gate.
+            'stat_bar': {'version': 1, 'stats': {}, 'label': None},
             'keepers': [],
             'clusters': clusters or [{'cluster_id': 0, 'track_ids': [1, 2]}],
             'tracks': tracks
@@ -372,6 +375,28 @@ class TestPerPlayerGate:
         fields = client.store['teams/team1/matches/match1/playerReports/playerA']
         assert fields[f'{CV_FIELD_PREFIX}Touches'] == 9
         assert fields[f'{CV_FIELD_PREFIX}PassesCompleted'] == 4
+
+    def test_a_stat_hidden_on_the_match_goes_out_as_null(self):
+        """A player never reads the team document, so the bar is applied here (4.6)."""
+        hide = {'touches': {'state': 'hidden', 'text': 'Not checked.'}}
+        report = a_report(stat_bar={'version': 1, 'stats': hide, 'label': None})
+        client = GuardedClient()
+        publish(report, 'team1', 'match1', {'0': 'playerA'}, client=client)
+        fields = client.store['teams/team1/matches/match1/playerReports/playerA']
+        assert fields[f'{CV_FIELD_PREFIX}Touches'] is None
+        assert fields[f'{CV_FIELD_PREFIX}TouchTimes'] is None
+        assert fields[f'{CV_FIELD_PREFIX}PassesCompleted'] == 4
+
+    def test_a_report_without_a_bar_is_published_under_one(self):
+        """A report from before the bar gets one worked out, not a pass around it."""
+        report = a_report()
+        del report['stat_bar']
+        client = GuardedClient()
+        publish(report, 'team1', 'match1', {'0': 'playerA'}, client=client)
+        fields = client.store['teams/team1/matches/match1/playerReports/playerA']
+        assert fields[f'{CV_FIELD_PREFIX}Touches'] is None  # no tagged check yet
+        summary = client.store['teams/team1/matches/match1/cvStats/summary']
+        assert summary['statBar']['stats']['touches']['state'] == 'hidden'
 
     def test_the_calibration_error_travels_to_each_player(self):
         """A player never reads the team document.

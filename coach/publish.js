@@ -2,13 +2,13 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { listMatches, publishReports } from '../shared/db.js?v=158';
-import { shotLedger } from '../shared/report.js?v=158';
-import { byId, toast } from '../shared/ui.js?v=158';
-import { state } from './shell.js?v=158';
-import { renderHero } from './season.js?v=158';
-import { renderMatchStatus } from './match.js?v=158';
-import { renderMatches } from './matches.js?v=158';
+import { listMatches, publishReports } from '../shared/db.js?v=159';
+import { shotLedger } from '../shared/report.js?v=159';
+import { byId, toast } from '../shared/ui.js?v=159';
+import { state } from './shell.js?v=159';
+import { renderHero } from './season.js?v=159';
+import { renderMatchStatus } from './match.js?v=159';
+import { renderMatches } from './matches.js?v=159';
 
 export async function doPublish() {
     const button = byId('btn-publish');
@@ -48,6 +48,9 @@ export async function doPublish() {
                 // every player against the whole match and read as a tracker
                 // that lost everybody.
                 cvWindow: state.match.cv?.window,
+                // What each stat may show on this match (session step 4.6): a
+                // stat hidden on the coach's page is not sent to a player.
+                matchStatBar: state.match.cv?.statBar,
                 matchEndS: state.match.stats.matchEndS,
                 // The shots a coach said were headed. Without these the same
                 // match would read one way on this page and another on the

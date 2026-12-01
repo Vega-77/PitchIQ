@@ -137,6 +137,9 @@ def test_self_check_puts_flags_on_top_of_the_warnings(tmp_path, monkeypatch):
         'air',
         'camera',
     ]
+    # The goals flag hides the video's goals and shots (stat_bar, session step 4.6).
+    assert out['stat_bar']['stats']['goals']['state'] == 'hidden'
+    assert any(s.startswith('stat bar: ') for s in said)
     assert any('FLAG' in s for s in said) and told and told[0][0] == 'self-checks'
     pm.self_check(r, full)  # again on the same file: the flag is not doubled
     assert json.loads(full.read_text())['warnings'].count(out['warnings'][0]) == 1

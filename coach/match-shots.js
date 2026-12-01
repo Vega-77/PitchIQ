@@ -3,18 +3,19 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=158';
-import { SAMPLE_NOTICE, isSample } from '../shared/sample-report.js?v=158';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=159';
+import { SAMPLE_NOTICE, isSample } from '../shared/sample-report.js?v=159';
 import {
     xgTrust, SHOT_RESULTS, shotLedger, sumXgTallies, xgCalibration, calibrationNote,
     headerCorrection, headerNote, correctedShotMarks,
-} from '../shared/report.js?v=158';
-import { byId, setText, plural } from '../shared/ui.js?v=158';
-import { activeCv, matchXgTally, state } from './shell.js?v=158';
-import { clockAt, queueReviewSave, toMatchClock } from './review.js?v=158';
-import { seekMatchVideo } from './footage.js?v=158';
-import { redrawCvNote, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=158';
-import { renderPassing } from './match-play.js?v=158';
+} from '../shared/report.js?v=159';
+import { byId, setText, plural } from '../shared/ui.js?v=159';
+import { statState, isHidden, HIDDEN, FLOOR } from '../shared/report-bar.js?v=159';
+import { activeCv, matchXgTally, state } from './shell.js?v=159';
+import { clockAt, queueReviewSave, toMatchClock } from './review.js?v=159';
+import { seekMatchVideo } from './footage.js?v=159';
+import { redrawCvNote, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=159';
+import { renderPassing } from './match-play.js?v=159';
 
 /**
  * Both sides' shots, side by side.
@@ -30,13 +31,23 @@ import { renderPassing } from './match-play.js?v=158';
 export function renderShots() {
     const block = byId('cv-shots-block');
     const cv = activeCv();
+    // The run's bar (session step 4.6, the owner's B3): the shots the video saw
+    // stay on the map, labelled as what it saw; a failed goals or camera check
+    // takes the map away; and with xG hidden every circle is one size.
+    const map = statState(cv?.statBar, 'shot_map');
+    if (map.state === HIDDEN) {
+        block.classList.add('hidden');
+        return;
+    }
+    const seenOnly = map.state === FLOOR;
+    const xgOff = isHidden(cv?.statBar, 'xg');
 
     const sides = [
         ['us', 'team_a', 'cv-shots-us', 'cv-shots-us-cap'],
         ['them', 'team_b', 'cv-shots-them', 'cv-shots-them-cap'],
     ];
 
-    const trust = xgTrust(cv?.calibrationErrorM);
+    const trust = xgOff ? 'none' : xgTrust(cv?.calibrationErrorM);
     // Any shot the coach has tagged as a header is redrawn and re-totalled at
     // its header xG. Applied here rather than only in the log below so the map,
     // its caption and the check underneath all say the same thing — two totals
@@ -59,9 +70,11 @@ export function renderShots() {
         const who = label === 'us'
             ? (state.team?.name || 'Us')
             : (state.match?.opponentName || 'Them');
+        const caption = seenOnly
+            ? `${who} — the video saw ${plural(totals.shots, 'shot')}, ${totals.goals} scored`
+            : `${who} — ${totals.goals} from ${plural(totals.shots, 'shot')}`;
         setText(capId, drawn
-            ? `${who} — ${totals.goals} from ${plural(totals.shots, 'shot')}`
-                + (totals.xg != null ? `, ${totals.xg.toFixed(2)} xG` : '')
+            ? caption + (totals.xg != null && !xgOff ? `, ${totals.xg.toFixed(2)} xG` : '')
             : `${who} — no shots placed`);
         byId(hostId).classList.toggle('is-empty', !drawn);
         // Marked on the plot itself, not only in the banner above it. These get
@@ -76,12 +89,17 @@ export function renderShots() {
     // "Click one to jump the video there" is markup, not text: it is false on
     // paper, and setText writes textContent so it cannot carry its own class.
     const corrected = headerNote(headerCorrection(ledger));
+    const size = xgOff
+        ? 'Every shot is drawn the same size: the chance ratings are hidden until the '
+            + 'video finds the shots. '
+        : trust === 'shot'
+            ? 'Bigger circles were better chances. '
+            : 'Every shot is drawn the same size — the calibration is too loose '
+                + 'to rank them against each other. ';
     setText('cv-shots-note',
-        ('Both halves are drawn attacking right, so the two maps can be compared. '
-            + (trust === 'shot'
-                ? 'Bigger circles were better chances. '
-                : 'Every shot is drawn the same size — the calibration is too loose '
-                    + 'to rank them against each other. ')
+        ((seenOnly ? `${map.text} ` : '')
+            + 'Both halves are drawn attacking right, so the two maps can be compared. '
+            + size
             + (corrected || '')).trim());
 }
 
@@ -160,7 +178,8 @@ function renderShotLog() {
 
 function shotLogRow(row) {
     const clockS = toMatchClock(row.timestampS);
-    const trust = xgTrust(state.match?.cv?.calibrationErrorM);
+    const trust = isHidden(state.match?.cv?.statBar, 'xg')
+        ? 'none' : xgTrust(state.match?.cv?.calibrationErrorM);
 
     const item = document.createElement('div');
     item.className = 'list-item shot-row';
@@ -288,6 +307,12 @@ function markShot(eventId, result) {
 
 function renderXgCheck() {
     const host = byId('cv-xg-check');
+    // The model's expected goals are part of what the bar hides (B3).
+    if (isHidden(activeCv()?.statBar, 'xg')) {
+        host.innerHTML = '';
+        host.classList.add('hidden');
+        return;
+    }
     const cal = xgCalibration(matchXgTally());
 
     host.innerHTML = '';

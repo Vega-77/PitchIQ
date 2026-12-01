@@ -2,7 +2,8 @@
 
 Session step 4.6, 30 Nov 2026. The owner answered B1-B7 on the Stat Bar Review
 page (https://claude.ai/artifact/Rn7rNSjNJfVbxriK5YDrY6) the same evening, all
-seven as recommended. Nothing in the code follows it yet.
+seven as recommended. It was built into the run and the coach's pages that night:
+see [How it's built](#how-its-built).
 
 Every video stat on a coach's match page ends up in one of three states:
 
@@ -90,7 +91,7 @@ that's wrong in a steady way.
 | **Saves and save %** | 8 saved | 1 save found | As shots on target. Save % only when shots on target are shown. | Goals check | **Hidden**, as today (D7) |
 | **Distribution accuracy** | Not tagged | No rate (few seen) | Follows pass accuracy | As pass accuracy | **Hidden** |
 | **Claims and sweeping** | Not tagged | from crosses and keeper events | Count | Camera check | **Hidden** (unchecked) |
-| **Distance and m/min** | Not tagged | Fragments, as above | Distance: a named player tracked for at least 70% of their minutes. Today that rule (`TRACKED_SHARE_FLOOR`) only adds a note. m/min: at least 20 tracked minutes. | Camera check | **Hidden** for every player |
+| **Distance and m/min** | Not tagged | Fragments, as above | Distance: a named player tracked for at least 70% of their minutes. Before 4.6 that rule (`TRACKED_SHARE_FLOOR`) only added a note. m/min: at least 20 tracked minutes. | Camera check | **Hidden** for every player |
 
 The goals are the coach's tags, so they're not among the 23. The video also
 finds them from kick-offs: 5 of 5 on Woodbridge, each given to the right team.
@@ -121,3 +122,86 @@ all as recommended, with no notes.
 | B5 | **Team shape** (compactness and line, where each team stood) | Shown when players are seen at least 70% of the time and the camera check doesn't flag. Woodbridge: shown. | As recommended. |
 | B6 | **Per player** (where each player played, distance, m/min) | Only for a player whose rows player ID has joined to a name. Distance at 70% of their minutes tracked (hidden below, where today it only gets a note). m/min from 20 tracked minutes. Woodbridge: none. | As recommended. |
 | B7 | **The self-checks as gates** | A flag hides what stands on it. Goals vs the logged score: the video's goals, shots, on target, xG and saves, with the coach's score shown. Possession spells: the possession family. Camera vs venue: everything placed on the pitch. Halves unlike each other or the air share out of range: a label on the match's video stats, since a game can be odd. No logged score means "not checked", which is said beside the goals. | As recommended. |
+
+## How it's built
+
+Built 30 Nov, after the answers.
+
+**The run.** `pitchiq/stat_bar.py` holds each stat's bar (`BARS`) and the match's
+gates. `process_match` writes the result into the report as `stat_bar`, right
+after the self-checks:
+
+- `stats`: each stat's `state` (`shown`, `floor` or `hidden`) and its `text`.
+- `label`: the odd-match sentence, or null.
+
+A stat its bar hides keeps the bar's reason even when a gate fails too. The run's
+log says how many of the 23 are shown.
+
+The gates:
+
+| Gate | What it hides |
+|---|---|
+| Goals check flags | The goals family |
+| Possession check flags | The possession family |
+| Camera check flags | Every stat placed on the pitch |
+| Players seen under 70% on either side (unknown counts as under) | Shape, where each team stood, where each player played |
+| Over half a side's passes have no seen result | Everything built on passes |
+| PPDA outside 4-25 | PPDA |
+| Halves or air share out of range | Nothing: they label the match instead |
+
+The pass and PPDA gates are coded and tested, but their stats are hidden by
+their bar until the pass clips check them.
+
+**Publish.**
+- The summary carries the bar as `statBar`.
+- A report from before the bar gets one worked out at publish from its
+  self-checks. An old report has none, so no gate fails and the goals say "not
+  checked".
+- Each player's report goes out with a hidden stat's fields set to null. A
+  player never reads the team document, and this keeps their page from showing
+  what the coach's hides.
+
+**The coach's pages** read the bar through `shared/report-bar.js`:
+- **Team stats.** A hidden row loses its figures. Its group ends with a line
+  saying "Not shown:", the stats, and the reason. A floor row reads "at least N".
+  The odd-match label sits above the stats.
+- **Match play.** Each block is hidden when its stat is:
+  - the team map, by where each team stood;
+  - the positions, by touches;
+  - the shape, by where each player played;
+  - the passing network;
+  - pressing, by PPDA;
+  - the subs' possession, by possession.
+- **Shot map.** As a floor it draws the shots the video saw, one size, with
+  "Shots the video saw. It misses most." It shows no xG, and the xG check block
+  is hidden while xG is.
+- **Reads.** The written reads and the half-time tallies skip hidden stats.
+- **Old reports.** A report with no `statBar` draws as it always did.
+
+**Per player (B6), on the site.** Only the site has the sub log, so these rules
+live there:
+- **Distance:** only for a player tracked for at least 70% of their filmed
+  minutes. An unknown share hides it too. This applies on the player's page and
+  in the season total.
+- **m/min:** from 20 tracked minutes (`MPM_MIN_MINUTES`), which is also the
+  season chart's floor.
+- **Where each player played:** only for players tracked for 70% of their
+  minutes.
+
+**Not drawn yet.** No page draws the video's own goals. So the goals' state, and
+the "not checked" note when no score was logged, have no place on a page until
+one does.
+
+**Woodbridge under the build** (schema 19 report, the self-checks as the run
+makes them):
+- All five self-checks ran:
+  - goals 3-2, as given;
+  - halves alike;
+  - air 16.5% / 19.6%;
+  - camera where wb1 and wbr1 stood;
+  - possession flags (524 spells of 3.6 s), which hides what its bar already
+    hides.
+- The run shows 4 of 23: shape, where each team stood, where each player
+  played, and running. The shot map is a floor.
+- The last two of those four are per player. No Woodbridge player was tracked
+  for 70% of their minutes, so the coach's page shows 2 of 23, as planned.

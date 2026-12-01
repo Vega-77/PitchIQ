@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 from .events import known_rate
 from .pitch import Pitch
 from .report_export import drawn
+from .stat_bar import barred_fields, stat_bar
 
 if TYPE_CHECKING:
     from google.cloud.firestore import Client as FirestoreClient
@@ -174,7 +175,16 @@ def summary_payload(report_json: dict) -> dict:
         'keepers': report_json.get('keepers') or [],
         'participants': participant_notes(report_json),
         'reconciliation': report_json.get('reconciliation'),
+        # What each stat may show on this match (session step 4.6, docs/stat-bar.md;
+        # `shared/report-bar.js` reads it). `process_match` writes it after the self-checks;
+        # a report from another path gets its bars with no gates checked, never none.
+        'statBar': report_bar(report_json),
     }
+
+
+def report_bar(report_json: dict) -> dict:
+    """The report's stat bar, worked out from its self-checks when it has none."""
+    return report_json.get('stat_bar') or stat_bar(report_json, report_json.get('self_checks'))
 
 
 def participant_notes(
@@ -394,14 +404,18 @@ def player_report_fields(
     track_stats: dict,
     attacking_end: str | None = None,
     calibration_error_m: float | None = None,
+    bar: dict | None = None,
 ) -> dict:
     """CV fields for one player's match report, all prefixed.
 
     Prefixed so a coach looking at a report can always tell which numbers a
     human tapped and which the pipeline estimated. Nothing here overwrites a
     tagged field, and no tagged field is read.
+
+    `bar` is the match's stat bar: a stat hidden on the match goes out as null
+    (`stat_bar.barred_fields`), since a player never reads the team document.
     """
-    return {
+    fields = {
         f'{CV_FIELD_PREFIX}Touches': track_stats.get('touches'),
         f'{CV_FIELD_PREFIX}PassesAttempted': track_stats.get('passes_attempted'),
         f'{CV_FIELD_PREFIX}PassesCompleted': track_stats.get('passes_completed'),
@@ -454,6 +468,7 @@ def player_report_fields(
         # spot it.
         f'{CV_FIELD_PREFIX}CalibrationErrorM': calibration_error_m,
     }
+    return barred_fields(CV_FIELD_PREFIX, bar, fields)
 
 
 def _flat_heatmap(grid) -> dict | None:
@@ -666,6 +681,7 @@ def publish(
                 track,
                 attacking_end=end,
                 calibration_error_m=report_json.get('calibration_error_m'),
+                bar=report_bar(report_json),
             )
         )
         written['playerReports'] += 1

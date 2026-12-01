@@ -3,20 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=158';
-import { isSample } from '../shared/sample-report.js?v=158';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=159';
+import { isSample } from '../shared/sample-report.js?v=159';
 import {
     cvQualityNotes, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
     minutesNote, FROM_LAST_TAG, matchBrief, cvReads,
-} from '../shared/report.js?v=158';
-import { CARD_COLOURS } from '../shared/events.js?v=158';
-import { mountRail } from '../shared/rail.js?v=158';
+} from '../shared/report.js?v=159';
+import { CARD_COLOURS } from '../shared/events.js?v=159';
+import { barRows } from '../shared/report-bar.js?v=159';
+import { mountRail } from '../shared/rail.js?v=159';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=158';
-import { activeCv, state, teamLabels } from './shell.js?v=158';
+} from '../shared/ui.js?v=159';
+import { activeCv, state, teamLabels } from './shell.js?v=159';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.
@@ -35,22 +36,35 @@ export function renderTeamStats(stats) {
     const quality = cv?.quality || {};
 
     const tagged = taggedStatRows(stats, state.match?.log);
+    // The run's bar for each video stat on this match (session step 4.6,
+    // docs/stat-bar.md): hidden ones become a reason line under their group.
+    const bar = cv?.statBar || null;
     const rows = [
         ...tagged,
-        ...teamStatRows(cv, {
+        ...barRows(teamStatRows(cv, {
             events: cvConfidence(quality, 'events'),
             possession: cvConfidence(quality, 'possession'),
-        }),
+        }), bar),
     ];
+
+    // Said above the figures when the run's own checks found the game odd
+    // rather than wrong (halves unlike each other, the air share out of range).
+    if (bar?.label) {
+        const label = document.createElement('p');
+        label.className = 'stat-label-odd';
+        label.textContent = bar.label;
+        host.append(label);
+    }
 
     // The first group open, the rest folded to their headings: five screens
     // of boxes were the one complaint about this page that every figure on it
     // could not answer. See `renderBrief` for what replaced the scrolling.
-    groupStats(rows).forEach((group, i) => {
+    const groups = groupStats(rows);
+    groups.forEach((group, i) => {
         host.append(statGroup(group, { folded: i > 0 }));
     });
-    host.classList.toggle('has-folds', host.children.length > 1);
-    renderBrief(rows);
+    host.classList.toggle('has-folds', groups.length > 1);
+    renderBrief(rows.filter((row) => row && !row.hidden));
 
     // Said once, here, rather than left as an absence a reader has to notice.
     // A filmed match nobody tagged is not a corner case — it is the ordinary
@@ -659,6 +673,9 @@ export function mergeCvPlayers(players, match, matchEndS = null) {
         Object.assign(player, cvReportFields(
             stats[player.id],
             trackedCoverage(stats[player.id]?.minutes_tracked, player.stints, context),
+            null,
+            // Stats hidden on this match (session step 4.6) leave the table too.
+            match.cv?.statBar,
         ));
     }
 }

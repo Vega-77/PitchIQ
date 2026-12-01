@@ -2,10 +2,11 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate } from './report-format.js?v=158';
-import { knownMinutes } from './report-clock.js?v=158';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=158';
-import { correctedShotMarks } from './report-shots.js?v=158';
+import { count, passRate } from './report-format.js?v=159';
+import { knownMinutes } from './report-clock.js?v=159';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=159';
+import { correctedShotMarks } from './report-shots.js?v=159';
+import { barPlayerFields } from './report-bar.js?v=159';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -325,13 +326,19 @@ const CV_REPORT_KEYS = [
  * through to the player: without it the coach's own page would show a corrected
  * total for a match and the player's page would show the uncorrected one.
  *
+ * `bar` is the match's stat bar (`statBar` on the summary, session step 4.6):
+ * the fields of a stat hidden on this match go out as null, because a player
+ * never reads the team document and so could never be shown the reason. Without
+ * one (a report from before the bar) every field is kept.
+ *
  * With no stats at all, every video field is explicitly nulled rather than
  * omitted. Omitting them was right while this was an overwrite and is wrong now
  * that it is a merge — a player whose cluster a coach un-mapped would otherwise
  * keep the numbers from before.
  */
-export function cvReportFields(stats, coverage = null, shotRows = null) {
+export function cvReportFields(stats, coverage = null, shotRows = null, bar = null) {
     if (!stats) return Object.fromEntries(CV_REPORT_KEYS.map((k) => [k, null]));
+    if (bar) return barPlayerFields(cvReportFields(stats, coverage, shotRows), bar);
     const num = (v) => (v == null ? null : v);
     const published = stats.shotMap || [];
     const marks = correctedShotMarks(published, shotRows);

@@ -713,6 +713,10 @@ export function sampleCvSummary() {
         keepers: copy(SAMPLE_KEEPERS),
         participants: copy(SAMPLE_PARTICIPANTS),
         reconciliation: copy(SAMPLE_RECONCILIATION),
+        // No bar (docs/stat-bar.md), which the pages read as every stat shown:
+        // the preview is there to show what each block looks like, and a real
+        // match's bar would hide most of them.
+        statBar: null,
     };
 }
 

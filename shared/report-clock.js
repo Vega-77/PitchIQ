@@ -3,7 +3,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num } from './report-format.js?v=158';
+import { num } from './report-format.js?v=159';
 
 // ------------------------------------------------- who was on, and when
 //
@@ -512,6 +512,10 @@ export function trackedCoverage(minutesTracked, stints, context = {}) {
     return { trackedS, onPitchS, watchedS, share };
 }
 
+// Metres a minute only from at least this many tracked minutes (the owner's B6,
+// docs/stat-bar.md): a rate over a few minutes is a sprint or a stroll, not a match.
+export const MPM_MIN_MINUTES = 20;
+
 /**
  * Metres per minute of the time the video actually held a player.
  *
@@ -526,7 +530,7 @@ export function trackedCoverage(minutesTracked, stints, context = {}) {
  * randomly. Low and comparable beats a total that is neither.
  */
 export function metresPerMinute(distanceM, minutesTracked) {
-    if (distanceM == null || !minutesTracked) return null;
+    if (distanceM == null || !minutesTracked || minutesTracked < MPM_MIN_MINUTES) return null;
     return distanceM / minutesTracked;
 }
 

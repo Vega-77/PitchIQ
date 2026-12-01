@@ -5,9 +5,10 @@
 // five `$` shorthands, three "big number over a small label" builders. Having
 // one copy means a change to how the app talks (or looks) happens once.
 
-import { comparePair, verdict, COUNT, knownMinutes, FULL_MATCH_MIN } from './report.js?v=158';
-import { svgEl } from './svg.js?v=158';
-import { HOUSE_KIT, KIT_PRESETS, kitWarnings, normaliseHex } from './kit.js?v=158';
+import { comparePair, verdict, COUNT, knownMinutes, FULL_MATCH_MIN } from './report.js?v=159';
+import { svgEl } from './svg.js?v=159';
+import { floorLines, hiddenLines } from './report-bar.js?v=159';
+import { HOUSE_KIT, KIT_PRESETS, kitWarnings, normaliseHex } from './kit.js?v=159';
 
 export const byId = (id) => document.getElementById(id);
 
@@ -151,7 +152,7 @@ export function groupHead(title, note = '') {
  * an extra number in it: a reader should be able to tell at a glance which
  * figures have something to be compared against.
  */
-export function statGroup({ title, note = '', rows = [] }, { folded = null } = {}) {
+export function statGroup({ title, note = '', rows = [], hidden = [] }, { folded = null } = {}) {
     // `folded` true or false makes the group a disclosure, closed or open; left
     // null it is the plain section every other page draws.
     const foldable = folded != null;
@@ -205,6 +206,15 @@ export function statGroup({ title, note = '', rows = [] }, { folded = null } = {
             }));
         }
         section.append(list);
+    }
+
+    // What the stat bar floored or kept off this group, and why (session step
+    // 4.6): one line per reason, so a gap is never left for the coach to explain.
+    for (const line of [...floorLines(rows), ...hiddenLines(hidden)]) {
+        const p = document.createElement('p');
+        p.className = 'stat-hidden';
+        p.textContent = line;
+        section.append(p);
     }
 
     return section;

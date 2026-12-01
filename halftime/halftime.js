@@ -10,25 +10,26 @@
 // It has to be readable standing up, on a phone, in three minutes, by someone
 // who is about to talk to fifteen teenagers.
 
-import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=158';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=158';
+import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=159';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=159';
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch,
     readCvStats, cvConfidence,
-} from '../shared/db.js?v=158';
-import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=158';
+} from '../shared/db.js?v=159';
+import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=159';
 import {
     possessionIsInPlay, cvReads, xgTrust, groupStats, clockFromMatch,
     taggedTeamRows, taggedCount,
     SHARE, COUNT, RATE,
-} from '../shared/report.js?v=158';
-import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=158';
-import { passResultsSeen, SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=158';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=158';
+} from '../shared/report.js?v=159';
+import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=159';
+import { passResultsSeen, SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=159';
+import { isHidden } from '../shared/report-bar.js?v=159';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=159';
 import {
     byId, setText, toast, showOnly, clockText, timelineRow, plural, cardChips,
     tally, groupHead,
-} from '../shared/ui.js?v=158';
+} from '../shared/ui.js?v=159';
 
 const VIEWS = ['view-error', 'view-report'];
 
@@ -313,7 +314,19 @@ function cvTallies() {
             passResultsSeen(theirs) ? theirs.final_third_entries : null, 'high', events],
     ];
 
+    // The stat each tally stands on, for the bar (session step 4.6): a stat the
+    // run hid on this match is not drawn here either.
+    const barOf = {
+        'Passes completed': 'pass_accuracy', 'Pass accuracy %': 'pass_accuracy',
+        'Tackles': 'tackles', 'Interceptions': 'interceptions',
+        'Recoveries': 'recoveries', 'Shots': 'shots', 'Shots on target': 'on_target',
+        'Entries into the final third': 'entries',
+    };
+    const keyOf = (type, label) => (type === 'possession' ? 'possession'
+        : label === xgLabel() ? 'xg' : barOf[label]);
+
     return rows
+        .filter(([type, label]) => !isHidden(cv.statBar, keyOf(type, label)))
         // A null means the pipeline could not measure it — usually for want of
         // a calibration. Showing a zero would say it measured none.
         .filter(([, , a, b]) => (a || b) && a != null && b != null)

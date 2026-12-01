@@ -3,31 +3,48 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvStatsByPlayer } from '../shared/db.js?v=158';
+import { cvStatsByPlayer } from '../shared/db.js?v=159';
 import {
     samplePassEvents, samplePassMapping, samplePositionMapping, sampleShapeGrids, sampleSubRoster,
     sampleSubEvents, sampleSubClock,
-} from '../shared/sample-report.js?v=158';
+} from '../shared/sample-report.js?v=159';
 import {
     playersByTrack, passingNetwork, foldEdges, strongestLink, networkNote,
-} from '../shared/passing.js?v=158';
-import { renderPassMap } from '../shared/pass-map.js?v=158';
+} from '../shared/passing.js?v=159';
+import { renderPassMap } from '../shared/pass-map.js?v=159';
 import {
     mergeHeatmaps, orientedCentroid, renderTeamHeatmap, SEEN_OK,
-} from '../shared/heatmap.js?v=158';
+} from '../shared/heatmap.js?v=159';
 import {
     NOT_A_PLAYER, pressingTrend, pressingNote, pressingRead, substitutionWindows,
     substitutionRead, substitutionNote, CHANGE_REASONS, matchClockMap, groupByPosition,
-    positionalPlay, MAX_BAND_M,
-} from '../shared/report.js?v=158';
-import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=158';
+    positionalPlay, MAX_BAND_M, trackedCoverage, clockFromMatch, TRACKED_SHARE_FLOOR,
+} from '../shared/report.js?v=159';
+import { isHidden } from '../shared/report-bar.js?v=159';
+import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=159';
 import {
     busiestRole, hasPositions, minutesText, positionHolders, positionLayout, positionName,
     roleStatRows,
-} from '../shared/positions.js?v=158';
-import { byId, setText, clockText, plural } from '../shared/ui.js?v=158';
-import { activeCv, state, teamLabels } from './shell.js?v=158';
-import { clockMap } from './review.js?v=158';
+} from '../shared/positions.js?v=159';
+import { byId, setText, clockText, plural } from '../shared/ui.js?v=159';
+import { activeCv, state, teamLabels } from './shell.js?v=159';
+import { clockMap } from './review.js?v=159';
+
+/**
+ * Whether the run's bar hid this stat on the match (session step 4.6,
+ * docs/stat-bar.md). A block standing on a hidden stat is not drawn; its reason
+ * is under the matching group of the team stats.
+ */
+function barred(key) {
+    return isHidden(activeCv()?.statBar, key);
+}
+
+/** Hide a block the bar kept off this match. True when it did. */
+function hideIfBarred(block, key) {
+    const off = barred(key);
+    if (off) block.classList.add('hidden');
+    return off;
+}
 
 // ------------------------------------------------ where each player played
 //
@@ -91,8 +108,19 @@ function shapeSource() {
     // block saying "give these players a position" on a squad whose positions
     // were all filled in months ago.
     const squad = new Map((state.players || []).map((p) => [p.id, p.position]));
+    // Only players the video held for most of their filmed minutes (the
+    // owner's B6, session step 4.6): a fragment's average place is where the
+    // tracker happened to have them, not where they played.
+    const context = {
+        window: match.cv?.window,
+        clock: clockFromMatch(match),
+        matchEndS: match.stats?.matchEndS ?? null,
+    };
 
     return (match.roster || []).map((player) => {
+        const share = trackedCoverage(stats[player.id]?.minutes_tracked, player.stints, context)
+            .share;
+        if (share == null || share < TRACKED_SHARE_FLOOR) return null;
         const middle = orientedCentroid(
             mergeHeatmaps(stats[player.id]?.heatmaps), attackingEnd,
         );
@@ -233,7 +261,7 @@ function drawTeamMap({ host, title, thirds }, name, position) {
 
 export function renderTeamMap() {
     const block = byId('cv-teammap-block');
-    if (!block) return;
+    if (!block || hideIfBarred(block, 'team_position')) return;
     const cv = activeCv();
     const teams = cv?.teams || {};
     // A report of one half says so in `period`; a whole match leaves it null.
@@ -362,7 +390,9 @@ function drawPositionWho(row, teamKey) {
 
 export function renderPositions() {
     const block = byId('cv-positions-block');
-    if (!block) return;
+    // The counts by place on the pitch are the touches and passes, so they go
+    // when those do.
+    if (!block || hideIfBarred(block, 'touches')) return;
     const teams = activeCv()?.teams || {};
     const { usName, themName } = teamLabels();
     const names = { team_a: usName, team_b: themName };
@@ -440,7 +470,7 @@ export function renderPositions() {
 
 export function renderShape() {
     const block = byId('cv-shape-block');
-    if (!block) return;
+    if (!block || hideIfBarred(block, 'player_position')) return;
 
     const play = positionalPlay(shapeSource(), {
         coverage: activeCv()?.quality?.pitch_coverage,
@@ -542,7 +572,7 @@ function passingSource() {
 
 export function renderPassing() {
     const block = byId('cv-passing-block');
-    if (!block) return;
+    if (!block || hideIfBarred(block, 'network')) return;
 
     const { events, byTrack, nameOf, truncated } = passingSource();
     const cv = activeCv();
@@ -609,7 +639,7 @@ function pressRow(block) {
 
 export function renderPressing() {
     const block = byId('cv-pressing-block');
-    if (!block) return;
+    if (!block || hideIfBarred(block, 'ppda')) return;
 
     const cv = activeCv();
     const trend = pressingTrend(cv?.teams?.team_a?.pressing_segments, {
@@ -720,7 +750,8 @@ function subLeg(label, share, tally) {
 
 export function renderSubs() {
     const block = byId('cv-subs-block');
-    if (!block) return;
+    // A share of the football either side of a change, so it goes with possession.
+    if (!block || hideIfBarred(block, 'possession')) return;
 
     const src = subsSource();
     const result = substitutionWindows(src.roster, src.events, {
