@@ -568,6 +568,7 @@ class Half:
         last_s=5.0,
         s0=3.0,
         sv=7.0,
+        num_veto=None,
     ):
         """Greedy average-linkage joining of fragments seen >= `min_s` into people: same team,
         never two places at once (> `overlap` frames), cost = look / median + place / median
@@ -579,7 +580,11 @@ class Half:
         The last-seen term only penalises: where one ends and the other starts within `last_s`,
         a miss beyond s0 + sv * gap metres costs (miss / (s0 + sv * gap) - 1). As a bonus for
         near hand-offs it made joins worse (wb1 33 -> 23 of 85): the linker breaks a player
-        exactly where players cross, so the nearest start is often someone else."""
+        exactly where players cross, so the nearest start is often someone else.
+
+        `num_veto` (opt-in, step 4.3) = (peak, weight): never join two people whose pooled
+        number beliefs both peak at >= `peak` on read weight >= `weight` but on different
+        numbers. A wrong join costs more than a missed one."""
         F = self.F
         ids = [int(i) for i in self.ids if F['n_seen'][i] >= min_s * self.fps]
         G = {}
@@ -662,6 +667,10 @@ class Half:
         def cost(a, b):
             if G[a]['kend'] >= 0 and G[a]['kend'] == G[b]['kend']:
                 return 0.0  # one keeper per goal: every keeper piece there is the same person
+            if num_veto is not None and min(G[a]['nw'], G[b]['nw']) >= num_veto[1]:
+                pa, pb = _belief_pooled(G[a]), _belief_pooled(G[b])
+                if min(pa.max(), pb.max()) >= num_veto[0] and pa.argmax() != pb.argmax():
+                    return np.inf
             p = parts(a, b)
             c = 0.0
             if 'feat' in cues:
