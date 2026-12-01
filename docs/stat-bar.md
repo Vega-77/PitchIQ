@@ -1,8 +1,8 @@
 # The bar for showing a stat
 
-Session step 4.6, **draft of 30 Nov 2026**, waiting on the owner's answers
-(review page: https://claude.ai/artifact/Rn7rNSjNJfVbxriK5YDrY6). Nothing in the code
-follows it yet. The questions are B1-B7 at the end.
+Session step 4.6, 30 Nov 2026. The owner answered B1-B7 on the Stat Bar Review
+page (https://claude.ai/artifact/Rn7rNSjNJfVbxriK5YDrY6) the same evening, all
+seven as recommended. Nothing in the code follows it yet.
 
 Every video stat on a coach's match page ends up in one of three states:
 
@@ -109,14 +109,15 @@ what would bring it back:
 
 ## Decisions
 
-Answered on the Stat Bar Review page. Each one has a recommendation.
+Each had a recommendation. The owner answered all seven on 30 Nov (21:54-22:06),
+all as recommended, with no notes.
 
-| # | Question | Recommendation |
-|---|---|---|
-| B1 | **The shape of the bar** | Three states (shown, floor, hidden), picked by the run. Counts: at least 9 in 10 real for a floor, plus 2 in 3 found to show the number. Shares: within 10 points. Measured on halves the rule wasn't tuned on, from 30 checked finds. A stat with no check yet is hidden. The alternative is "shown, labelled not checked". That would put 6 more Woodbridge stats on the page: touches, passes, crosses, interceptions, lost in own third and claims. |
-| B2 | **Possession, touches, possessions** | Hidden until the D8 model passes within 10 points on wbr2. After that, hidden on any match whose possession-spell check flags. |
-| B3 | **Shots, on target, xG, saves** | Hide the counts. Keep the shots the video saw on the shot map, labelled "shots the video saw; it misses most". Floors once the Shot Clip Lab's held-out halves show 9 in 10 real. xG only when shots are shown in full. |
-| B4 | **Passing and defending** (passes, accuracy, progressive, forward / long, switches, network, crosses, interceptions, PPDA, lost in own third, keeper distribution, claims) | Hidden until checked. The 180 pass clips are the next check: answer them, and passes come back as a floor if 9 in 10 are real. Keep the 24 Nov half-seen rule for accuracy and everything built on completed passes. |
-| B5 | **Team shape** (compactness and line, where each team stood) | Shown when players are seen at least 70% of the time and the camera check doesn't flag. Woodbridge: shown. |
-| B6 | **Per player** (where each player played, distance, m/min) | Only for a player whose rows player ID has joined to a name. Distance at 70% of their minutes tracked (hidden below, where today it only gets a note). m/min from 20 tracked minutes. Woodbridge: none. |
-| B7 | **The self-checks as gates** | A flag hides what stands on it. Goals vs the logged score: the video's goals, shots, on target, xG and saves, with the coach's score shown. Possession spells: the possession family. Camera vs venue: everything placed on the pitch. Halves unlike each other or the air share out of range: a label on the match's video stats, since a game can be odd. No logged score means "not checked", which is said beside the goals. |
+| # | Question | Recommendation | Answer (30 Nov) |
+|---|---|---|---|
+| B1 | **The shape of the bar** | Three states (shown, floor, hidden), picked by the run. Counts: at least 9 in 10 real for a floor, plus 2 in 3 found to show the number. Shares: within 10 points. Measured on halves the rule wasn't tuned on, from 30 checked finds. A stat with no check yet is hidden. The alternative is "shown, labelled not checked". That would put 6 more Woodbridge stats on the page: touches, passes, crosses, interceptions, lost in own third and claims. | As recommended. |
+| B2 | **Possession, touches, possessions** | Hidden until the D8 model passes within 10 points on wbr2. After that, hidden on any match whose possession-spell check flags. | As recommended. |
+| B3 | **Shots, on target, xG, saves** | Hide the counts. Keep the shots the video saw on the shot map, labelled "shots the video saw; it misses most". Floors once the Shot Clip Lab's held-out halves show 9 in 10 real. xG only when shots are shown in full. | As recommended. |
+| B4 | **Passing and defending** (passes, accuracy, progressive, forward / long, switches, network, crosses, interceptions, PPDA, lost in own third, keeper distribution, claims) | Hidden until checked. The 180 pass clips are the next check: answer them, and passes come back as a floor if 9 in 10 are real. Keep the 24 Nov half-seen rule for accuracy and everything built on completed passes. | As recommended. |
+| B5 | **Team shape** (compactness and line, where each team stood) | Shown when players are seen at least 70% of the time and the camera check doesn't flag. Woodbridge: shown. | As recommended. |
+| B6 | **Per player** (where each player played, distance, m/min) | Only for a player whose rows player ID has joined to a name. Distance at 70% of their minutes tracked (hidden below, where today it only gets a note). m/min from 20 tracked minutes. Woodbridge: none. | As recommended. |
+| B7 | **The self-checks as gates** | A flag hides what stands on it. Goals vs the logged score: the video's goals, shots, on target, xG and saves, with the coach's score shown. Possession spells: the possession family. Camera vs venue: everything placed on the pitch. Halves unlike each other or the air share out of range: a label on the match's video stats, since a game can be odd. No logged score means "not checked", which is said beside the goals. | As recommended. |
