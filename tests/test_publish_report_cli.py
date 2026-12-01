@@ -204,11 +204,12 @@ class TestDryRun:
 
         publish(json.loads(report_path.read_text(encoding='utf-8')), 't', 'm', client=client)
         paths = [path for _, path, _ in client.writes]
+        # The summary last: the site shows nothing until it exists (`stats_docs`).
         assert paths == [
-            'teams/t/matches/m/cvStats/summary',
             'teams/t/matches/m/cvStats/identity',
             'teams/t/matches/m/cvStats/events',
             'teams/t/matches/m/cvStats/thumbs',
+            'teams/t/matches/m/cvStats/summary',
         ]
 
     def test_without_a_mapping_it_says_why_there_are_no_player_stats(

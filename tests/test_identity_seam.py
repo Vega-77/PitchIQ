@@ -769,7 +769,7 @@ class TestThePremiseHolds:
 
     def test_publish_writes_the_identity_document(self, publish_source):
         assert "IDENTITY_DOC = 'identity'" in publish_source
-        assert 'document(IDENTITY_DOC).set(identity_payload(' in publish_source
+        assert 'docs[IDENTITY_DOC] = identity_payload(' in publish_source
 
     def test_the_browser_binds_that_document_to_the_handle(self):
         db = (ROOT / 'shared' / 'db.js').read_text(encoding='utf-8')
@@ -785,7 +785,7 @@ class TestThePremiseHolds:
         assert 'cv?.identity?.clusters' in coach
 
     def test_the_producer_parse_found_all_three_levels(self, doc_keys, tracks, clusters):
-        assert set(doc_keys) == {'clusters', 'tracks', 'playerByCluster'}
+        assert set(doc_keys) == {'clusters', 'tracks', 'playerByCluster', 'heatmapDocs'}
         assert len(tracks) > 15, (
             'Only %d track figures parsed out of `TrackStats.to_json`, which '
             'is too few to be the real list -- the parse has drifted off the '

@@ -7,15 +7,15 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=159';
-import { EVENT_TYPES } from './events.js?v=159';
-import { distanceShown } from './report-bar.js?v=159';
+import { db } from './firebase-init.js?v=160';
+import { EVENT_TYPES } from './events.js?v=160';
+import { distanceShown } from './report-bar.js?v=160';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes,
-} from './report.js?v=159';
+} from './report.js?v=160';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -1066,10 +1066,46 @@ export async function readCvStats(teamId, matchId) {
     if (!summary.exists()) return null;
 
     const data = identity.exists() ? identity.data() : null;
+    const heatmaps = await readHeatmapDocs(base, data);
     return {
         ...summary.data(),
-        identity: data ? { ...data, clusters: withThumbs(data.clusters, thumbs) } : null,
+        identity: data ? {
+            ...data,
+            clusters: withThumbs(data.clusters, thumbs),
+            tracks: withHeatmaps(data.tracks, heatmaps),
+        } : null,
     };
+}
+
+/**
+ * The documents holding the track heatmaps, which the identity document names.
+ *
+ * Their own documents since a full game's put `identity` over Firestore's 1 MiB
+ * (HEATMAP_DOC_PREFIX in pitchiq/publish_to_firestore.py). A part that fails to
+ * load costs its players their heatmap, not the page.
+ */
+function readHeatmapDocs(base, identity) {
+    return Promise.all((identity?.heatmapDocs || []).map(
+        (id) => getDoc(doc(db, ...base, id)).catch(() => null),
+    ));
+}
+
+/**
+ * Put each track's heatmap back on its row, where cvStatsByPlayer expects it.
+ *
+ * The same `{cols, rows, values}` the row carried inline before the heatmaps
+ * moved out, so nothing downstream knows they did. A row that still carries
+ * one, from a run published before then, keeps it.
+ */
+function withHeatmaps(tracks, snaps) {
+    const byCluster = {};
+    for (const snap of snaps) {
+        if (snap?.exists()) Object.assign(byCluster, snap.data().byCluster || {});
+    }
+    return (tracks || []).map((track) => {
+        const found = byCluster[String(track.cluster_id)];
+        return found && !track.heatmap ? { ...track, heatmap: found } : track;
+    });
 }
 
 /**

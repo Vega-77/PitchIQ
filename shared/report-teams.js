@@ -4,8 +4,8 @@
 
 import {
     num, passRate, passResultsSeen, share, SHOT_RESULTS_SHOWN,
-} from './report-format.js?v=159';
-import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=159';
+} from './report-format.js?v=160';
+import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=160';
 
 // ------------------------------------------------- comparing the two sides
 //

@@ -25,8 +25,10 @@ from pitchiq.publish_to_firestore import (
     PublishError,
     _check_key,
     _check_path,
+    _firestore_bytes,
     MAX_PARTICIPANT_NOTES,
     events_payload,
+    heatmap_docs,
     identity_payload,
     merge_track_stats,
     thumbs_payload,
@@ -47,9 +49,17 @@ class FakeDoc:
 
     def set(self, data):
         self.client.store[self.path] = dict(data)
+        self.client.order.append(self.path)
 
     def update(self, data):
         self.client.store.setdefault(self.path, {}).update(data)
+
+    def delete(self):
+        self.client.store.pop(self.path, None)
+
+    @property
+    def id(self):
+        return self.path.rsplit('/', 1)[-1]
 
     def get(self):
         return self
@@ -75,10 +85,19 @@ class FakeCollection:
     def document(self, name):
         return FakeDoc(self.client, f'{self.path}/{name}')
 
+    def list_documents(self):
+        head = self.path + '/'
+        return [
+            FakeDoc(self.client, path)
+            for path in self.client.store
+            if path.startswith(head) and '/' not in path[len(head) :]
+        ]
+
 
 class FakeClient:
     def __init__(self, missing_reports=()):
         self.store: dict[str, dict] = {}
+        self.order: list[str] = []
         self.missing = set(missing_reports)
 
     def collection(self, name):
@@ -827,3 +846,125 @@ class TestThePicturesAreKeptApart:
 
         json.dumps(identity_payload(self.report()))
         json.dumps(thumbs_payload(self.report()))
+
+    def test_too_many_pictures_lose_the_figures_seen_least(self):
+        # Each entry is 1,033 bytes as Firestore counts it, so 5,000 holds four.
+        clusters = [
+            {
+                'cluster_id': i,
+                'minutes_tracked': float(i),
+                'thumb': 'x' * 1000,
+                'thumb_height_px': 90.0,
+            }
+            for i in range(10)
+        ]
+        kept = thumbs_payload(a_report(clusters=clusters), limit=5_000)['byCluster']
+        assert set(kept) == {'6', '7', '8', '9'}
+        assert _firestore_bytes({'byCluster': kept}) <= 5_000
+
+    def test_publish_says_when_pictures_were_left_out(self):
+        clusters = [
+            {'cluster_id': i, 'minutes_tracked': 1.0, 'thumb': 'x' * 1000} for i in range(1100)
+        ]
+        written = publish(a_report(clusters=clusters), 't', 'm', client=FakeClient())
+        assert 900 < written['thumbs'] < 1100
+        assert any(note.startswith('pictures of the') for note in written['skipped'])
+
+
+def a_grid(value=1.0, cols=12, rows=8):
+    return [[value] * rows for _ in range(cols)]
+
+
+class TestHeatmapsApart:
+    """A full game's heatmaps put `identity` over Firestore's 1 MiB (2026-12-01).
+
+    They go to `heatmaps-<hash>-<n>` documents that `identity` names, and
+    shared/db.js::readCvStats puts them back on the track rows.
+    """
+
+    def report(self, players=2, grid=None):
+        tracks = [
+            {
+                'cluster_id': i,
+                'team': 'team_a',
+                'minutes_tracked': 10.0,
+                'heatmap': grid if grid is not None else a_grid(float(i)),
+            }
+            for i in range(players)
+        ]
+        clusters = [{'cluster_id': i, 'track_ids': [i]} for i in range(players)]
+        return a_report(tracks=tracks, clusters=clusters)
+
+    def test_the_heatmaps_leave_identity(self):
+        rows = identity_payload(self.report())['tracks']
+        assert len(rows) == 2
+        assert all('heatmap' not in row for row in rows)
+
+    def test_identity_names_the_documents_that_hold_them(self):
+        report = self.report()
+        docs = heatmap_docs(report)
+        assert identity_payload(report)['heatmapDocs'] == list(docs)
+        [part] = docs.values()
+        assert part['byCluster']['1'] == {'cols': 12, 'rows': 8, 'values': [1.0] * 96}
+
+    def test_a_track_without_one_has_no_entry(self):
+        report = self.report()
+        report['tracks'][0]['heatmap'] = None
+        [part] = heatmap_docs(report).values()
+        assert set(part['byCluster']) == {'1'}
+
+    def test_no_heatmaps_no_documents(self):
+        assert heatmap_docs(a_report()) == {}
+        assert identity_payload(a_report())['heatmapDocs'] == []
+
+    def test_a_full_game_is_split_into_parts_that_each_fit(self):
+        docs = heatmap_docs(self.report(players=800), part_bytes=200_000)
+        assert len(docs) >= 3
+        seen = {}
+        for part in docs.values():
+            assert _firestore_bytes(part) <= 200_000 + len('byCluster') + 1
+            seen.update(part['byCluster'])
+        assert len(seen) == 800
+
+    def test_the_ids_follow_the_contents(self):
+        """The same report writes the same documents; a different one never
+        overwrites a part an older `identity` still names."""
+        same, other = self.report(), self.report(grid=a_grid(5.0))
+        assert list(heatmap_docs(same)) == list(heatmap_docs(self.report()))
+        assert not set(heatmap_docs(same)) & set(heatmap_docs(other))
+        assert all(did.startswith('heatmaps-') for did in heatmap_docs(same))
+
+    def test_publish_writes_the_parts_first_and_the_summary_last(self):
+        client = FakeClient()
+        written = publish(self.report(), 't', 'm', client=client)
+        names = [path.rsplit('/', 1)[-1] for path in client.order]
+        assert names[0].startswith('heatmaps-')
+        assert names[1:] == ['identity', 'events', 'thumbs', 'summary']
+        assert written['heatmaps'] == 1
+
+    def test_a_republish_removes_the_parts_it_no_longer_names(self):
+        client = FakeClient()
+        publish(self.report(), 't', 'm', client=client)
+        old = sorted(path for path in client.store if '/heatmaps-' in path)
+        written = publish(self.report(grid=a_grid(5.0)), 't', 'm', client=client)
+        assert written['removed'] == [path.rsplit('/', 1)[-1] for path in old]
+        assert not any(path in client.store for path in old)
+        names = client.store['teams/t/matches/m/cvStats/identity']['heatmapDocs']
+        assert names and all(f'teams/t/matches/m/cvStats/{n}' in client.store for n in names)
+
+
+class TestDocumentSize:
+    def test_firestore_counts_numbers_as_eight_bytes(self):
+        assert _firestore_bytes({'a': [0.0, 1.5]}) == 2 + 16
+        assert _firestore_bytes('héllo') == 7
+        assert _firestore_bytes(None) == 1
+        assert _firestore_bytes(True) == 1
+
+    def test_an_oversize_document_is_refused_before_anything_is_written(self):
+        """2026-12-01: `identity` was refused after the summary had been written,
+        and the site showed the new summary over the old run's clusters."""
+        client = FakeClient()
+        huge = [{'cluster_id': i, 'team': 'team_a', 'note': 'x' * 2000} for i in range(600)]
+        with pytest.raises(PublishError, match='cvStats/identity'):
+            publish(a_report(tracks=huge), 't', 'm', client=client)
+        assert client.store == {}

@@ -90,6 +90,40 @@ delete the pictures and keep the match. See `firestore.rules`, which grants
 delete on this one path and nothing else: a client may destroy these, and
 still may not fabricate a statistic.
 
+### Heatmaps apart
+
+2026-12-01, session step 4.7. The first full game published (Woodbridge, 774
+figures) failed: `identity` was 1,076,808 bytes against Firestore's 1,048,576,
+and 626 KB of it was the track heatmaps. One half (~260 figures) fits, which is
+why it had never been seen. The summary had already been written, so the site
+showed the new summary over the previous run's clusters until the next publish.
+
+What changed, in `publish` and `stats_docs`:
+
+* The heatmaps go to `heatmaps-<hash>-<n>` documents of their own, packed to
+  800 KB each (`heatmap_docs`), and `identity.heatmapDocs` names them.
+  `readCvStats` in `shared/db.js` reads them and puts each back on its track
+  row in the shape it always had, so no page knows they moved. A row that still
+  carries an inline heatmap (a run published before this) keeps it.
+* The ids end in a hash of the contents. A page that read the old `identity`
+  while a new run is being written still finds the old parts, and the same
+  report published twice writes the same ids. Parts an earlier run wrote and
+  this one does not name are deleted after the summary.
+* Every document is built and measured before any is written, by Firestore's
+  own count (`_firestore_bytes`: numbers are 8 bytes however they print, strings
+  and field names one more than their UTF-8 length), against 1,000,000 bytes.
+  One over the limit refuses the publish and writes nothing.
+* The write order is heatmap parts, `identity`, `events`, `thumbs`, then
+  `summary`. The site shows nothing until the summary exists, so a first
+  publish that stops part-way stays invisible.
+* `thumbs` was 788 KB on the same game. Over the limit, it drops the pictures
+  of the figures seen least until the rest fit, which the picker draws as "no
+  clear view"; the publish says how many in its `skipped` notes.
+
+Not split: the heatmaps could have been thinned or dropped pipeline-side, but
+the player page sums the heatmaps of every figure a coach names as one player
+(`shared/report-player.js`), so every figure needs its own.
+
 ### Event cap
 
 Individual events written to Firestore, for the coach review tool.

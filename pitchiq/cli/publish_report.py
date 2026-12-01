@@ -140,10 +140,13 @@ def describe(written: dict, dry_run: bool) -> list[str]:
     lines = [
         'summary        ' + ('written' if written['summary'] else '-'),
         'identity       ' + ('written' if written['identity'] else '-'),
+        f'heatmap docs   {written.get("heatmaps", 0)}',
         f'events         {written["events"]}',
         f'thumbnails     {written["thumbs"]}',
         f'playerReports  {written["playerReports"]}',
     ]
+    for did in written.get('removed') or []:
+        lines.append(f"  removed: {did}, an earlier run's heatmaps")
     for note in written['skipped']:
         lines.append(f'  skipped: {note}')
     if dry_run and written['playerReports']:

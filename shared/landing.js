@@ -1,17 +1,17 @@
 import {
     signIn, signOut, onUser, resolveAccess, pendingInvites, claimInvite,
     configWarning,
-} from './auth.js?v=159';
-import { mountPitchBackdrop } from './pitch-backdrop.js?v=159';
-import { HOUSE_KIT, applyKit, clearKit, kitTokens } from './kit.js?v=159';
-import { startMotion } from './motion.js?v=159';
-import { listMatches, listPlayers, seasonSummary } from './db.js?v=159';
+} from './auth.js?v=160';
+import { mountPitchBackdrop } from './pitch-backdrop.js?v=160';
+import { HOUSE_KIT, applyKit, clearKit, kitTokens } from './kit.js?v=160';
+import { startMotion } from './motion.js?v=160';
+import { listMatches, listPlayers, seasonSummary } from './db.js?v=160';
 import {
     formGuide, nextFixture, whenLabel, seasonJobs,
-} from './report.js?v=159';
+} from './report.js?v=160';
 import {
     byId, setText, toast, showOnly, figure, signed, plural, localDate, kitPicker,
-} from './ui.js?v=159';
+} from './ui.js?v=160';
 
 const VIEWS = ['view-marketing', 'view-nowhere', 'view-routes'];
 

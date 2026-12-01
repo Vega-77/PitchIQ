@@ -170,6 +170,15 @@ export async function filmed() {
     const gridOf = new Map(sampleShapeGrids().map((row) => [row.playerId, row.grid]));
     const shapeOf = ['lcm', 'rb', 'lcb', 'st', 'rcm', 'dm'];
 
+    // In a document of their own that `identity` names, as the pipeline publishes
+    // them (`heatmap_docs` in pitchiq/publish_to_firestore.py), so the page only has
+    // them if shared/db.js puts them back on the track rows.
+    const heatmaps = {};
+    figures.forEach((figure, index) => {
+        const grid = gridOf.get(shapeOf[index]);
+        if (grid) heatmaps[String(figure.cluster_id)] = grid;
+    });
+
     return {
         ...fixture(),
         [`${base}/cvStats/summary`]: cv,
@@ -178,15 +187,16 @@ export async function filmed() {
             // Enough of a track row for the picker and the per-player rollups;
             // the pipeline writes far more per track, and nothing on this page
             // reads a field that is not here.
-            tracks: figures.map((figure, index) => ({
+            tracks: figures.map((figure) => ({
                 cluster_id: figure.cluster_id,
                 team: figure.team,
                 track_ids: figure.track_ids,
                 minutes_tracked: figure.minutes_tracked,
-                heatmap: gridOf.get(shapeOf[index]) || null,
             })),
             playerByCluster: {},
+            heatmapDocs: ['heatmaps-fixture-0'],
         },
+        [`${base}/cvStats/heatmaps-fixture-0`]: { byCluster: heatmaps },
         // Two of the six figures named, which is what makes the passing network
         // and the per-player video stats draw at all. The other four are the
         // work still in front of the coach.

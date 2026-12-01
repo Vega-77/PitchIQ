@@ -18,6 +18,7 @@ Design notes, measurements and history: `docs/design/publish_to_firestore.md`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,20 @@ EVENTS_DOC = 'events'
 # keep the match: they are photographs of minors, and firestore.rules grants
 # delete on this path alone. docs/design/publish_to_firestore.md, "Thumbnails apart".
 THUMBS_DOC = 'thumbs'
+
+# The track heatmaps go to documents of their own, `heatmaps-<hash>-<n>`, which `identity`
+# names. A full game's are ~600 KB and put `identity` over Firestore's 1 MiB (2026-12-01,
+# session step 4.7). docs/design/publish_to_firestore.md, "Heatmaps apart".
+HEATMAP_DOC_PREFIX = 'heatmaps-'
+HEATMAP_FIELD = 'heatmap'
+
+# Firestore refuses a document over 1 MiB (1,048,576 bytes) as it counts them
+# (`_firestore_bytes`); the rest of the MiB covers the document's name and overhead.
+MAX_STATS_DOC_BYTES = 1_000_000
+
+# How full one heatmap document is packed. Below the limit so the count cannot be the
+# thing that fails: one 12x8 grid is ~800 bytes, so this is ~1000 players a part.
+HEATMAP_DOC_BYTES = 800_000
 
 # Events written for the coach review tool, capped rather than paginated.
 # Lowering this is safe, raising it is not; why: docs/design/publish_to_firestore.md,
@@ -320,11 +335,9 @@ def events_payload(report_json: dict, limit: int = MAX_EVENTS) -> dict:
 def identity_payload(report_json: dict, mapping: dict[str, str] | None = None) -> dict:
     """The clusters, and whichever of them a human has put a name to.
 
-    Heatmaps are flattened on the way through. Firestore refuses nested arrays
-    outright — a list of lists cannot be written at all — so passing `tracks`
-    straight through would have failed the whole publish the first time a
-    calibrated run produced one. It never has, which is the only reason this was
-    not found sooner.
+    The heatmaps come out here and go to `heatmap_docs` instead, which `heatmapDocs`
+    names: a full game's put this document over Firestore's 1 MiB. `readCvStats`
+    in shared/db.js puts them back on the track rows, so no page knows they moved.
 
     The pictures come out here and go to `thumbs_payload` instead, so that
     deleting them cannot take a statistic with it. See `THUMBS_DOC`.
@@ -335,12 +348,10 @@ def identity_payload(report_json: dict, mapping: dict[str, str] | None = None) -
     convenience. This one is read by a browser that already has the other copy
     in the same payload, and every byte of it is paid for on every page load.
     """
-    tracks = []
-    for track in report_json.get('tracks') or []:
-        row = {k: v for k, v in track.items() if k not in DROPPED_TRACK_FIELDS}
-        if row.get('heatmap') is not None:
-            row['heatmap'] = _flat_heatmap(row['heatmap'])
-        tracks.append(row)
+    tracks = [
+        {k: v for k, v in track.items() if k not in DROPPED_TRACK_FIELDS and k != HEATMAP_FIELD}
+        for track in report_json.get('tracks') or []
+    ]
 
     clusters = [
         {
@@ -361,6 +372,10 @@ def identity_payload(report_json: dict, mapping: dict[str, str] | None = None) -
         # this one answers is which naming produced the per-player figures
         # sitting beside it. Empty when the run was published without one.
         'playerByCluster': mapping or {},
+        # The documents holding the track heatmaps, which `readCvStats` reads
+        # back onto the rows above. Written before this one, so every part it
+        # names is there by the time a page can find it.
+        'heatmapDocs': list(heatmap_docs(report_json)),
     }
 
 
@@ -379,7 +394,7 @@ DROPPED_TRACK_FIELDS = ('team', 'track_ids', 'pass_accuracy')
 DROPPED_CLUSTER_FIELDS = ('minutes_tracked',)
 
 
-def thumbs_payload(report_json: dict) -> dict:
+def thumbs_payload(report_json: dict, limit: int = MAX_STATS_DOC_BYTES) -> dict:
     """The pictures, keyed by cluster, in a document of their own.
 
     Keyed rather than a list so a reader can join without caring about order,
@@ -388,16 +403,62 @@ def thumbs_payload(report_json: dict) -> dict:
     coach has deleted the lot. That the two look identical is deliberate: a
     figure whose picture was never captured and one whose picture has been
     removed are both figures you cannot see, and neither is a fault.
+
+    More pictures than fit in one document lose the figures seen least until
+    the rest fit, which is the same "no clear view": the figures a coach most
+    needs to name are the ones on screen longest. A full game's are ~790 KB.
     """
     by_cluster = {}
+    minutes = {}
     for cluster in report_json.get('clusters') or []:
         if not cluster.get('thumb'):
             continue
-        by_cluster[str(cluster['cluster_id'])] = {
+        cid = str(cluster['cluster_id'])
+        by_cluster[cid] = {
             'thumb': cluster['thumb'],
             'thumb_height_px': cluster.get('thumb_height_px'),
         }
-    return {'byCluster': by_cluster}
+        minutes[cid] = cluster.get('minutes_tracked') or 0.0
+    payload = {
+        'byCluster': by_cluster,
+    }
+    size = _firestore_bytes(payload)
+    for cid in sorted(by_cluster, key=lambda c: (minutes[c], c)):
+        if size <= limit:
+            break
+        size -= len(cid.encode('utf-8')) + 1 + _firestore_bytes(by_cluster.pop(cid))
+    return payload
+
+
+def heatmap_docs(report_json: dict, part_bytes: int = HEATMAP_DOC_BYTES) -> dict[str, dict]:
+    """The track heatmaps, flattened, in as many documents as they need, by document id.
+
+    Each is `{byCluster: {cluster_id: {cols, rows, values}}}`, the shape the track
+    rows used to carry inline. The ids end in a hash of the contents, so a page
+    that read the old `identity` while this run was being written still finds the
+    old run's parts, and publishing the same report twice writes the same ids.
+
+    Flattened because Firestore refuses nested arrays outright: a list of lists
+    cannot be written at all.
+    """
+    parts: list[dict] = []
+    size = 0
+    for track in report_json.get('tracks') or []:
+        flat = _flat_heatmap(track.get(HEATMAP_FIELD))
+        if flat is None or track.get('cluster_id') is None:
+            continue
+        cid = str(track['cluster_id'])
+        cost = len(cid.encode('utf-8')) + 1 + _firestore_bytes(flat)
+        if not parts or size + cost > part_bytes:
+            parts.append({})
+            size = 0
+        parts[-1][cid] = flat
+        size += cost
+    if not parts:
+        return {}
+    text = json.dumps(parts, sort_keys=True, separators=(',', ':'))
+    tag = hashlib.sha1(text.encode('utf-8')).hexdigest()[:8]
+    return {f'{HEATMAP_DOC_PREFIX}{tag}-{n}': {'byCluster': part} for n, part in enumerate(parts)}
 
 
 def player_report_fields(
@@ -487,6 +548,28 @@ def _flat_heatmap(grid) -> dict | None:
         'rows': rows,
         'values': [round(float(v), 5) for column in grid for v in column],
     }
+
+
+def _firestore_bytes(value) -> int:
+    """A value's size as Firestore counts it against a document's 1 MiB.
+
+    Not JSON's length: a number is 8 bytes however it prints (`0.0` is four
+    bytes of JSON), a string one more than its UTF-8 length, and a map's field
+    names one more than theirs. https://firebase.google.com/docs/firestore/storage-size
+    """
+    if value is None or isinstance(value, bool):
+        return 1
+    if isinstance(value, (int, float)):
+        return 8
+    if isinstance(value, str):
+        return len(value.encode('utf-8')) + 1
+    if isinstance(value, bytes):
+        return len(value)
+    if isinstance(value, dict):
+        return sum(len(str(k).encode('utf-8')) + 1 + _firestore_bytes(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return sum(_firestore_bytes(v) for v in value)
+    return len(str(value).encode('utf-8')) + 1
 
 
 # How each figure's numbers combine when a coach names two of them as the same
@@ -592,6 +675,33 @@ def _sum_occupancy_grids(grids) -> list[list[float]] | None:
     ]
 
 
+def stats_docs(report_json: dict, mapping: dict[str, str] | None = None) -> dict[str, dict]:
+    """The `cvStats` documents by id, in the order `publish` writes them, each measured.
+
+    Every one is measured against Firestore's limit before any is written, so a
+    report too big to publish changes nothing. On 2026-12-01 a full game's
+    `identity` was refused after the summary had been written, and the site
+    showed the new summary over the previous run's clusters.
+
+    The heatmap parts first, so an `identity` naming them never lands before
+    them; the summary last, because `readCvStats` in shared/db.js shows nothing
+    until it exists: a first publish that stops part-way stays invisible.
+    """
+    docs = dict(heatmap_docs(report_json))
+    docs[IDENTITY_DOC] = identity_payload(report_json, mapping)
+    docs[EVENTS_DOC] = events_payload(report_json)
+    docs[THUMBS_DOC] = thumbs_payload(report_json)
+    docs[SUMMARY_DOC] = summary_payload(report_json)
+    for did, data in docs.items():
+        size = _firestore_bytes(data)
+        if size > MAX_STATS_DOC_BYTES:
+            raise PublishError(
+                f"cvStats/{did} would be {size:,} bytes, over Firestore's 1 MiB a "
+                'document; nothing was written'
+            )
+    return docs
+
+
 def publish(
     report_json: dict,
     team_id: str,
@@ -608,6 +718,7 @@ def publish(
     a guess about who somebody is.
     """
     _check_path(team_id, match_id)
+    docs = stats_docs(report_json, mapping)
     db = client or _client(key_path)
 
     match_ref = db.collection('teams').document(team_id).collection('matches').document(match_id)
@@ -616,26 +727,34 @@ def publish(
     written = {
         'summary': True,
         'identity': True,
-        'thumbs': 0,
-        'events': 0,
+        'heatmaps': sum(1 for did in docs if did.startswith(HEATMAP_DOC_PREFIX)),
+        'thumbs': len(docs[THUMBS_DOC]['byCluster']),
+        'events': len(docs[EVENTS_DOC]['events']),
         'playerReports': 0,
+        'removed': [],
         'skipped': [],
     }
+    pictured = sum(1 for c in report_json.get('clusters') or [] if c.get('thumb'))
+    if written['thumbs'] < pictured:
+        written['skipped'].append(
+            f'pictures of the {pictured - written["thumbs"]} figures seen least: '
+            "over Firestore's 1 MiB a document"
+        )
 
-    events = events_payload(report_json)
-    written['events'] = len(events['events'])
-
-    thumbs = thumbs_payload(report_json)
-    written['thumbs'] = len(thumbs['byCluster'])
-
-    stats.document(SUMMARY_DOC).set(summary_payload(report_json))
-    stats.document(IDENTITY_DOC).set(identity_payload(report_json, mapping))
-    stats.document(EVENTS_DOC).set(events)
-    # Written with `set`, so re-publishing a match restores pictures a coach
-    # deleted. That is the right way round: the deletion is about not keeping
+    before = [ref.id for ref in stats.list_documents()]
+    # Thumbs are written with `set`, so re-publishing a match restores pictures a
+    # coach deleted. That is the right way round: the deletion is about not keeping
     # them lying about, and someone who re-runs the pipeline has asked for them
     # back. It is also why the control says the pipeline can produce them again.
-    stats.document(THUMBS_DOC).set(thumbs)
+    for did, data in docs.items():
+        stats.document(did).set(data)
+    # Heatmap parts an earlier run wrote and this one does not name. Removed after the
+    # summary, so a page that read the old identity finds its parts until then.
+    written['removed'] = sorted(
+        did for did in before if did.startswith(HEATMAP_DOC_PREFIX) and did not in docs
+    )
+    for did in written['removed']:
+        stats.document(did).delete()
 
     if not mapping:
         written['skipped'].append('per-player stats: no cluster-to-player mapping confirmed yet')

@@ -35,8 +35,8 @@
 // note under the chart says it in words. A downward bias plotted beside three
 // unbiased traces reads as a player who is slowing down.
 
-import { passRate } from './report-format.js?v=159';
-import { MPM_MIN_MINUTES } from './report-clock.js?v=159';
+import { passRate } from './report-format.js?v=160';
+import { MPM_MIN_MINUTES } from './report-clock.js?v=160';
 
 // Minutes of tracking below which a single match is not a point on a chart.
 //
