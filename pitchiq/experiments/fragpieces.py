@@ -12,6 +12,11 @@ one piece of code.
 
 A window's pieces are plain arrays and carry no window number or team swap: the swap is the
 half's, known only when every window is in, and `assemble` applies it.
+
+Version 2 of the file adds `dot_frag`: for every dot of the map, in the map's row order, the row of
+the fragment (in `win` / `pid` / ... of the assembled arrays, so also in `frags_<tag>.npz`) whose
+identity the dot is drawn for, or `NO_PIECE` (-1). `dot_pieces` reads it, after the same stamp check.
+`frags` never sees that array: it is the map's, not a fragment's.
 """
 
 from __future__ import annotations
@@ -24,8 +29,14 @@ import numpy as np
 
 ROLE = {'player': 0, 'keeper': 1, 'referee': 2, 'off': 3}
 SAMPLE = 3  # frames between kept positions (10 per second)
-VERSION = 1  # of the pieces file's layout
+VERSION = (
+    2  # of the pieces file's layout: 2 adds DOT_KEY (1, from commit 1c92ce4, has the pieces alone)
+)
+READABLE = (1, VERSION)  # versions `frags` can use; `dot_pieces` needs VERSION
 STAMP_KEY = 'map_stamp'
+DOT_KEY = 'dot_frag'  # per map dot: its fragment's row in the arrays below, NO_PIECE for none
+NO_PIECE = -1
+NOT_FRAGS = (STAMP_KEY, 'pieces_version', DOT_KEY)  # in the file, but not in `frags_<tag>.npz`
 
 # The arrays of the map's own file that the stamp covers (those present are hashed, in this order).
 STAMP_KEYS = (
@@ -156,6 +167,33 @@ def assemble(wins, swap, fps: float, L: float, W: float, win_lo, win_hi) -> dict
     return out
 
 
+def dot_links(wins) -> np.ndarray:
+    """For each dot of the map (the windows in order, each window's dots in its table order) the row
+    of its fragment in `assemble(wins, ...)`'s arrays, `NO_PIECE` where it has none.
+
+    Each window's `wins[w]` carries `dot_pid`: the linker identity (`Dot.ident.pid`, the window's
+    own number) each dot is drawn for, -1 for a guess (no identity). A dot gets a row only if
+    exactly one fragment of its window has that pid; an identity seen on fewer than 3 frames has no
+    fragment (`window_pieces`), so its dots get none. A window's rows start after the earlier
+    windows' fragments, which is how `assemble` numbers them (a window with none adds none)."""
+    out, base = [], 0
+    for w, p in enumerate(wins):
+        if 'dot_pid' not in p:
+            raise ValueError(f'window {w} carries no dot ids')
+        dp = np.asarray(p['dot_pid'], np.int64)
+        ids = np.full(len(dp), NO_PIECE, np.int64)
+        if p['n_frag'] and len(dp):
+            u, first, cnt = np.unique(
+                np.asarray(p['pid'], np.int64), return_index=True, return_counts=True
+            )
+            k = np.minimum(np.searchsorted(u, dp), len(u) - 1)
+            hit = (dp >= 0) & (u[k] == dp) & (cnt[k] == 1)
+            ids[hit] = base + first[k[hit]]
+        out.append(ids)
+        base += p['n_frag']
+    return np.concatenate(out).astype(np.int32) if out else np.zeros(0, np.int32)
+
+
 def save(path, arrays: dict, stamp: str | None = None) -> Path:
     """Write `arrays` (and the map's `stamp`, if given) to `path`, whole or not at all: to
     `<name>.part.npz`, then renamed."""
@@ -172,10 +210,12 @@ def save(path, arrays: dict, stamp: str | None = None) -> Path:
     return path
 
 
-def check(map_path, inputs=()) -> tuple[str, str]:
+def check(map_path, inputs=(), need_dots: bool = False) -> tuple[str, str]:
     """Whether the map's pieces file can stand in for a linking of its windows:
     ('absent', why) there is none; ('ok', stamp); ('bad', why) there is one that is not this
-    map's, is older than an input the map was made from, or does not open."""
+    map's, is older than an input the map was made from, or does not open. With `need_dots`, a
+    file that is this map's but lacks the dot ids (written before version 2) is
+    ('incomplete', why)."""
     pp = pieces_path(map_path)
     if not pp.exists():
         return 'absent', f'{pp} does not exist'
@@ -188,9 +228,10 @@ def check(map_path, inputs=()) -> tuple[str, str]:
         with np.load(pp) as z:
             have = str(z[STAMP_KEY]) if STAMP_KEY in z.files else None
             version = int(z['pieces_version']) if 'pieces_version' in z.files else None
+            has_dots = DOT_KEY in z.files
     except Exception as e:  # cut off, not a zip
         return 'bad', f'{pp} does not open ({type(e).__name__}: {e})'
-    if have != want or version != VERSION:
+    if have != want or version not in READABLE:
         return 'bad', (
             f'{pp} was made for another build of the map (its stamp {str(have)[:12]}, this '
             f"map's {want[:12]}): delete it to link again, or map the half again with "
@@ -200,4 +241,40 @@ def check(map_path, inputs=()) -> tuple[str, str]:
     for i in inputs:
         if Path(i).stat().st_mtime > mtime:
             return 'bad', f'{pp} is older than {i}: the half was changed after the pieces were made'
+    if need_dots and (version != VERSION or not has_dots):
+        return 'incomplete', (
+            f'{pp} has no dot ids (version {version}, written before they existed): map the half '
+            'again with PIQ_MAP_PIECES=1'
+        )
     return 'ok', want
+
+
+def dot_pieces(map_path, inputs=()) -> tuple[str, np.ndarray | str]:
+    """The piece of each dot of a map: ('ok', ids), `ids` an int32 array with one entry per dot in
+    the map's row order, the row of the dot's fragment in the pieces file's `win` / `pid` / ...
+    arrays (the same rows as `frags_<tag>.npz`), `NO_PIECE` (-1) for a dot that has none (a guess,
+    or an identity seen on fewer than 3 frames). Otherwise (state, why), never an exception:
+    'absent' there is no pieces file; 'incomplete' it is this map's but has no dot ids; 'bad' it is
+    another build's, older than the map's inputs, cut off, or its ids do not fit the map (wrong
+    length, a row out of range, a dot linked to a fragment of another window)."""
+    state, why = check(map_path, inputs, need_dots=True)
+    if state != 'ok':
+        return state, why
+    pp = pieces_path(map_path)
+    try:
+        with np.load(map_path) as m:
+            f, win_lo = np.asarray(m['f']), np.asarray(m['win_lo'])
+        with np.load(pp) as z:
+            ids, win = np.asarray(z[DOT_KEY]), np.asarray(z['win'])
+    except Exception as e:
+        return 'bad', f'{pp} does not open ({type(e).__name__}: {e})'
+    if ids.shape != f.shape or ids.dtype.kind not in 'iu':
+        return 'bad', f'{pp}: {ids.shape} dot ids for {f.shape} dots of {map_path}'
+    ids = ids.astype(np.int64)
+    got = ids >= 0
+    if ids.min(initial=0) < NO_PIECE or ids.max(initial=-1) >= len(win):
+        return 'bad', f'{pp}: a dot id is outside the {len(win)} fragments'
+    of_dot = np.searchsorted(win_lo, f[got], side='right') - 1  # the window the dot's frame is in
+    if not np.array_equal(win[ids[got]], of_dot):
+        return 'bad', f'{pp}: a dot is linked to a fragment of another window'
+    return 'ok', ids.astype(np.int32)

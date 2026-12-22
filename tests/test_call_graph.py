@@ -127,6 +127,11 @@ PENDING_BY_DESIGN = {
     'the only place it makes sense to call it — the '
     'measurement is the deliverable, and it is '
     'pinned in the roadmap.',
+    # --- the player joiner (experiments/idlink.py), built behind PIQ_MAP_PIECES
+    'dot_pieces': 'The piece id of every dot of a map, read from its pieces '
+    'file. Finished and tested; the step that cuts a track where the '
+    'person changes (trackcut) has not been built yet, and it is '
+    'what calls this.',
 }
 
 

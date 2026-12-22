@@ -33,7 +33,10 @@ it was.
 PIQ_MAP_PIECES=1 also saves what the player joiner (`experiments/idlink.py frags`) needs, so it need not link
 the half again: each window's linker pieces (`fragpieces.window_pieces`, taken from the result the map
 already holds), assembled into `<name>_frags.npz` beside the map and stamped with a hash of the map's own
-arrays (`fragpieces.map_stamp`). Off by default: off, nothing extra is computed, kept or written. A half whose
+arrays (`fragpieces.map_stamp`). The pieces file also says, for every dot of the map, which fragment it is
+drawn for (`dot_frag`, row in the file's own arrays; -1 for a guess or an identity too short to be a fragment;
+`fragpieces.dot_pieces` reads it). The map file does not change. Off by default: off, nothing extra is
+computed, kept or written. A half whose
 map is already complete is left alone by the fixed pool's caller (process_match skips it); `--dynamic` with
 the switch on maps such a half again for its pieces only, and writes them only when the windows give back
 the very map on disk.
@@ -164,6 +167,7 @@ def _one(span):
     td, _ = pitch_map(_W['cam'], res, lo, hi)
     cols = {k: [] for k in ('f', 'trk', 'x', 'y', 'seen', 'alpha', 'team', 'role', 'slot')}
     side = {0: [], 1: []}
+    dpid = []  # per dot: the identity it is drawn for (-1: none), for the pieces
     for f in range(lo, hi):
         for d in td.at(f):
             team = TEAM_CODE.get(d.drawn_team, 2)
@@ -177,8 +181,12 @@ def _one(span):
             cols['team'].append(team)
             cols['role'].append(role)
             cols['slot'].append(d.slot)
+            if pc is not None:
+                dpid.append(int(d.ident.pid) if d.seen and d.ident is not None else -1)
             if d.seen and team < 2 and role == 0:
                 side[team].append(d.x)
+    if pc is not None:
+        pc['dot_pid'] = np.asarray(dpid, np.int64)
     kit = np.full((2, 3), np.nan)
     rel = np.full(2, np.nan)
     for t, name in enumerate(('team_a', 'team_b')):
@@ -378,6 +386,10 @@ def _write_pieces(tag, parts, cols, kit, side_x, swap, side_ok, fps, rel, path, 
         arrays = fragpieces.assemble(
             wins, swap, fps, table['length_m'], table['width_m'], table['win_lo'], table['win_hi']
         )
+        for w, (p, win) in enumerate(zip(parts, wins)):
+            if len(win.get('dot_pid', ())) != len(p[2]['f']):
+                raise ValueError(f'window {w}: its dot ids do not match its dots')
+        arrays[fragpieces.DOT_KEY] = fragpieces.dot_links(wins)
         fragpieces.save(pp, arrays, stamp)
     except Exception as e:  # the pieces are optional: the map goes on
         pp.unlink(missing_ok=True)
@@ -726,7 +738,7 @@ def run_dynamic(
             if pieces_on():
                 from pitchiq.experiments import fragpieces
 
-                state, why = fragpieces.check(paths[tag], _inputs(tag))
+                state, why = fragpieces.check(paths[tag], _inputs(tag), need_dots=True)
             if pieces_on() and state != 'ok':
                 print(f'{tag}: {paths[tag]} is complete but has no pieces that fit it ({why}): '
                       'mapped again for its pieces only, the map file is not touched', flush=True)  # fmt: skip

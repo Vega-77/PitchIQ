@@ -174,7 +174,7 @@ def _from_pieces(tag, map_path, out_dir):
     if state == 'bad':
         raise SystemExit(f'{tag}: {why}')
     with np.load(fragpieces.pieces_path(map_path)) as z:
-        arrays = {k: z[k] for k in z.files if k not in (fragpieces.STAMP_KEY, 'pieces_version')}
+        arrays = {k: z[k] for k in z.files if k not in fragpieces.NOT_FRAGS}
     print(
         f'{tag}: pieces from the map ({fragpieces.pieces_path(map_path)}, stamp {why[:12]})',
         flush=True,

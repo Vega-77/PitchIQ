@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pitchiq import mapsched
+from pitchiq import mapsched, topdown
 from pitchiq.experiments import fragpieces, idlink, wholemap
 
 SPANS = [(100, 200), (200, 300), (300, 400)]
@@ -34,6 +34,9 @@ class Res:
     def __init__(self, identities):
         self.identities = identities
         self.joins = [('stage_x', 0, i.pieces[1], 0.25 + 0.01 * i.pid) for i in identities]
+
+    def team_at(self, ident, frame):
+        return ident.team
 
 
 class Sub:
@@ -205,7 +208,13 @@ def test_the_team_swap_is_the_halves_and_not_the_windows():
 # -- the map stamp ----------------------------------------------------------------------------------
 
 
-def part(w, span, shift=0.0, pieces=True):
+def dot_pids(w):
+    """The identity each of `part`'s four dots is drawn for: a person with a fragment, a person
+    seen on two frames only (no fragment), a guess, and a person with a fragment again."""
+    return np.array([(w + 1) * 10, (w + 1) * 10 + 1, -1, (w + 1) * 10 + 4])
+
+
+def part(w, span, shift=0.0, pieces=True, empty=False):
     lo, hi = span
     n = 4
     cols = dict(
@@ -218,10 +227,11 @@ def part(w, span, shift=0.0, pieces=True):
     done = (lo, hi, cols, kit, np.array([40.0, 60.0]), np.array([4, 4]), (0.0, 0.0))
     if not pieces:
         return done
-    res, sub = make_window(lo, hi, w + 1)
+    res, sub = make_window(lo, hi, w + 1, n_ident=0 if empty else 5)
     Hs, a0, D = camera_args()
     pc = fragpieces.window_pieces(res, sub, Hs, a0, D)
     pc['secs'] = 0.5
+    pc['dot_pid'] = dot_pids(w)
     return done + (pc,)
 
 
@@ -295,7 +305,7 @@ def test_the_pieces_are_what_the_old_frags_loop_makes_on_the_maps_windows(
     monkeypatch.setenv('PIQ_MAP_PIECES', '1')
     path = write(tmp_path)
     with np.load(path) as m, np.load(fragpieces.pieces_path(path)) as z:
-        got = {k: z[k] for k in z.files if k not in (fragpieces.STAMP_KEY, 'pieces_version')}
+        got = {k: z[k] for k in z.files if k not in fragpieces.NOT_FRAGS}
         swap = m['swap']
         wl, wh = m['win_lo'], m['win_hi']
     Hs, a0, D = camera_args()
@@ -600,7 +610,7 @@ def test_frags_uses_the_pieces_and_does_not_link(idl, capsys):
     assert called == []  # no linker, no detections, no camera
     assert 'pieces from the map' in capsys.readouterr().out
     got = frags_file(out)
-    assert fragpieces.STAMP_KEY not in got and 'pieces_version' not in got
+    assert not set(fragpieces.NOT_FRAGS) & set(got)  # the dot ids are the map's, not the joiner's
     Hs, a0, D = camera_args()
     with np.load(path) as m:
         want = old_frags(
@@ -714,6 +724,7 @@ def test_a_worker_on_adds_its_pieces_as_the_last_field_and_leaves_the_rest(one, 
     pc = wholemap._pieces_of(on)
     want = fragpieces.window_pieces(res, sub, Hs, a0, D)
     assert pc.pop('secs') >= 0
+    assert pc.pop('dot_pid').shape == (0,)  # this fake map has no dots
     same(pc, want)
     monkeypatch.setenv('PIQ_MAP_REL_ALIGN', '1')
     both = wholemap._one((100, 200))  # the lightness field keeps its place, the pieces stay last
@@ -772,3 +783,267 @@ def test_pieces_left_by_an_older_map_are_removed_when_the_new_ones_cannot_be_mad
     parts[1] = part(1, SPANS[1], shift=0.5, pieces=False)
     write(tmp_path, parts=parts)  # the map again, a window without its pieces
     assert not pp.exists() and fragpieces.check(path)[0] == 'absent'  # frags links again, loud-free
+
+
+# -- the dots' pieces: which fragment each dot of the map is drawn for -------------------------------
+
+
+def downgrade_to_v1(pp):
+    """The pieces file as commit 1c92ce4 wrote it: no dot ids, version 1."""
+    with np.load(pp) as z:
+        keep = {k: z[k] for k in z.files if k not in (fragpieces.DOT_KEY, 'pieces_version')}
+    np.savez(pp, pieces_version=1, **keep)
+
+
+def dot_ids(path):
+    state, ids = fragpieces.dot_pieces(path)
+    assert state == 'ok', ids
+    return ids
+
+
+def test_each_dot_is_linked_to_its_own_fragment_across_window_borders(wm, tmp_path, monkeypatch):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    path = write(tmp_path)
+    ids = dot_ids(path)
+    assert ids.dtype == np.int32 and len(ids) == 12  # three windows of four dots, the map's order
+    with np.load(fragpieces.pieces_path(path)) as z:
+        win, pid = z['win'], z['pid']
+    # each window has four fragments (the person seen on two frames has none): 0..3, 4..7, 8..11
+    want = [(w, (w + 1) * 10 + i) for w in range(3) for i in (0, 4)]
+    got = [(int(win[r]), int(pid[r])) for r in ids if r >= 0]
+    assert got == want
+    assert list(ids[:4]) == [0, -1, -1, 3] and list(ids[4:8]) == [4, -1, -1, 7]
+    assert list(ids[8:]) == [8, -1, -1, 11]  # a later window's rows follow the earlier ones'
+
+
+def test_a_dot_has_no_piece_when_it_is_a_guess_or_its_person_is_too_short(
+    wm, tmp_path, monkeypatch
+):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    ids = dot_ids(write(tmp_path))
+    assert (ids[[1, 5, 9]] == fragpieces.NO_PIECE).all()  # seen on two frames: no fragment
+    assert (ids[[2, 6, 10]] == fragpieces.NO_PIECE).all()  # a guess: no identity at all
+
+
+def test_a_window_without_fragments_leaves_the_others_rows_alone(wm, tmp_path, monkeypatch):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    parts = parts_of()
+    parts[1] = part(1, SPANS[1], empty=True)  # the middle window links nobody
+    ids = dot_ids(write(tmp_path, parts=parts))
+    assert list(ids[4:8]) == [-1, -1, -1, -1]
+    assert list(ids[:4]) == [0, -1, -1, 3] and list(ids[8:]) == [4, -1, -1, 7]
+
+
+def test_a_pid_two_fragments_share_gives_no_piece_rather_than_a_guess():
+    one = {'n_frag': 3, 'pid': np.array([5, 7, 7]), 'dot_pid': np.array([5, 7, -1, 9])}
+    nxt = {'n_frag': 1, 'pid': np.array([7]), 'dot_pid': np.array([7])}
+    assert list(fragpieces.dot_links([one, nxt])) == [0, -1, -1, -1, 3]
+
+
+def test_a_window_that_names_no_dots_or_the_wrong_number_saves_no_pieces(
+    wm, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    parts = parts_of()
+    del parts[1][7]['dot_pid']
+    path = write(tmp_path / 'a', parts=parts)
+    assert path.exists() and not fragpieces.pieces_path(path).exists()
+    parts = parts_of()
+    parts[2][7]['dot_pid'] = parts[2][7]['dot_pid'][:3]  # one dot short
+    path = write(tmp_path / 'b', parts=parts)
+    assert path.exists() and not fragpieces.pieces_path(path).exists()
+    assert capsys.readouterr().out.count('no pieces saved') == 2
+
+
+@pytest.fixture
+def real_dots(one, monkeypatch):
+    """`_one` on a fake map whose dots are real `topdown.Dot`s, put through the map's own drop and
+    cap steps: frame 125 has a held double of a boxed teammate (dropped), a keeper whose person has
+    no fragment and a guess; frame 126 a held player alone (kept: filled); frame 127 two seen
+    players and a guess over the cap (the guess goes)."""
+    res, sub, _ = one
+    i0, i1, i3, i4 = (res.identities[k] for k in (0, 1, 3, 4))
+    i4.team = 'team_a'
+    i4.interp[20:30] = True  # frames 120..129: held, no box
+    PL = ('team_a', topdown.PLAYER)
+
+    def dots(f):
+        guess = topdown.Dot(40.0, 40.0, False, 0.3, PL, None, 0, track=9)
+        if f == 125:
+            return [
+                topdown.Dot(10.0, 10.0, True, 1.0, PL, i0, 0, track=0),
+                topdown.Dot(10.4, 10.0, True, 1.0, PL, i4, 1, track=1),  # held double
+                topdown.Dot(50.0, 50.0, True, 1.0, ('team_b', topdown.KEEPER), i1, 2, track=2),
+                guess,
+            ]
+        if f == 126:
+            return [topdown.Dot(20.0, 20.0, True, 1.0, PL, i4, 1, track=1)]
+        if f == 127:
+            return [
+                topdown.Dot(10.0, 10.0, True, 1.0, PL, i0, 0, track=0),
+                topdown.Dot(30.0, 30.0, True, 1.0, PL, i3, 3, track=3),
+                guess,
+            ]
+        return []
+
+    class Td:
+        def at(self, f):
+            kept = topdown.drop_held_doubles(dots(f), f, 1.0)
+            return topdown.cap_teams(kept, res, f, 2)
+
+    monkeypatch.setattr(wholemap, 'pitch_map', lambda cam, r, lo, hi: (Td(), None))
+    return res
+
+
+def test_dots_dropped_by_the_map_take_no_id_with_them(real_dots, monkeypatch):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    r = wholemap._one((100, 200))
+    cols = r[2]
+    assert list(cols['f']) == [
+        125,
+        125,
+        125,
+        126,
+        127,
+        127,
+    ]  # the double and the capped guess are gone
+    assert list(wholemap._pieces_of(r)['dot_pid']) == [10, 11, -1, 14, 10, 13]
+
+
+def test_the_map_is_the_same_with_the_switch_on_and_the_ids_are_only_extra(real_dots, monkeypatch):
+    off = wholemap._one((100, 200))
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    on = wholemap._one((100, 200))
+    assert len(off) == 7 and len(on) == 8 and wholemap._pieces_of(off) is None
+    assert list(off[2]) == list(on[2]) and len(off[2]['f']) == 6
+    for k in off[2]:
+        assert off[2][k].dtype == on[2][k].dtype and np.array_equal(off[2][k], on[2][k]), k
+    assert np.array_equal(off[3], on[3], equal_nan=True) and np.array_equal(off[5], on[5])
+
+
+def test_a_dot_filled_while_its_person_was_unboxed_keeps_the_persons_piece(
+    real_dots, wm, tmp_path, monkeypatch
+):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    parts = [wholemap._one((100, 200)), part(1, SPANS[1]), part(2, SPANS[2])]
+    path = write(tmp_path, parts=parts)
+    ids = dot_ids(path)
+    with np.load(fragpieces.pieces_path(path)) as z:
+        win, pid, first, last = z['win'], z['pid'], z['first'], z['last']
+    assert len(ids) == 6 + 8
+    # frame 126: held, its person has a fragment (pid 14, window 0, its row 3); frames 120..129 unboxed
+    assert ids[3] == 3 and (win[3], pid[3]) == (0, 14)
+    assert first[3] <= 126 <= last[3]
+    assert list(ids[:6]) == [0, -1, -1, 3, 0, 2]  # the keeper's person and the guesses: none
+    assert list(ids[6:10]) == [4, -1, -1, 7] and list(ids[10:]) == [8, -1, -1, 11]  # next windows
+
+
+def test_the_map_file_is_the_same_with_the_ids_saved(real_dots, wm, tmp_path, monkeypatch):
+    parts_off = [
+        wholemap._one((100, 200)),
+        part(1, SPANS[1], pieces=False),
+        part(2, SPANS[2], pieces=False),
+    ]
+    off = write(tmp_path / 'off', parts=parts_off)
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    parts_on = [wholemap._one((100, 200)), part(1, SPANS[1]), part(2, SPANS[2])]
+    on = write(tmp_path / 'on', parts=parts_on)
+    assert sorted(p.name for p in on.parent.iterdir()) == ['zz1.npz', 'zz1_frags.npz']
+    with np.load(off) as a, np.load(on) as b:
+        same({k: a[k] for k in a.files}, {k: b[k] for k in b.files})  # no dot_frag in the map
+
+
+def test_off_there_are_no_dot_ids_and_the_reader_says_absent(wm, tmp_path):
+    path = write(tmp_path)
+    assert [p.name for p in tmp_path.iterdir()] == ['zz1.npz']
+    state, why = fragpieces.dot_pieces(path)
+    assert state == 'absent' and 'does not exist' in why
+
+
+def test_a_pieces_file_from_before_the_ids_is_incomplete_not_an_error(wm, tmp_path, monkeypatch):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    path = write(tmp_path)
+    downgrade_to_v1(fragpieces.pieces_path(path))
+    state, why = fragpieces.dot_pieces(path)
+    assert state == 'incomplete' and 'no dot ids' in why
+    assert fragpieces.check(path, need_dots=True)[0] == 'incomplete'
+    assert fragpieces.check(path)[0] == 'ok'  # `frags` can still use the pieces themselves
+    with np.load(fragpieces.pieces_path(path)) as z:
+        assert fragpieces.DOT_KEY not in z.files
+
+
+def test_a_version_2_file_without_the_ids_is_incomplete_too(wm, tmp_path, monkeypatch):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    path = write(tmp_path)
+    pp = fragpieces.pieces_path(path)
+    with np.load(pp) as z:
+        keep = {k: z[k] for k in z.files if k != fragpieces.DOT_KEY}
+    np.savez(pp, **keep)
+    assert fragpieces.dot_pieces(path)[0] == 'incomplete'
+
+
+def test_frags_still_takes_a_version_1_file_and_leaves_the_ids_out(idl, capsys):
+    path, mapdir, out, called, _ = idl
+    downgrade_to_v1(fragpieces.pieces_path(path))
+    idlink.frags('zz1', map_dir=mapdir, out_dir=out)
+    assert called == [] and 'pieces from the map' in capsys.readouterr().out
+    assert fragpieces.DOT_KEY not in frags_file(out)
+
+
+def test_ids_are_never_read_against_another_build_of_the_map(wm, tmp_path, monkeypatch):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    path = write(tmp_path)
+    assert fragpieces.dot_pieces(path)[0] == 'ok'
+    monkeypatch.delenv('PIQ_MAP_PIECES')
+    write(tmp_path, parts=parts_of(shift=0.5, pieces=False))  # other dots, same file name
+    state, why = fragpieces.dot_pieces(path)
+    assert state == 'bad' and 'another build' in why
+
+
+def tamper(path, **changes):
+    pp = fragpieces.pieces_path(path)
+    with np.load(pp) as z:
+        arrays = {k: z[k] for k in z.files}
+    arrays.update(changes)
+    np.savez(pp, **arrays)
+
+
+@pytest.mark.parametrize(
+    'ids, what',
+    [
+        (np.arange(11, dtype=np.int32), 'dot ids for'),  # one dot short
+        (np.full(12, 99, np.int32), 'outside'),  # a row that is no fragment
+        (
+            np.array([4, -1, -1, 3] + [-1] * 8, np.int32),
+            'another window',
+        ),  # window 1's piece on window 0
+    ],
+)
+def test_ids_that_do_not_fit_the_map_are_bad_and_never_returned(
+    wm, tmp_path, monkeypatch, ids, what
+):
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    path = write(tmp_path)
+    tamper(path, **{fragpieces.DOT_KEY: ids})
+    state, why = fragpieces.dot_pieces(path)
+    assert state == 'bad' and what in why
+
+
+def test_dynamic_maps_a_version_1_half_again_for_its_ids_and_leaves_the_map_alone(
+    dyn, monkeypatch, capsys
+):
+    go, out = dyn
+    monkeypatch.setenv('PIQ_MAP_PIECES', '1')
+    go()
+    before = {n: (out / n).read_bytes() for n in ('zz1.npz', 'zz2.npz')}
+    for t in ('zz1', 'zz2'):
+        downgrade_to_v1(out / f'{t}_frags.npz')
+    Worker.ran = []
+    go()
+    assert len(Worker.ran) == 6 and 'no dot ids' in capsys.readouterr().out
+    for t in ('zz1', 'zz2'):
+        assert (out / f'{t}.npz').read_bytes() == before[f'{t}.npz']
+        assert fragpieces.dot_pieces(out / f'{t}.npz')[0] == 'ok'
+    Worker.ran = []
+    go()
+    assert Worker.ran == []  # whole now
