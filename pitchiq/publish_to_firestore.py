@@ -706,28 +706,6 @@ def merge_track_stats(tracks: list[dict]) -> dict:
     return merged
 
 
-def minutes_once_overlapped(
-    minutes: float | None, spans: list[tuple[float, float]]
-) -> float | None:
-    """Minutes tracked, with time that two linked figures share not counted twice.
-
-    `spans` are the figures' (first, last) seen times in seconds. Their first and last times can
-    overlap while the player is seen in only one of them, so the overlap is not subtracted: the
-    total just cannot be more than the time the spans cover between them. Unchanged when no two
-    spans overlap. The same rule as `onceOverlapped` in shared/report-player.js.
-    """
-    if minutes is None or len(spans) < 2:
-        return minutes
-    covered = summed = 0.0
-    end = float('-inf')
-    for first, last in sorted(spans):
-        last = max(first, last)
-        summed += last - first
-        covered += max(0.0, last - max(first, end))
-        end = max(end, last)
-    return min(minutes, covered / 60) if covered < summed else minutes
-
-
 def _attack_right(grid, attacking_end):
     """The grid as seen by a side attacking right: as it is, or turned half way round.
 
@@ -943,10 +921,6 @@ def publish(
         return written
 
     by_cluster = {str(track['cluster_id']): track for track in report_json.get('tracks') or []}
-    spans_of = {
-        c['cluster_id']: (c.get('first_seen_s') or 0.0, c.get('last_seen_s') or 0.0)
-        for c in report_json.get('clusters') or []
-    }
 
     # Grouped by player before anything is written, so a student named as two
     # tracked figures gets one document holding both of them rather than two
@@ -976,9 +950,6 @@ def publish(
 
     for player_id, player_tracks in tracks_for.items():
         track = merge_track_stats(player_tracks)
-        spans = [spans_of[c] for c in track.get('cluster_ids') or [] if c in spans_of]
-        if len(player_tracks) > 1:
-            track['minutes_tracked'] = minutes_once_overlapped(track.get('minutes_tracked'), spans)
 
         report_ref = match_ref.collection('playerReports').document(player_id)
         # Update, never create: a report exists because a coach published the

@@ -206,7 +206,7 @@ function clusterRow(cluster, mapping) {
  *
  * Only said, never refused: a figure's first and last times can overlap another's while
  * the player is seen in just one of them, so the coach can still keep both. The minutes
- * they add up to count that time once.
+ * they add up to count that time twice, which the player's coverage note then says.
  */
 function overlapNote(cluster, mapping) {
     const player = mapping[String(cluster.cluster_id)];
@@ -224,7 +224,7 @@ function overlapNote(cluster, mapping) {
     note.className = 'same-as-note';
     note.textContent = `Figure ${clash.cluster.cluster_id + 1} is also ${nameOf(player)} and was `
         + `on screen at the same time for ${roughDuration(clash.overlapS)}, so one of them may `
-        + 'be somebody else. You can keep both; that time is only counted once.';
+        + 'be somebody else. You can keep both, but their minutes will count that time twice.';
     return note;
 }
 

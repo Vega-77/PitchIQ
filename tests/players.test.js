@@ -261,33 +261,37 @@ describe('cvStatsByPlayer', () => {
         assert.equal(out[ME].touches, 10);
     });
 
-    describe('two linked figures whose times overlap', () => {
+    describe('two linked figures on screen at the same time', () => {
         const seen = (id, from, to) => ({ cluster_id: id, first_seen_s: from, last_seen_s: to });
-        const two = [track(0, { minutes_tracked: 10 }), track(1, { minutes_tracked: 10 })];
         const both = { 0: ME, 1: ME };
+        // Twenty minutes each, over the same twenty minutes: two different people.
+        const two = [track(0, { minutes_tracked: 20, distance_m: 2000 }),
+            track(1, { minutes_tracked: 20, distance_m: 2000 })];
+        const clusters = [seen(0, 0, 1200), seen(1, 0, 1200)];
 
-        test('their minutes cannot be more than the time the two cover', () => {
-            // 0-600 s and 300-900 s: 15 minutes of footage, though 10 + 10 were added.
-            const clusters = [seen(0, 0, 600), seen(1, 300, 900)];
-            const out = report.cvStatsByPlayer(two, both, { clusters });
-            assert.equal(out[ME].minutes_tracked, 15);
-            assert.equal(out[ME].touches, 20, 'the other counts still add');
+        test('the note about doubled totals still comes from linked figures', () => {
+            const stats = report.cvStatsByPlayer(two, both, { clusters })[ME];
+            assert.equal(stats.minutes_tracked, 40, 'minutes are the uncapped sum');
+            const cover = report.trackedCoverage(stats.minutes_tracked, STINTS.starter, {
+                window: { start_s: 0, end_s: 5400 }, matchEndS: 5400,
+            });
+            assert.equal(cover.share, 1, 'the share itself is held at 100%');
+            assert.match(report.coverageNote(cover), /same time/);
         });
 
-        test('figures that do not overlap add up as before', () => {
-            const clusters = [seen(0, 0, 600), seen(1, 600, 1200)];
-            assert.equal(report.cvStatsByPlayer(two, both, { clusters })[ME].minutes_tracked, 20);
+        test('a rate divides distance and minutes over the same figures', () => {
+            const stats = report.cvStatsByPlayer(two, both, { clusters })[ME];
+            assert.equal(stats.distance_m / stats.minutes_tracked, 100);
         });
 
-        test('seen less than the spans cover is not cut down', () => {
-            // Spans overlap by 100 s, but only 4 minutes were seen in each.
-            const little = [track(0, { minutes_tracked: 4 }), track(1, { minutes_tracked: 4 })];
-            const clusters = [seen(0, 0, 600), seen(1, 500, 1100)];
-            assert.equal(report.cvStatsByPlayer(little, both, { clusters })[ME].minutes_tracked, 8);
-        });
-
-        test('without the figures\' times the sum stands', () => {
-            assert.equal(report.cvStatsByPlayer(two, both)[ME].minutes_tracked, 20);
+        test('one figure from each half does not look like an overlap', () => {
+            // Halves are ranges of one video and their times are not shifted when merged
+            // (`cached_report.py` copies each cluster as it is), so the second half's
+            // figures start after the first half's end.
+            const halves = [seen(0, 0, 2700), seen(1, 3300, 6000)];
+            const [only] = report.sameFigureCandidates(halves, halves[0], {});
+            assert.equal(only.overlapS, 0);
+            assert.equal(only.gapS, 600);
         });
     });
 });

@@ -131,7 +131,6 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
     }
 
     for (const acc of Object.values(out)) {
-        acc.minutes_tracked = onceOverlapped(acc.minutes_tracked, acc.clusters, options.clusters);
         // Clusters arrive in whatever order the mapping was written, so the
         // combined touch list has to be re-sorted before it means anything as
         // a timeline.
@@ -284,32 +283,6 @@ function reviewedCorrections(events, review, clusters, byCluster) {
     }
 
     return deltas;
-}
-
-/**
- * Minutes tracked, with time two linked figures share not counted twice.
- *
- * A figure's first and last times can overlap another's while the player is seen in only
- * one of them, so the overlap is not subtracted: the total just cannot be more than the
- * time the figures' spans cover between them. Untouched when no two spans overlap.
- * Distance and the other counts still add across overlapping figures; nothing says which
- * part of them was seen twice.
- */
-function onceOverlapped(minutes, ids, clusters) {
-    if (minutes == null || !Array.isArray(clusters) || ids.length < 2) return minutes;
-    const spans = clusters
-        .filter((c) => ids.includes(Number(c.cluster_id)))
-        .map((c) => [c.first_seen_s ?? 0, Math.max(c.first_seen_s ?? 0, c.last_seen_s ?? 0)])
-        .sort((a, b) => a[0] - b[0]);
-    let covered = 0;
-    let summed = 0;
-    let end = -Infinity;
-    for (const [from, to] of spans) {
-        summed += to - from;
-        covered += Math.max(0, to - Math.max(from, end));
-        end = Math.max(end, to);
-    }
-    return covered < summed ? Math.min(minutes, covered / 60) : minutes;
 }
 
 // Everything a player's report can hold from the video, including the four
