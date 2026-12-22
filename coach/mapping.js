@@ -7,6 +7,7 @@ import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=169';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers, TEAM_A, TEAM_B, ENOUGH_SHARE, ownFiguresOf, figureShown,
+    teamFigure,
 } from '../shared/report.js?v=169';
 import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=169';
 import { state } from './shell.js?v=169';
@@ -52,8 +53,8 @@ export function renderClusterMapping() {
     // of two-second fragments can be left unassigned without losing much.
     // With the coach's shirts known, only those are listed (and anything
     // already matched); the rest sit behind one line below the list.
-    const asking = own.canSplit && (!own.team || changingTeam);
-    drawnOurs = own.team;
+    const asking = own.canSplit && (!own.shirts || changingTeam);
+    drawnOurs = own.shirts;
 
     host.innerHTML = '';
     byId('cv-clusters-others').innerHTML = '';
@@ -63,14 +64,21 @@ export function renderClusterMapping() {
 
     // Nothing is listed until the coach has said which shirts are theirs: the
     // whole list is both teams, and it is the thing this question exists to cut.
-    if (own.canSplit && !own.team) return;
+    if (own.canSplit && !own.shirts) return;
 
-    view.main.forEach(({ cluster }, index) => {
+    // The list's order is the view's; the figures themselves are the published ones.
+    const place = new Map(view.main.map((row, at) => [row.cluster.cluster_id, at]));
+    const ordered = [...clusters]
+        .filter((c) => place.has(c.cluster_id))
+        .sort((a, b) => place.get(a.cluster_id) - place.get(b.cluster_id));
+    let drawn = 0;
+    for (const cluster of ordered) {
         host.append(clusterRow(cluster, mapping));
-        if (own.team && index + 1 === view.enoughCount && index + 1 < view.main.length) {
+        drawn += 1;
+        if (own.shirts && drawn === view.enoughCount && drawn < ordered.length) {
             host.append(enoughLine(view));
         }
-    });
+    }
     renderOthers(view, mapping);
     restoreFocus();
 }
@@ -97,15 +105,10 @@ export function closeOwnTeam() {
 }
 
 function currentOwn() {
-    return ownFiguresOf(state.match?.cv?.identity, state.match?.cvMapping, state.match?.cvOurs);
-}
-
-/** The figure to show for a team: the clearest picture it has, else its longest. */
-function faceOfTeam(team) {
-    const cv = state.match?.cv;
-    const mine = (cv?.identity?.clusters || []).filter((c) => c.team === team);
-    const tall = (c) => (c.thumb ? c.thumb_height_px ?? 0 : -1);
-    return [...mine].sort((a, b) => tall(b) - tall(a) || (b.sightings || 0) - (a.sightings || 0))[0];
+    const identity = state.match?.cv?.identity;
+    return ownFiguresOf(
+        identity?.clusters, identity?.tracks, state.match?.cvMapping, state.match?.savedOurs,
+    );
 }
 
 function renderOwnTeam(own, asking, view) {
@@ -124,10 +127,10 @@ function renderOwnTeam(own, asking, view) {
         const choices = document.createElement('div');
         choices.className = 'own-team-choices';
         for (const team of [TEAM_A, TEAM_B]) {
-            choices.append(teamChoice(team, own.team === team));
+            choices.append(teamChoice(team, own.shirts === team));
         }
         host.append(title, help, choices);
-        if (own.team) {
+        if (own.shirts) {
             const keep = document.createElement('button');
             keep.type = 'button';
             keep.className = 'btn small';
@@ -154,8 +157,7 @@ function renderOwnTeam(own, asking, view) {
 }
 
 function teamChoice(team, current) {
-    const rep = faceOfTeam(team);
-    const count = (state.match?.cv?.identity?.clusters || []).filter((c) => c.team === team).length;
+    const { figure: rep, count } = teamFigure(state.match?.cv?.identity?.clusters, team);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'own-team-choice';
@@ -182,7 +184,7 @@ function teamChoice(team, current) {
 }
 
 async function chooseOwnTeam(team) {
-    state.match.cvOurs = team;
+    state.match.savedOurs = team;
     changingTeam = false;
     renderClusterMapping();
     const badge = byId('cv-save-state');
@@ -651,12 +653,12 @@ function updateMappingNote() {
     renderMatchRail();
 
     const { own, view } = currentOwn();
-    if (own.canSplit && !own.team) {
+    if (own.canSplit && !own.shirts) {
         setText('cv-clusters-note', `The video tracked ${clusters.length} figures from two teams. `
             + 'Say which shirts are yours first, and only your team’s figures are listed.');
         return;
     }
-    if (own.team) {
+    if (own.shirts) {
         const pct = Math.round(view.share * 100);
         const enough = view.share >= ENOUGH_SHARE;
         setText('cv-clusters-note', matched

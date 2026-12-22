@@ -27,8 +27,8 @@ export const ENOUGH_SHARE = 0.8;
 // Links are read as "these are ours" only when there are at least this many of them and this
 // share of the linked time sits on one side. About 5% of a team's time can sit under the other
 // shirts today, so a lone stray link must not decide it, and nor may two links.
-export const INFER_MIN_LINKS = 3;
-export const INFER_AGREE_SHARE = 0.8;
+const INFER_MIN_LINKS = 3;
+const INFER_AGREE_SHARE = 0.8;
 
 const isTeam = (team) => team === TEAM_A || team === TEAM_B;
 
@@ -36,47 +36,64 @@ const isTeam = (team) => team === TEAM_A || team === TEAM_B;
 const answered = (mapping, id) => Boolean((mapping || {})[String(id)]);
 
 /**
- * How long a figure was tracked, in minutes: the track's own figure, then the people step's
- * seen time, then the span. The track is what a player's stats are summed from.
+ * How long a figure was tracked, in minutes, off its track row (the published cluster row
+ * does not carry it). The track is what a player's stats are summed from. Zero for a figure
+ * with no track row, which then sorts by frames seen.
  */
-export function figureMinutes(cluster, track) {
-    const fromTrack = track?.minutes_tracked;
-    if (Number.isFinite(fromTrack)) return fromTrack;
-    if (Number.isFinite(cluster?.seen_s)) return cluster.seen_s / 60;
-    return Number.isFinite(cluster?.minutes_tracked) ? cluster.minutes_tracked : 0;
+export function figureMinutes(track) {
+    return Number.isFinite(track?.minutes_tracked) ? track.minutes_tracked : 0;
+}
+
+/**
+ * The figure that shows a team best (the clearest picture, else the most frames seen) and
+ * how many figures the team has: `{ figure, count }`, `figure` null with none.
+ */
+export function teamFigure(figures, team) {
+    const mine = [];
+    for (const figure of figures || []) {
+        if (figure.team === team) mine.push(figure);
+    }
+    const clarity = (c) => (c.thumb ? c.thumb_height_px ?? 0 : -1);
+    const best = [...mine].sort(
+        (a, b) => clarity(b) - clarity(a) || (b.sightings || 0) - (a.sightings || 0),
+    )[0];
+    return { figure: best ?? null, count: mine.length };
 }
 
 /** Whether the report tells two teams apart at all: figures of both, not just one or neither. */
-export function hasBothTeams(clusters) {
-    const seen = new Set((clusters || []).map((c) => c?.team).filter(isTeam));
+export function hasBothTeams(figures) {
+    const seen = new Set();
+    for (const figure of figures || []) {
+        if (isTeam(figure?.team)) seen.add(figure.team);
+    }
     return seen.size === 2;
 }
 
 /**
- * Which team is the coach's: `{ team, source, canSplit }`.
+ * Which team is the coach's: `{ shirts, source, canSplit }`.
  *
  * `source` is 'saved' (the coach said), 'links' (their links agree), or null (ask them).
  * `canSplit` is false when the report does not tell two teams apart, so there is nothing to
  * ask and nothing to hide.
  */
-export function ownTeam({ clusters, tracks, mapping, saved }) {
-    if (!hasBothTeams(clusters)) return { team: null, source: null, canSplit: false };
-    if (isTeam(saved)) return { team: saved, source: 'saved', canSplit: true };
+export function ownTeam({ figures, tracks, mapping, saved }) {
+    if (!hasBothTeams(figures)) return { shirts: null, source: null, canSplit: false };
+    if (isTeam(saved)) return { shirts: saved, source: 'saved', canSplit: true };
 
     const byId = new Map((tracks || []).map((t) => [String(t.cluster_id), t]));
     const links = { [TEAM_A]: 0, [TEAM_B]: 0 };
     const minutes = { [TEAM_A]: 0, [TEAM_B]: 0 };
-    for (const cluster of clusters) {
+    for (const cluster of figures) {
         const player = (mapping || {})[String(cluster.cluster_id)];
         if (!player || player === NOT_A_PLAYER || !isTeam(cluster.team)) continue;
         links[cluster.team] += 1;
-        minutes[cluster.team] += figureMinutes(cluster, byId.get(String(cluster.cluster_id)));
+        minutes[cluster.team] += figureMinutes(byId.get(String(cluster.cluster_id)));
     }
     const lead = minutes[TEAM_A] >= minutes[TEAM_B] ? TEAM_A : TEAM_B;
     const total = minutes[TEAM_A] + minutes[TEAM_B];
     const agreed = links[lead] >= INFER_MIN_LINKS && total > 0
         && minutes[lead] / total >= INFER_AGREE_SHARE;
-    return { team: agreed ? lead : null, source: agreed ? 'links' : null, canSplit: true };
+    return { shirts: agreed ? lead : null, source: agreed ? 'links' : null, canSplit: true };
 }
 
 /** Whether a figure is on the list the coach sees: ours, or one they have already answered. */
@@ -94,11 +111,12 @@ export function figureShown(cluster, ours, mapping) {
  * `share` is the part of `main`'s time linked to a player, and `enoughCount` how many rows
  * from the top it takes to reach `ENOUGH_SHARE` of that time.
  */
-export function ownFigures({ clusters, tracks, mapping, ours }) {
+export function ownFigures({ figures, tracks, mapping, ours }) {
     const byId = new Map((tracks || []).map((t) => [String(t.cluster_id), t]));
-    const rows = (clusters || []).map((cluster) => ({
+    // New rows of their own (a figure and its time), not the published figures reordered.
+    const rows = Array.from(figures || [], (cluster) => ({
         cluster,
-        minutes: figureMinutes(cluster, byId.get(String(cluster.cluster_id))),
+        minutes: figureMinutes(byId.get(String(cluster.cluster_id))),
     }));
     const longest = (a, b) => (
         b.minutes - a.minutes
@@ -118,13 +136,13 @@ export function ownFigures({ clusters, tracks, mapping, ours }) {
 
 /**
  * `{ own, view }` for a match: which team is ours (`ownTeam`) and the figures to list
- * (`ownFigures`), from the published `identity`, the coach's matches and their saved answer.
+ * (`ownFigures`), from the published figures and tracks, the coach's matches and their
+ * saved answer.
  */
-export function ownFiguresOf(identity, mapping, saved) {
-    const clusters = identity?.clusters;
-    const tracks = identity?.tracks;
-    const own = ownTeam({ clusters, tracks, mapping, saved });
-    return { own, view: ownFigures({ clusters, tracks, mapping, ours: own.team }) };
+export function ownFiguresOf(figures, tracks, mapping, saved) {
+    const own = ownTeam({ figures, tracks, mapping, saved });
+    const view = ownFigures({ figures, tracks, mapping, ours: own.shirts });
+    return { own, view };
 }
 
 function summary(main, others, mapping) {

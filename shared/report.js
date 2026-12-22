@@ -37,7 +37,7 @@ export {
 } from './report-same-person.js?v=169';
 
 export {
-    TEAM_A, TEAM_B, ENOUGH_SHARE, INFER_MIN_LINKS, INFER_AGREE_SHARE, figureMinutes, hasBothTeams,
+    TEAM_A, TEAM_B, ENOUGH_SHARE, figureMinutes, hasBothTeams, teamFigure,
     ownTeam, figureShown, ownFigures, ownFiguresOf,
 } from './report-own-team.js?v=169';
 

@@ -33,12 +33,12 @@ export async function openMatch(matchId) {
     byId('loading').classList.remove('hidden');
 
     try {
-        const [match, roster, log, cv, cvMapping, cvEvents, cvReview, cvViewer, cvOurs] =
+        const [match, roster, log, cv, cvMapping, cvEvents, cvReview, cvViewer, savedOurs] =
             await readMatchDocs(matchId);
 
         const stats = aggregateMatch(log, roster);
         state.match = {
-            ...match, stats, log, roster, cv, cvMapping, cvEvents, cvReview, cvViewer, cvOurs,
+            ...match, stats, log, roster, cv, cvMapping, cvEvents, cvReview, cvViewer, savedOurs,
         };
         // Off on every open. A preview that survived navigating to another match
         // would show one match's invented numbers under another match's title.

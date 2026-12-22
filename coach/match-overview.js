@@ -226,14 +226,15 @@ function railCounts() {
     // down the page.
     // Counted over the figures the page lists (the coach's own shirts and anything already
     // matched), not the other team's; with the question unanswered, that is the question.
+    const identity = state.match?.cv?.identity;
     const { own, view } = ownFiguresOf(
-        state.match?.cv?.identity, state.match?.cvMapping, state.match?.cvOurs,
+        identity?.clusters, identity?.tracks, state.match?.cvMapping, state.match?.savedOurs,
     );
     const answered = currentAnswers(
         view.main.map((row) => row.cluster.cluster_id), state.match?.cvMapping,
     ).filter(Boolean).length;
     const unnamed = view.main.length - answered;
-    if (own.canSplit && !own.team) {
+    if (own.canSplit && !own.shirts) {
         counts['cv-clusters-block'] = { n: 1, title: 'Say which shirts are yours' };
     } else if (unnamed > 0) {
         counts['cv-clusters-block'] = {

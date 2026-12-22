@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    ownTeam, ownFigures, figureShown, figureMinutes, hasBothTeams, ENOUGH_SHARE,
+    ownTeam, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
     NOT_A_PLAYER,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
@@ -24,8 +24,8 @@ function matchFirst(clusters, team, n, player = 'p-rae') {
 test('what the coach said wins over what their matches show', () => {
     const { clusters, tracks } = figuresOf('joined');
     const mapping = matchFirst(clusters, 'team_a', 5);
-    const found = ownTeam({ clusters, tracks, mapping, saved: 'team_b' });
-    assert.deepEqual(found, { team: 'team_b', source: 'saved', canSplit: true });
+    const found = ownTeam({ figures: clusters, tracks, mapping, saved: 'team_b' });
+    assert.deepEqual(found, { shirts: 'team_b', source: 'saved', canSplit: true });
 });
 
 test('matches that agree say which team is ours, and a few strays do not change it', () => {
@@ -35,23 +35,23 @@ test('matches that agree say which team is ours, and a few strays do not change 
         // One figure of the other shirts matched too: the merge ignores teams, so it happens.
         ...matchFirst(clusters, 'team_a', 1, 'p-amir'),
     };
-    const found = ownTeam({ clusters, tracks, mapping, saved: null });
-    assert.equal(found.team, 'team_b');
+    const found = ownTeam({ figures: clusters, tracks, mapping, saved: null });
+    assert.equal(found.shirts, 'team_b');
     assert.equal(found.source, 'links');
 });
 
 test('too few matches, or matches that split, ask instead of guessing', () => {
     const { clusters, tracks } = figuresOf('joined');
     // Two matches are not enough, however clear.
-    assert.equal(ownTeam({ clusters, tracks, mapping: matchFirst(clusters, 'team_a', 2) }).team, null);
+    assert.equal(ownTeam({ figures: clusters, tracks, mapping: matchFirst(clusters, 'team_a', 2) }).shirts, null);
     // Three on each side: no side is ours.
     const split = { ...matchFirst(clusters, 'team_a', 3), ...matchFirst(clusters, 'team_b', 3, 'p-amir') };
-    const found = ownTeam({ clusters, tracks, mapping: split });
-    assert.equal(found.team, null);
+    const found = ownTeam({ figures: clusters, tracks, mapping: split });
+    assert.equal(found.shirts, null);
     assert.equal(found.canSplit, true, 'a report with both teams must be asked, not left alone');
     // "Not a player" says nothing about whose shirts are whose.
     const ruledOut = matchFirst(clusters, 'team_a', 5, NOT_A_PLAYER);
-    assert.equal(ownTeam({ clusters, tracks, mapping: ruledOut }).team, null);
+    assert.equal(ownTeam({ figures: clusters, tracks, mapping: ruledOut }).shirts, null);
 });
 
 test('a report that does not tell two teams apart has nothing to ask', () => {
@@ -61,8 +61,8 @@ test('a report that does not tell two teams apart has nothing to ask', () => {
     const oneTeam = clusters.map((c) => ({ ...c, team: c.team === 'team_b' ? 'unknown' : c.team }));
     for (const list of [unknown, noTeam, oneTeam, [], null]) {
         assert.equal(hasBothTeams(list), false);
-        const found = ownTeam({ clusters: list, tracks, mapping: {}, saved: 'team_a' });
-        assert.deepEqual(found, { team: null, source: null, canSplit: false });
+        const found = ownTeam({ figures: list, tracks, mapping: {}, saved: 'team_a' });
+        assert.deepEqual(found, { shirts: null, source: null, canSplit: false });
     }
 });
 
@@ -73,7 +73,7 @@ test('today\'s report: 174 of 375 listed, the rest behind one line, longest firs
     const shape = REPORT_KINDS.today;
     assert.equal(clusters.length, shape.team_a + shape.team_b + shape.unknown);
 
-    const view = ownFigures({ clusters, tracks, mapping: {}, ours: 'team_a' });
+    const view = ownFigures({ figures: clusters, tracks, mapping: {}, ours: 'team_a' });
     assert.equal(view.main.length, 174);
     assert.ok(view.main.every((r) => r.cluster.team === 'team_a'));
     assert.equal(view.others.length, 201);
@@ -88,7 +88,7 @@ test('today\'s report: 174 of 375 listed, the rest behind one line, longest firs
 
 test('the people step\'s report: 44 listed, 42 behind the line, none unclear', () => {
     const { clusters, tracks } = figuresOf('joined');
-    const view = ownFigures({ clusters, tracks, mapping: {}, ours: 'team_b' });
+    const view = ownFigures({ figures: clusters, tracks, mapping: {}, ours: 'team_b' });
     assert.equal(view.main.length, 42);
     assert.equal(view.others.length, 44);
     assert.equal(view.otherTeam, 44);
@@ -97,7 +97,7 @@ test('the people step\'s report: 44 listed, 42 behind the line, none unclear', (
 
 test('the two kinds of report need very different numbers of matches for "enough"', () => {
     const enough = (kind) => ownFigures({
-        ...figuresOf(kind), mapping: {}, ours: 'team_a',
+        figures: figuresOf(kind).clusters, tracks: figuresOf(kind).tracks, mapping: {}, ours: 'team_a',
     }).enoughCount;
     assert.ok(enough('joined') < 25, `the people step needs ${enough('joined')}`);
     assert.ok(enough('today') > 60, `today's entries need ${enough('today')}`);
@@ -111,7 +111,7 @@ test('an entry already matched is never hidden, whichever team it is on', () => 
     const mapping = {
         [other[0]]: 'p-rae', [other[1]]: NOT_A_PLAYER, [unclear]: 'p-amir',
     };
-    const view = ownFigures({ clusters, tracks, mapping, ours: 'team_a' });
+    const view = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' });
     const listed = new Set(view.main.map((r) => r.cluster.cluster_id));
     for (const id of [...other, unclear]) assert.ok(listed.has(id), `figure ${id} was hidden`);
     assert.equal(view.main.length, 174 + 3);
@@ -124,7 +124,7 @@ test('an entry already matched is never hidden, whichever team it is on', () => 
 
 test('the share is the matched part of what is listed, by tracked time', () => {
     const { clusters, tracks } = figuresOf('joined');
-    const view = ownFigures({ clusters, tracks, mapping: {}, ours: 'team_a' });
+    const view = ownFigures({ figures: clusters, tracks, mapping: {}, ours: 'team_a' });
     const total = view.totalMinutes;
     assert.ok(Math.abs(total - view.main.reduce((s, r) => s + r.minutes, 0)) < 1e-9);
 
@@ -135,7 +135,7 @@ test('the share is the matched part of what is listed, by tracked time', () => {
     while (share < ENOUGH_SHARE) {
         mapping[String(view.main[count].cluster.cluster_id)] = 'p-rae';
         count += 1;
-        share = ownFigures({ clusters, tracks, mapping, ours: 'team_a' }).share;
+        share = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }).share;
     }
     assert.equal(count, view.enoughCount, 'the line the page draws is where the share is reached');
     assert.ok(share >= ENOUGH_SHARE && share < ENOUGH_SHARE + 0.1);
@@ -148,16 +148,24 @@ test('the share is the matched part of what is listed, by tracked time', () => {
 
 test('with no known team everything is listed in the order the page always had', () => {
     const { clusters, tracks } = figuresOf('joined');
-    const view = ownFigures({ clusters, tracks, mapping: {}, ours: null });
+    const view = ownFigures({ figures: clusters, tracks, mapping: {}, ours: null });
     assert.equal(view.main.length, clusters.length);
     assert.equal(view.others.length, 0);
     const frames = view.main.map((r) => r.cluster.sightings);
     assert.deepEqual(frames, [...frames].sort((a, b) => b - a));
 });
 
-test('a figure\'s time is its track\'s, then the people step\'s seen time, then its span', () => {
-    assert.equal(figureMinutes({ minutes_tracked: 9 }, { minutes_tracked: 4 }), 4);
-    assert.equal(figureMinutes({ minutes_tracked: 9, seen_s: 120 }, undefined), 2);
-    assert.equal(figureMinutes({ minutes_tracked: 9 }, undefined), 9);
-    assert.equal(figureMinutes({}, undefined), 0);
+test('a figure\'s time is its track row\'s, and zero without one', () => {
+    assert.equal(figureMinutes({ minutes_tracked: 4 }), 4);
+    assert.equal(figureMinutes(undefined), 0);
+});
+
+test('a team\'s picture is its clearest one, else the one seen most', () => {
+    const { clusters } = figuresOf('joined');
+    const withPicture = clusters.map((c) => (c.cluster_id === 5
+        ? { ...c, thumb: 'data:image/png;base64,AA', thumb_height_px: 90 } : c));
+    assert.equal(teamFigure(withPicture, 'team_a').figure.cluster_id, 5);
+    assert.equal(teamFigure(clusters, 'team_a').figure.cluster_id, 0);
+    assert.equal(teamFigure(clusters, 'team_b').count, 42);
+    assert.deepEqual(teamFigure([], 'team_a'), { figure: null, count: 0 });
 });

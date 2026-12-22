@@ -363,7 +363,8 @@ class TestTheScanCouldBeLying:
         # viewer (shared/match-viewer.js, shared/viewer-data.js and coach/viewer.js,
         # 2026-11-22), and to 67 with the stats by position (shared/positions.js,
         # the same day), and to 68 with the bar for showing a stat
-        # (shared/report-bar.js, 2026-11-30).
+        # (shared/report-bar.js, 2026-11-30), and to 69 with the linking page showing only the
+        # coach's own team (shared/report-own-team.js, 2026-12-22).
         seen = js()
-        assert len(seen) == 68
+        assert len(seen) == 69
         assert IMPL in seen and 'live-tagging/tagging.js' in seen
