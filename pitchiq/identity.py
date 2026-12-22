@@ -283,8 +283,8 @@ def merge_tracks(
             continue
 
         colours_seen = [s.colour for s in group if s.colour is not None]
-        teams = [table.team_of(s.track_id) for s in group]
-        known = [t for t in teams if t != UNKNOWN]
+        known = [(table.team_of(s.track_id), s.sightings) for s in group]
+        known = [(t, n) for t, n in known if t != UNKNOWN]
 
         clusters.append(
             PlayerCluster(
@@ -292,7 +292,7 @@ def merge_tracks(
                 track_ids={s.track_id for s in group},
                 # Majority vote: a fragment mislabelled by one bad colour sample
                 # should not decide the whole player's team.
-                team=max(set(known), key=known.count) if known else UNKNOWN,
+                team=_majority_team(known),
                 first_seen_s=min(s.first_s for s in group),
                 last_seen_s=max(s.last_s for s in group),
                 sightings=sightings,
@@ -304,6 +304,27 @@ def merge_tracks(
     for index, cluster in enumerate(clusters):
         cluster.cluster_id = index
     return clusters
+
+
+def _majority_team(known: list[tuple[str, int]]) -> str:
+    """The team most of a cluster's fragments belong to, or UNKNOWN when none is known.
+
+    `known` is (team, sightings) for each fragment with a team. A tie in the number of
+    fragments goes to the team with more sightings, and a tie in both is UNKNOWN: nothing
+    here may depend on the order a set of team names happens to iterate in, which changes
+    with every process (string hashes are randomised) and gave the same half different team
+    labels on different runs for 22 of 1776 clusters (wbt1)."""
+    tally: dict[str, list[int]] = {}
+    for team, sightings in known:
+        entry = tally.setdefault(team, [0, 0])
+        entry[0] += 1
+        entry[1] += sightings
+    if not tally:
+        return UNKNOWN
+    ranked = sorted(tally.items(), key=lambda item: (-item[1][0], -item[1][1], item[0]))
+    if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
+        return UNKNOWN
+    return ranked[0][0]
 
 
 def cluster_of_track(clusters: list[PlayerCluster]) -> dict[int, int]:

@@ -223,6 +223,19 @@ class TestMerging:
         clusters = merge_tracks(table(frames, teams), min_sightings=5)
         assert clusters[0].team == TEAM_A
 
+    def test_a_tied_vote_goes_to_the_fragment_seen_longer_whatever_the_order(self):
+        """Two fragments, one of each team: the cluster's team used to be whichever team name
+        a set happened to hand out first, which changes from one process to the next."""
+        frames = combine(run_of(1, 0, 30, x0=500.0), run_of(2, 36, 20, x0=560.0))
+        for longer, shorter in ((TEAM_A, TEAM_B), (TEAM_B, TEAM_A)):
+            clusters = merge_tracks(table(frames, {1: longer, 2: shorter}), min_sightings=5)
+            assert len(clusters) == 1 and clusters[0].team == longer
+
+    def test_a_vote_tied_in_fragments_and_sightings_is_unknown(self):
+        frames = combine(run_of(1, 0, 30, x0=500.0), run_of(2, 36, 30, x0=560.0))
+        clusters = merge_tracks(table(frames, {1: TEAM_A, 2: TEAM_B}), min_sightings=5)
+        assert len(clusters) == 1 and clusters[0].team == UNKNOWN
+
     def test_a_cluster_with_no_known_team_stays_unknown(self):
         clusters = merge_tracks(table(run_of(1, 0, 30)))
         assert clusters[0].team == UNKNOWN
