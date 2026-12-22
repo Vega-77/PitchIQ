@@ -6,6 +6,7 @@ lab does, `player_lab.run_variant('A+B+C')`), builds `topdown` on each, and
 keeps every dot of every frame:
 
     python -m pitchiq.experiments.wholemap <tag> [--procs 3] [--win-s 180] [--lo F --hi F]
+    python -m pitchiq.experiments.wholemap <tag1> <tag2> --dynamic [--procs 8]   (PIQ_MAP_DYNAMIC)
 
 Writes ../PitchIQ-data/stats/map/<tag>.npz (or <tag>_<lo>_<hi>.npz with --lo/--hi):
 
@@ -185,18 +186,10 @@ def align(kit: np.ndarray, side_x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return swap, side_ok
 
 
-def run(
-    tag: str, procs: int = 3, win_s: float = 180.0, lo: int | None = None, hi: int | None = None
-):
-    import multiprocessing as mp
-
-    from pitchiq.balltrack import camera
+def _plan(tag: str, win_s: float, lo: int | None, hi: int | None):
+    """A half's frames, rate and windows: (f0, f1, fps, lo, hi, spans)."""
     from pitchiq.experiments import player_lab
 
-    camera.ensure(tag)  # before the pool: the workers only read it
-    v = video_of(tag)
-    if v:
-        os.environ['PIQ_VIDEO'] = v
     z = np.load(player_lab._paths(tag)['dets'])
     f0, f1 = int(z['frame'].min()), int(z['frame'].max()) + 1
     fps = float(z['fps'])
@@ -207,6 +200,36 @@ def run(
     if len(spans) > 1 and spans[-1][1] - spans[-1][0] < win // 3:  # no stub window at the end
         spans[-2] = (spans[-2][0], spans[-1][1])
         spans.pop()
+    return f0, f1, fps, lo, hi, spans
+
+
+def _show(r, t0):
+    a, b, _, _, _, n, (tl, tm) = r
+    print(
+        '  %d..%d  link %.0f s  map %.0f s  seen %d/%d  (%.0f s in)'
+        % (a, b, tl, tm, n[0], n[1], time.time() - t0),
+        flush=True,
+    )
+
+
+def run(
+    tag: str,
+    procs: int = 3,
+    win_s: float = 180.0,
+    lo: int | None = None,
+    hi: int | None = None,
+    out: Path | None = None,
+):
+    import multiprocessing as mp
+
+    from pitchiq.balltrack import camera
+    from pitchiq.experiments import player_lab
+
+    camera.ensure(tag)  # before the pool: the workers only read it
+    v = video_of(tag)
+    if v:
+        os.environ['PIQ_VIDEO'] = v
+    f0, f1, fps, lo, hi, spans = _plan(tag, win_s, lo, hi)
     print(tag, 'frames', lo, hi, len(spans), 'windows', flush=True)
     t0 = time.time()
     if player_lab.feature_cache(tag) is None:  # one shared, memory-mapped copy for every process
@@ -216,13 +239,13 @@ def run(
         min(procs, len(spans)), initializer=_init, initargs=(tag,)
     ) as pool:
         for r in pool.imap(_one, spans):
-            a, b, _, _, _, n, (tl, tm) = r
-            print(
-                '  %d..%d  link %.0f s  map %.0f s  seen %d/%d  (%.0f s in)'
-                % (a, b, tl, tm, n[0], n[1], time.time() - t0),
-                flush=True,
-            )
+            _show(r, t0)
             parts.append(r)
+    return _write(tag, parts, f0, f1, fps, lo, hi, t0, out)
+
+
+def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None):
+    """The half's table from its windows' results (in window order), saved."""
     kit = np.stack([p[3] for p in parts])
     side_x = np.stack([p[4] for p in parts])
     swap, side_ok = align(kit, side_x)
@@ -236,9 +259,12 @@ def run(
         for k, v_ in d.items():
             cols.setdefault(k, []).append(v_)
     cols = {k: np.concatenate(v_) for k, v_ in cols.items()}
-    OUT.mkdir(parents=True, exist_ok=True)
+    out = Path(out) if out else OUT
+    out.mkdir(parents=True, exist_ok=True)
     name = tag if (lo, hi) == (f0, f1) else f'{tag}_{lo}_{hi}'
-    path = OUT / f'{name}.npz'
+    path = out / f'{name}.npz'
+    if out != OUT and path.exists():
+        raise SystemExit(f'{path} exists: --out only writes new files')
     np.savez_compressed(
         path,
         **cols,
@@ -261,6 +287,165 @@ def run(
     return path
 
 
+class _ProcWorker:
+    """A map process the scheduler hands windows to, one at a time, over a pipe. It keeps the
+    half it last loaded; a window of the other half makes it load that one."""
+
+    def __init__(self, ctx):
+        self.conn, child = ctx.Pipe()
+        self.proc = ctx.Process(target=_serve, args=(child,), daemon=True)
+        self.proc.start()
+        child.close()
+        self.task = None
+        self.started_at = 0.0
+
+    def start_task(self, task):
+        self.conn.send(task)
+
+    def poll(self):
+        try:
+            if self.conn.poll(0):
+                return self.conn.recv()
+            if not self.proc.is_alive():
+                return self.conn.recv() if self.conn.poll(0) else ('dead', None)
+        except (EOFError, OSError):
+            return ('dead', None)
+        return None
+
+    def alive(self):
+        return self.proc.is_alive()
+
+    def stop(self):
+        try:
+            self.conn.send(None)
+        except (OSError, ValueError):
+            pass
+        self.proc.join(15)
+        if self.proc.is_alive():
+            self.proc.terminate()
+            self.proc.join(5)
+        self.conn.close()
+
+
+def _serve(conn):
+    """A map process: windows in, results out, until it is sent None."""
+    import traceback
+
+    while True:
+        try:
+            task = conn.recv()
+        except EOFError:
+            return
+        if task is None:
+            return
+        tag, lo, hi = task
+        try:
+            if _W.get('tag') != tag:
+                _W.clear()
+                _init(tag)
+            conn.send(('ok', _one((lo, hi))))
+        except Exception:  # a bug in a window: said, not retried
+            conn.send(('error', traceback.format_exc()))
+
+
+def ball_reserve(peak_gb: float, started: float, wait_s: float = 180.0, every_s: float = 10.0):
+    """A function giving the commit the ball step may still grow into: its peak less what its
+    process tree holds now. Before the ball's process is first seen, the whole peak for
+    `wait_s`; once it was seen and is gone, nothing. Read at most every `every_s`."""
+    import psutil
+
+    last = [0.0, peak_gb]
+    seen = [False]
+
+    def reserve() -> float:
+        if peak_gb <= 0:
+            return 0.0
+        if time.monotonic() - last[0] < every_s:
+            return last[1]
+        last[0] = time.monotonic()
+        used, found = 0.0, False
+        for p in psutil.process_iter(['cmdline']):
+            try:
+                if 'pitchiq.balltrack.ball17' not in ' '.join(p.info['cmdline'] or ()):
+                    continue
+                found = True
+                for q in (p, *p.children(recursive=True)):
+                    used += q.memory_info().vms / 2**30
+            except psutil.Error:
+                continue
+        seen[0] = seen[0] or found
+        if found:
+            last[1] = max(0.0, peak_gb - used)
+        else:
+            last[1] = 0.0 if seen[0] or time.monotonic() - started > wait_s else peak_gb
+        return last[1]
+
+    return reserve
+
+
+def run_dynamic(
+    tags: list[str],
+    procs: int = 8,
+    win_s: float = 180.0,
+    ball_peak_gb: float = 0.0,
+    policy=None,
+    free_gb=None,
+    lo: int | None = None,
+    hi: int | None = None,
+    out: Path | None = None,
+):
+    """Every window of every half in one pool whose size follows free commit (pitchiq.mapsched).
+    A half is written as soon as its last window is in. The output is the one `run` makes."""
+    import multiprocessing as mp
+    from dataclasses import replace
+
+    from pitchiq import mapsched
+    from pitchiq.balltrack import camera
+    from pitchiq.experiments import player_lab
+
+    videos = {video_of(t) for t in tags}
+    if len(videos) > 1:
+        raise SystemExit(f'{tags} are not one game: one pool needs one video')
+    if videos != {None}:
+        os.environ['PIQ_VIDEO'] = videos.pop()
+    plans, tasks = {}, []
+    t0 = time.time()
+    for tag in tags:
+        camera.ensure(tag)
+        plans[tag] = _plan(tag, win_s, lo, hi)
+        print(
+            tag, 'frames', plans[tag][3], plans[tag][4], len(plans[tag][5]), 'windows', flush=True
+        )
+        if player_lab.feature_cache(tag) is None:
+            print(f'WARNING: {tag} has no player features: the map links without them', flush=True)
+        tasks += [(tag, a, b) for a, b in plans[tag][5]]
+    got = {t: {} for t in tags}
+    paths = {}
+
+    def on_result(task, r):
+        tag, lo, _ = task
+        _show(r, t0)
+        got[tag][lo] = r
+        if len(got[tag]) == len(plans[tag][5]):
+            f0, f1, fps, lo_, hi_, spans = plans[tag]
+            paths[tag] = _write(
+                tag, [got[tag][a] for a, _ in spans], f0, f1, fps, lo_, hi_, t0, out
+            )
+
+    ctx = mp.get_context('spawn')
+    policy = replace(policy or mapsched.Policy(), max_workers=max(1, procs))
+    mapsched.Scheduler(
+        tasks,
+        lambda: _ProcWorker(ctx),
+        free_gb=free_gb or mapsched.free_commit_gb,
+        reserve_gb=ball_reserve(ball_peak_gb, time.monotonic()),
+        policy=policy,
+        log=lambda s: print(s, flush=True),
+        on_result=on_result,
+    ).run()
+    return paths
+
+
 def _pitch_size(tag):
     from pitchiq.balltrack import camera
 
@@ -272,9 +457,23 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog='python -m pitchiq.experiments.wholemap', description=__doc__.split('\n')[0]
     )
-    ap.add_argument('tag')
-    ap.add_argument('--procs', type=int, default=3)
+    ap.add_argument('tag', nargs='+', help='a half; more than one only with --dynamic')
+    ap.add_argument('--procs', type=int, default=3, help='most processes (--dynamic: at most)')
+    ap.add_argument(
+        '--dynamic',
+        action='store_true',
+        help='one pool for every half whose size follows free commit (pitchiq/mapsched.py)',
+    )
+    ap.add_argument(
+        '--ball-reserve-gb',
+        type=float,
+        default=0.0,
+        help='--dynamic: the ball step`s peak commit, kept free while it runs (process_match)',
+    )
     ap.add_argument('--win-s', type=float, default=180.0)
+    ap.add_argument(
+        '--out', type=Path, help='write the table to this folder (new files only), not stats/map'
+    )
     ap.add_argument('--lo', type=int)
     ap.add_argument('--hi', type=int)
     ap.add_argument(
@@ -285,9 +484,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
-    if a.tag in HELD_OUT and not a.final:
-        raise SystemExit(f'{a.tag} is held out: pass --final only for the one final score')
-    run(a.tag, a.procs, a.win_s, a.lo, a.hi)
+    for tag in a.tag:
+        if tag in HELD_OUT and not a.final:
+            raise SystemExit(f'{tag} is held out: pass --final only for the one final score')
+    if a.dynamic:
+        if (a.lo is not None or a.hi is not None) and len(a.tag) > 1:
+            raise SystemExit('--lo and --hi are for one half')
+        run_dynamic(a.tag, a.procs, a.win_s, a.ball_reserve_gb, lo=a.lo, hi=a.hi, out=a.out)
+        return
+    if len(a.tag) > 1:
+        raise SystemExit('more than one half needs --dynamic')
+    run(a.tag[0], a.procs, a.win_s, a.lo, a.hi, a.out)
 
 
 if __name__ == '__main__':

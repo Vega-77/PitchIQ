@@ -87,6 +87,31 @@ def kill_tree(pid):
             pass
 
 
+def early_handoff_on():
+    return os.environ.get('PIQ_EARLY_HANDOFF', '0') == '1'
+
+
+# What the feature pack (`player_lab.features`) commits above the pass: the half's rows as
+# float16 (4.7 GB on Woodbridge) and the compressor's buffers. It starts only when this much
+# plus PACK_MARGIN_GB is free commit, so a second pass starting beside it cannot run the PC out.
+PACK_GB = float(os.environ.get('PIQ_PACK_GB', '6'))
+PACK_MARGIN_GB = 3.0
+
+
+def wait_for_commit(need_gb, say=None, free=None, sleep=time.sleep, every_s=5, say_every_s=300):
+    """Block until free commit is at least need_gb (checked every every_s seconds)."""
+    if free is None:
+        from ..mapsched import free_commit_gb as free
+    t0 = time.time()
+    last = t0
+    while free() < need_gb:
+        if say and time.time() - last >= say_every_s:
+            say('waiting for %.1f GB of free commit (%.1f now)' % (need_gb, free()))
+            last = time.time()
+        sleep(every_s)
+    return time.time() - t0
+
+
 def free_gpu():
     """Hand the card's cached memory back once this process's networks are gone."""
     torch = sys.modules.get('torch')
@@ -196,6 +221,10 @@ class Half:
         self.procs = set()
         self.claimed = set()
         self.env = dict(os.environ, PYTHONPATH=REPO + os.pathsep + os.environ.get('PYTHONPATH', ''))
+        # PIQ_EARLY_HANDOFF=1: the earlier hand-offs (docs/full-pipeline.md); off, every line
+        # below that tests it does what it always did
+        self.early_handoff = early_handoff_on()
+        self.pack = None  # the thread packing <tag>_feat.npz (early hand-off only)
 
     # ---- bookkeeping ------------------------------------------------------------------
 
@@ -393,6 +422,12 @@ class Half:
         from pitchiq.experiments import player_lab
 
         try:
+            if self.early_handoff and self.packable():
+                # stopped after the detections were merged, before the pack ended: the
+                # features are in their parts; detect nothing again
+                self.say('players: detections merged already, features to pack')
+                self.start_pack()
+                return
             ex = player_lab.Extractor()
             first_row = 0
             for clo, chi in self.chunks:
@@ -409,12 +444,16 @@ class Half:
                 _, n = ex.feat_part_from_dets(self.tag, clo, chi, first_row)
                 first_row += n
                 self.say('players  %d..%d features  (%.0f s)' % (clo, chi, time.time() - t))
+            if self.early_handoff:
+                del ex  # the networks are not needed again: the card is free for whoever is next
+                free_gpu()
             while self.err is None and not all(self.done(p['ptag'], 'build') for p in self.pieces):
                 time.sleep(5)
             if self.err is None:
                 self.merge_players()
-            del ex  # the players' networks: a pass waiting for its camera (--after) leaves
-            free_gpu()  # the card to the next half's
+            if not self.early_handoff:
+                del ex  # the players' networks: a pass waiting for its camera (--after) leaves
+                free_gpu()  # the card to the next half's
         except BaseException as e:  # noqa: BLE001 - reported and re-raised by main; a thread
             # that let SystemExit (player_lab's 'video ended at') through would die without a word
             self.err = e
@@ -472,8 +511,60 @@ class Half:
         player_lab.extract(
             self.tag, self.lo, self.hi - self.lo + 1, 1280, 0.05
         )  # parts done: merges only
+        if self.early_handoff:
+            self.say('players merged (detections); features packing')
+            self.start_pack()
+            return
         player_lab.features(self.tag)
         self.say('players merged')
+
+    # ---- the feature pack, early hand-off only --------------------------------------------
+
+    def packable(self):
+        """The detections were merged (their parts are gone) and every chunk's features are
+        still in their parts: a pass stopped during the pack."""
+        from pitchiq.experiments import player_lab
+
+        try:
+            with np.load(player_lab._paths(self.tag)['dets']) as z:
+                if int(z['lo']) != self.lo or int(z['n']) != self.hi - self.lo + 1:
+                    return False
+        except (OSError, KeyError, ValueError):
+            return False
+        return all(
+            os.path.exists(player_lab._part(self.tag, 'feat', a, b)) for a, b in self.chunks
+        ) and not any(
+            os.path.exists(player_lab._part(self.tag, 'dets', a, b)) for a, b in self.chunks
+        )
+
+    def start_pack(self):
+        """Pack `<tag>_feat.npz` in a thread of its own, once the commit is free for it. The
+        file appears whole or not at all (player_lab._save_atomic), main waits for the
+        thread before it says HALF DONE, and an error stops the pass like any other."""
+        self.pack = threading.Thread(target=self.pack_features, name='pack')
+        self.pack.start()
+
+    def pack_features(self):
+        from pitchiq.experiments import player_lab
+
+        try:
+            waited = wait_for_commit(PACK_GB + PACK_MARGIN_GB, self.say, lambda: self.free_commit())
+            if waited > 1:
+                self.say('feature pack waited %.0f s for commit' % waited)
+            if self.err is not None:
+                return
+            t = time.time()
+            player_lab.features(self.tag)
+            self.say('players merged (features packed, %.0f s)' % (time.time() - t))
+        except BaseException as e:  # noqa: BLE001 - as the other lanes: main reports it
+            self.err = e
+
+    def free_commit(self):
+        if self.err is not None:  # a pass that failed does not wait for memory
+            return float('inf')
+        from ..mapsched import free_commit_gb
+
+        return free_commit_gb()
 
     def do(self, stage, p):
         """Run `stage` on piece p, mark it done and log how long it took."""
@@ -587,7 +678,7 @@ class Half:
         with self.lock:
             self.procs.add(detector_p)
         killed = False
-        while any(t.is_alive() for t in threads):
+        while any(t.is_alive() for t in threads) or (self.pack and self.pack.is_alive()):
             time.sleep(5)
             if detector_p.poll() not in (None, 0) and self.err is None:
                 self.err = RuntimeError(
@@ -608,6 +699,8 @@ class Half:
                     self.say(
                         'waiting for the camera (%s): only the shipped chain is left' % self.after
                     )
+        if self.pack is not None:
+            self.pack.join()  # the feature file is whole before anything says the half is done
         if self.err is not None:
             self.say('FAILED: %s' % self.err)
             raise SystemExit(1)
