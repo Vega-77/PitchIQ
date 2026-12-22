@@ -34,9 +34,11 @@ def step_of(name: str) -> str | None:
         return 'halves'
     if re.fullmatch(r'ball17_\w+', name):
         return 'ball'
-    m = re.fullmatch(r'(pano|pass|map|stats)_[a-z]+([12])', name)
+    m = re.fullmatch(r'(pano|pass|map|stats|people)_[a-z]+([12])', name)
     if m:
-        return {'pano': 'panorama'}.get(m[1], m[1]) + f'_h{m[2]}'
+        # PIQ_LOOK_JOIN's people step (`people_<tag>`) cuts the half's map: the page shows it
+        # on the map step (it has no step of its own in shared/run-steps.json).
+        return {'pano': 'panorama', 'people': 'map'}.get(m[1], m[1]) + f'_h{m[2]}'
     if re.match(r'(transfer|pincal|cal_health|camera)_', name):
         return 'calibrate'
     if name in ('merge', 'map_report', 'publish'):

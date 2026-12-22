@@ -43,6 +43,16 @@ class FakeDoc:
         self.client.log.append(('delete', self.path))
         self.client.store.pop(self.path, None)
 
+    def get(self):  # the names guard reads cvMapping, cvReview and cvStats/identity
+        return self
+
+    @property
+    def exists(self):
+        return self.path in self.client.store
+
+    def to_dict(self):
+        return self.client.store.get(self.path)
+
     def collection(self, name):
         return FakeCollection(self.client, f'{self.path}/{name}')
 

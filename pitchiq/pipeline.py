@@ -667,6 +667,7 @@ def _count(
         series_by_track = _measure_players(report, table, calibration, sightings)
         if entries is not None:
             _distance_parity(report, series_by_track, entries.get('piece_stride'))
+            _listing_split(report, sightings, entries, float(table.fps))
         _team_shapes(report, table, series_by_track, defending_ends, pitch)
         _warn_on_impossible_shape(report, pitch)
     _warn_on_fragmentation(report)
@@ -1430,6 +1431,46 @@ def _distance_parity(
             f"the people step cut tracks that took {-change:.0%} of the half's distance "
             f'(expected about 13%): check the cuts before trusting per-player distance'
         )
+
+
+# PIQ_LOOK_JOIN: an entry is a row a coach is shown once it has been seen this long (the run's
+# `--min-minutes 1`; residual and un-personed entries have the same floor already).
+LISTED_MIN_SEEN_S = 60.0
+
+
+def _listing_split(
+    report: MatchReport,
+    sightings: dict,
+    entries: dict,
+    fps: float,
+    min_seen_s: float = LISTED_MIN_SEEN_S,
+) -> None:
+    """Print the half's seen minutes and distance in the entries a coach is shown, and in the ones
+    left out (entries seen under a minute, and pieces that belong to no entry). Prints only: no
+    figure in the report changes. `_distance_parity` compares pieces with the same pieces joined;
+    this is the distance that sits on rows nobody lists, which a player's row total misses."""
+    distance = {p.track_id: p.movement.distance_m for p in report.players if p.movement}
+    entry_of = entries['entry_of_tid']
+    seen: dict[int | None, float] = {}
+    metres: dict[int | None, float] = {}
+    for tid, (stamps, _) in sightings.items():
+        key = entry_of.get(tid)
+        seen[key] = seen.get(key, 0.0) + len(stamps) / fps
+        metres[key] = metres.get(key, 0.0) + distance.get(tid, 0.0)
+    shown = [k for k in seen if k is not None and seen[k] >= min_seen_s]
+    kept = set(shown)
+    left = [k for k in seen if k not in kept]
+    s_min = sum(seen[k] for k in shown) / 60.0
+    l_min = sum(seen[k] for k in left) / 60.0
+    s_m = sum(metres[k] for k in shown)
+    l_m = sum(metres[k] for k in left)
+    share = l_m / (s_m + l_m) if s_m + l_m > 0 else 0.0
+    print(
+        f'listing: {len(shown)} entries shown ({s_min:.0f} min seen, {s_m / 1000:.1f} km); '
+        f'{len(left)} left out ({l_min:.0f} min seen, {l_m / 1000:.1f} km, {share:.0%} of '
+        "the half's distance): a player's row total misses what sits in the ones left out",
+        flush=True,
+    )
 
 
 def _warn_on_fragmentation(report: MatchReport) -> None:

@@ -64,6 +64,9 @@ class FakeDoc:
     def get(self):
         return self
 
+    def to_dict(self):
+        return self.client.store.get(self.path)
+
     @property
     def exists(self):
         """Existence by name, so a test can say which reports were published.

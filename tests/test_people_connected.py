@@ -242,7 +242,7 @@ class TestModel:
         monkeypatch.setenv('PIQ_LOOK_MODEL', str(tmp_path / 'nope.pt'))
         why = people.model_problem()
         assert 'nope.pt' in why and 'Nothing was started' in why and 'PIQ_LOOK_MODEL' in why
-        r = types.SimpleNamespace(a=run_args())
+        r = types.SimpleNamespace(a=run_args(), tags=('tt1', 'tt2'))
         assert pm.people_problems(r) == [why]
         with pytest.raises(pm.Stop, match='before anything long'):
             pm.check_inputs(types.SimpleNamespace(a=run_args(), g='tt', tags=('tt1', 'tt2')))

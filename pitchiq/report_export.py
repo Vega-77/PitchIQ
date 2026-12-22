@@ -200,6 +200,24 @@ from .teams import TEAM_A, TEAM_B
 #     territory seconds is merged the old way. Same fields; a merged report's values change.
 SCHEMA_VERSION = 25
 
+# Which kind of figure the report's clusters are. A report made from the people step's entries
+# (PIQ_LOOK_JOIN=1) says `identity_mode: 'people'`; every other report says nothing, and nothing
+# means 'clusters' (today's `merge_tracks` clusters). The ids of the two kinds mean different
+# people, so a coach's names (cvMapping) and review decisions (cvReview) made on one kind must
+# never sit under the other: `publish_to_firestore` refuses that.
+IDENTITY_MODE_FIELD = 'identity_mode'
+MODE_CLUSTERS = 'clusters'
+MODE_PEOPLE = 'people'
+
+
+def identity_mode_of(data) -> str:
+    """The identity mode a report, identity document or viewer index carries: its marked mode, or
+    'clusters' when it has none (every report made with the switch off, and every one published
+    before the mark existed)."""
+    mode = (data or {}).get(IDENTITY_MODE_FIELD)
+    return MODE_CLUSTERS if mode in (None, '') else str(mode)
+
+
 # A top speed above this, on an entry the people step made (PIQ_LOOK_JOIN), is a glitch or a wrong
 # join and is withheld, not shown (CUTSTATS: 43 km/h, the 12 m/s ceiling, tops out nearly every
 # half). Today's clusters are unchanged.

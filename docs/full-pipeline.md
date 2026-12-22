@@ -426,6 +426,19 @@ tracks would have shown (a warning past a 25% fall). A failing look step stops t
 The publish and the viewer read the cut map too. Not run on real video yet; the proof is in
 `PitchIQ-data/s4-3/build2/CONNECT2.md`.
 
+**Names and the identity mode.** A report made from entries says `identity_mode: "people"` (the half's report,
+the merged one, the identity document and the viewer index); every other report carries no mark and counts as
+`"clusters"`, so with the switch off a report is exactly what it was. `merge` refuses halves of two modes.
+`publish_to_firestore.publish` and `publish_viewer` (so `process_match`, `publish_report`, `publish_viewer` by
+hand) call `check_names_match_mode` right before their first write: when a coach has named figures
+(`cvMapping/players.byCluster`) or reviewed events (`cvReview/decisions`) and the published identity document's
+mode differs from the new report's, it refuses and writes nothing. No report published yet: a `"clusters"` report
+goes (as before), a `"people"` one is refused. A read that fails refuses too. With no names, or the same mode,
+the publish is as it was. `process_match`'s own `check_names` still stops a run early. The check for the pieces
+(`PIQ_MAP_PIECES`) of a finished map is in `check_inputs`, before anything long. The stats print `listing:`: seen
+minutes and distance in the entries shown (seen a minute) and in the ones left out. The progress card shows
+`people_<tag>` on the map step of its half. Fixes after the review: `PitchIQ-data/s4-3/connectfix/FIX.md`.
+
 ## 5. Stats (`pitchiq.experiments.cached_report half <tag>`, 2-5 min a half)
 
 First, `process_match` reads both halves' maps to decide which end ours attack. They must

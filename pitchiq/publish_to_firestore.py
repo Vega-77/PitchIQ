@@ -26,7 +26,13 @@ from typing import TYPE_CHECKING
 
 from .events import known_rate
 from .pitch import Pitch
-from .report_export import drawn
+from .report_export import (
+    IDENTITY_MODE_FIELD,
+    MODE_CLUSTERS,
+    MODE_PEOPLE,
+    drawn,
+    identity_mode_of,
+)
 from .stat_bar import barred_fields, stat_bar
 
 if TYPE_CHECKING:
@@ -387,9 +393,13 @@ def identity_payload(report_json: dict, mapping: dict[str, str] | None = None) -
         for cluster in (report_json.get('clusters') or [])
     ]
 
+    mode = identity_mode_of(report_json)
     return {
         'clusters': clusters,
         'tracks': tracks,
+        # Only a report of the people step's entries says so; the others keep the document
+        # they always had (and a missing mark reads as 'clusters').
+        **({IDENTITY_MODE_FIELD: mode} if mode != MODE_CLUSTERS else {}),
         # cluster_id -> playerId, as it stood when this run was published.
         # Provenance, not authority, and read by nothing: the browser's copy
         # at `cvMapping/players.byCluster` is what every page joins on, and
@@ -748,6 +758,67 @@ def stats_docs(report_json: dict, mapping: dict[str, str] | None = None) -> dict
     return docs
 
 
+def _read_names(match_ref) -> list[str]:
+    """What a coach has already put on this match that is keyed by figure: how many names in
+    `cvMapping/players.byCluster`, how many event verdicts and missed events in
+    `cvReview/decisions`. Counts only, never the names. Raises on a failed read."""
+    found = []
+    snap = match_ref.collection('cvMapping').document('players').get()
+    named = ((snap.to_dict() or {}).get('byCluster') or {}) if snap.exists else {}
+    if named:
+        found.append(f'{len(named)} figure(s) named in cvMapping/players')
+    snap = match_ref.collection('cvReview').document('decisions').get()
+    review = (snap.to_dict() or {}) if snap.exists else {}
+    if review.get('byEvent') or review.get('missed'):
+        found.append(
+            f'{len(review.get("byEvent") or {})} event verdict(s) and '
+            f'{len(review.get("missed") or [])} missed event(s) in cvReview/decisions'
+        )
+    return found
+
+
+def check_names_match_mode(match_ref, new_mode: str) -> None:
+    """Refuse, right before anything is written, to put a report of one identity mode over names
+    or review decisions a coach made on the other (the one place every publish goes through).
+
+    The two kinds of figure ('clusters': today's; 'people': the people step's entries,
+    PIQ_LOOK_JOIN=1) number their figures differently, so a name saved on figure 7 of one kind
+    would sit on another player under the other. A report with no mark is 'clusters'.
+
+    - no names and no decisions on the match: nothing to protect, publish.
+    - names, and the published identity document has the same mode as the new report: publish.
+    - names and no identity document yet: only a 'clusters' report may go (today's behaviour;
+      names that old can only be on clusters); a 'people' report cannot be shown to match.
+    - names and another mode: refuse.
+    - a read that fails: refuse (nothing is known, so nothing is overwritten)."""
+    if new_mode not in (MODE_CLUSTERS, MODE_PEOPLE):
+        raise PublishError(
+            f'the report says identity_mode {new_mode!r}, which is not "clusters" or "people" '
+            '(halves made both ways were put together?); nothing was written'
+        )
+    try:
+        found = _read_names(match_ref)
+        if not found:
+            return
+        snap = match_ref.collection(CV_STATS_COLLECTION).document(IDENTITY_DOC).get()
+        published = identity_mode_of(snap.to_dict()) if snap.exists else None
+    except Exception as e:  # a read that fails says nothing about the names
+        raise PublishError(
+            f'could not read what a coach has named on this match ({type(e).__name__}); '
+            'nothing was written, because names might be overwritten'
+        ) from e
+    if published == new_mode or (published is None and new_mode == MODE_CLUSTERS):
+        return
+    was = 'no report published yet' if published is None else f'a "{published}" report published'
+    raise PublishError(
+        f'a coach has already worked on this match ({"; ".join(found)}), which has {was}, and '
+        f'this report is "{new_mode}" (PIQ_LOOK_JOIN=1 makes "people", unset makes "clusters"): '
+        'the figure numbers differ, so every saved name would sit on another player. Nothing was '
+        'written. Publish the same kind as before, or clear the names and decisions on the site '
+        'first if the coach agrees to name the figures again.'
+    )
+
+
 def publish(
     report_json: dict,
     team_id: str,
@@ -769,6 +840,7 @@ def publish(
 
     match_ref = db.collection('teams').document(team_id).collection('matches').document(match_id)
     stats = match_ref.collection(CV_STATS_COLLECTION)
+    check_names_match_mode(match_ref, identity_mode_of(report_json))  # right before any write
 
     written = {
         'summary': True,
@@ -934,13 +1006,9 @@ def publish_viewer(
     _check_path(team_id, match_id)
     docs = viewer_docs(index, chunks)
     db = client or _client(key_path)
-    viewer = (
-        db.collection('teams')
-        .document(team_id)
-        .collection('matches')
-        .document(match_id)
-        .collection(VIEWER_COLLECTION)
-    )
+    match_ref = db.collection('teams').document(team_id).collection('matches').document(match_id)
+    check_names_match_mode(match_ref, identity_mode_of(index))  # right before any write
+    viewer = match_ref.collection(VIEWER_COLLECTION)
     before = [d.id for d in viewer.list_documents()]
     for did, data in docs.items():
         viewer.document(did).set(data)

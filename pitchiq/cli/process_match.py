@@ -494,13 +494,33 @@ def check_inputs(r: Run) -> None:
 
 def people_problems(r: Run) -> list[str]:
     """PIQ_LOOK_JOIN=1: the look model is there (`PIQ_LOOK_MODEL`, default
-    PitchIQ-data/models/own1.pt). Nothing with the switch off."""
+    PitchIQ-data/models/own1.pt), and every map that will be reused (`step_ball_and_maps` skips
+    a half whose map exists) carries its pieces: a map made without PIQ_MAP_PIECES=1 is found
+    here, not after the ball step (hours). A map still to be made gets the pieces from the run's
+    own env. Nothing with the switch off."""
     if not look_join_on():
         return []
     from pitchiq import people
+    from pitchiq.experiments import fragpieces
 
+    found = []
     why = people.model_problem()
-    return [why] if why else []
+    if why:
+        found.append(why)
+    for t in r.tags:
+        mp = MAPS / f'{t}.npz'
+        if not mp.exists():
+            continue
+        state, why = fragpieces.dot_pieces(mp)
+        if state != 'ok':
+            found.append(
+                f'people {t}: the finished map {mp.name} has no exact dot -> piece link '
+                f'({state}: {why}). The run would reuse it and find this only after the ball '
+                f'step. Make the pieces by hand: PIQ_MAP_PIECES=1 python -m '
+                f'pitchiq.experiments.wholemap {t} --dynamic --procs N (docs/full-pipeline.md, '
+                'step 4), or move the map aside to have it made again.'
+            )
+    return found
 
 
 def names_on_site(db, team: str, match: str) -> list[str]:

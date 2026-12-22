@@ -33,6 +33,8 @@ from pathlib import Path
 
 import numpy as np
 
+from pitchiq.report_export import IDENTITY_MODE_FIELD, MODE_CLUSTERS, identity_mode_of
+
 HZ = 5  # samples a second (6 frames at 30 fps): the page moves the dots between them
 CHUNK_S = 300  # seconds of samples in one chunk document
 BUCKET_S = 10  # possession buckets, for possession so far
@@ -357,6 +359,8 @@ def build(
         'moments': events,
         'team_mismatch': bad,
     }
+    if identity_mode_of(report) != MODE_CLUSTERS:  # PIQ_LOOK_JOIN=1 reports only
+        index[IDENTITY_MODE_FIELD] = identity_mode_of(report)
     return index, all_chunks
 
 

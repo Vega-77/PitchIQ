@@ -54,6 +54,7 @@ from pitchiq.map_table import HalfTable, look_join_on, stats_map_path
 from pitchiq.panning_camera import PannedCamera
 from pitchiq.pipeline import AnalysisOptions, MatchContext, analyse_match, analyse_table
 from pitchiq.pitch import MatchOrientation
+from pitchiq.report_export import IDENTITY_MODE_FIELD, MODE_PEOPLE, identity_mode_of
 from pitchiq import table_pictures, viewer_data
 
 REPO = Path(__file__).resolve().parents[2]
@@ -158,6 +159,10 @@ def run_half(args) -> int:
             print(f'pictures: none, {video} is not there')
     data = report.to_json(window={'start_s': round(start_s, 3), 'end_s': round(end_s, 3)})
     data['source'] = args.tag
+    if (
+        getattr(half, 'entries', None) is not None
+    ):  # PIQ_LOOK_JOIN: its clusters are the people step's entries
+        data[IDENTITY_MODE_FIELD] = MODE_PEOPLE
     args.out.write_text(json.dumps(data), encoding='utf-8')
     if getattr(report, 'frame_states', None) is not None:  # who had the ball, for the viewer
         viewer_data.save_holds(report.frame_states, half.fps, holds_path(args.out))
@@ -340,7 +345,17 @@ def id_shifts(halves: list[dict]) -> list[tuple[int, int]]:
 
 
 def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
-    """One report for the match from its halves' reports, first half first."""
+    """One report for the match from its halves' reports, first half first.
+
+    The halves must be the same kind of figure (`identity_mode`): a half of the people step's
+    entries and a half of today's clusters have ids that mean different people, so they are not
+    put together."""
+    modes = {identity_mode_of(h) for h in halves}
+    if len(modes) > 1:
+        raise ValueError(
+            f'the halves are not the same kind of figure ({sorted(modes)}): made with and without '
+            'PIQ_LOOK_JOIN=1; make every half the same way'
+        )
     durations = [h.get('duration_s') or 0.0 for h in halves]
     out = dict(halves[0])
     out['source'] = '+'.join(h['source'] for h in halves)

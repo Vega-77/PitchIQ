@@ -84,6 +84,11 @@ class _RecordedDoc:
     def get(self):
         return self
 
+    def to_dict(self) -> dict:
+        # A dry run reads nothing, so it finds no names and no earlier identity mode: the
+        # guard against names over another kind of figure cannot be shown by one.
+        return {}
+
     @property
     def exists(self) -> bool:
         return DRY_RUN_ASSUMES_REPORTS_EXIST
