@@ -65,9 +65,6 @@ MIN_CLUSTER_SIGHTINGS = 20
 # 30 fps). Chosen on two dev halves, wb1 and pi2, and not tuned elsewhere.
 CONFIDENT_SIGHTINGS = 30
 
-# A cluster has a confident team when this share of its confident sightings is one team's.
-CONFIDENT_SHARE = 0.9
-
 
 def team_veto_sightings() -> int | None:
     """`CONFIDENT_SIGHTINGS` when PIQ_TEAM_VETO=1, else None (the veto is off, as it always was)."""
@@ -75,14 +72,15 @@ def team_veto_sightings() -> int | None:
 
 
 def _confident_team(counts: list[int]) -> str | None:
-    """The team holding `CONFIDENT_SHARE` of a cluster's confident sightings [team_a, team_b],
-    or None when it has too few of them or neither team has that share."""
-    total = counts[0] + counts[1]
-    if total <= 0:
-        return None
-    for index, team in enumerate((TEAM_A, TEAM_B)):
-        if counts[index] >= CONFIDENT_SHARE * total:
-            return team
+    """The team of a cluster's confident sightings [team_a, team_b], or None when it has none.
+
+    Under the veto a cluster never holds confident sightings of both teams (a single track is
+    one team's, and a join of two clusters that both have a confident team is refused unless
+    it is the same team), so at most one of the two counts is above zero."""
+    if counts[0] > 0:
+        return TEAM_A
+    if counts[1] > 0:
+        return TEAM_B
     return None
 
 
@@ -277,8 +275,8 @@ def merge_tracks(
     `confident_sightings` (None: off, the behaviour before it existed) refuses a join of two
     clusters that each already have a confident team when the teams differ, so a short track
     of no known team cannot bridge two teams. A track is confident from that many sightings;
-    a cluster's confident team is the one holding `CONFIDENT_SHARE` of its confident
-    sightings. Then a cluster's team is also taken from its confident tracks only, so a
+    a cluster's confident team is the team of its confident tracks (the veto keeps
+    those to one team). Then a cluster's team is also taken from its confident tracks only, so a
     brief wrong label does not count. Only whole clusters are compared, never just the two
     tracks that touch. Measured on wb1 and pi2 only (`PIQ_TEAM_VETO`, `team_veto_sightings`).
     """

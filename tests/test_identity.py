@@ -493,6 +493,48 @@ class TestTeamVeto:
             clusters = merge_tracks(table(frames), min_sightings=5, confident_sightings=veto)
             assert self.ids(clusters) == [[1, 2]] and clusters[0].team == UNKNOWN
 
+    def test_a_clusters_confident_counts_are_added_when_clusters_join(self):
+        """Track 1 has no team and starts first, so it is the root when track 2 (one team's)
+        joins it. Track 3 (the other team's) then meets the cluster {1, 2}, whose confident
+        team is track 2's only if track 2's sightings were carried over to it. Both teams, as
+        the two teams have a count each."""
+        frames = combine(
+            run_of(1, 0, 10, step=0.0),
+            run_of(2, 15, 40, step=0.0),
+            run_of(3, 100, 40, step=0.0),
+        )
+        for first, second in ((TEAM_A, TEAM_B), (TEAM_B, TEAM_A)):
+            clusters = merge_tracks(
+                table(frames, {2: first, 3: second}),
+                min_sightings=5,
+                confident_sightings=self.C,
+            )
+            assert self.ids(clusters) == [[1, 2], [3]]
+            assert {c.team for c in clusters} == {TEAM_A, TEAM_B}
+
+    def test_a_long_track_of_no_known_team_is_not_counted_as_either_team(self):
+        """It joins a confident track of either team, whichever comes first."""
+        for team in (TEAM_A, TEAM_B):
+            for unknown_first in (True, False):
+                a, b = (1, 2) if unknown_first else (2, 1)
+                frames = combine(run_of(a, 0, 40, step=0.0), run_of(b, 45, 40, step=0.0))
+                teams = {2 if unknown_first else 1: team}
+                clusters = merge_tracks(
+                    table(frames, teams), min_sightings=5, confident_sightings=self.C
+                )
+                assert self.ids(clusters) == [[1, 2]] and clusters[0].team == team
+
+    def test_a_track_of_exactly_the_confident_sightings_is_confident(self):
+        """30 sightings is confident (the veto refuses), 29 is not (they join). Both sides,
+        so the line is the same for the earlier and the later track."""
+        teams = {1: TEAM_A, 2: TEAM_B}
+        for count, joined in ((self.C, False), (self.C - 1, True)):
+            frames = combine(run_of(1, 0, count, step=0.0), run_of(2, 45, count, step=0.0))
+            clusters = merge_tracks(
+                table(frames, teams), min_sightings=5, confident_sightings=self.C
+            )
+            assert (len(clusters) == 1) is joined, count
+
     def test_a_goalkeeper_joins_its_own_team_as_before(self):
         """A keeper is a team-labelled track like any other: the same clusters either way."""
         frames = combine(

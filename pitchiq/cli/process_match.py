@@ -1329,6 +1329,23 @@ def attacks_first(r: Run) -> str:
     return ends[0]
 
 
+def stats_key(ours: str, side: str, tag_log: Path | None) -> dict:
+    """What a finished half's stats were made from: a different key, and the half is counted again.
+
+    `source`: a report from the old video path (no `source` in its key) is counted again, and
+    `pictures`: one from the table made before the players' pictures were cut is made again.
+    `team_veto` is there only while PIQ_TEAM_VETO=1, so a half finished with the switch off
+    keeps the key it always had, and turning the switch on (or off again) counts it again."""
+    from pitchiq.identity import team_veto_sightings
+
+    key = dict(ours=ours, attacks_first=side, tag_log=str(tag_log) if tag_log else None,
+               tag_log_mtime=tag_log.stat().st_mtime if tag_log else None, source='table',
+               pictures=True)  # fmt: skip
+    if veto := team_veto_sightings():
+        key['team_veto'] = veto
+    return key
+
+
 def step_stats(r: Run) -> None:
     if r.a.plan:
         if all((MAPS / f'{t}.npz').exists() for t in r.tags):
@@ -1341,11 +1358,7 @@ def step_stats(r: Run) -> None:
         return
     side = attacks_first(r)
     tag_log = Path(r.a.tag_log).resolve() if r.a.tag_log else None
-    # `source`: a report from the old video path (no `source` in its key) is counted again, and
-    # `pictures`: one from the table made before the players' pictures were cut is made again
-    key = dict(ours=r.a.ours, attacks_first=side, tag_log=str(tag_log) if tag_log else None,
-               tag_log_mtime=tag_log.stat().st_mtime if tag_log else None, source='table',
-               pictures=True)  # fmt: skip
+    key = stats_key(r.a.ours, side, tag_log)
     for t in r.tags:
         out, kfile = r.out / f'pipe_{t}.json', r.out / f'pipe_{t}.key.json'
         if out.exists() and kfile.exists() and json.loads(kfile.read_text()) == key:

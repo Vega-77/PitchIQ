@@ -271,11 +271,15 @@ def test_free_commit_is_a_number_of_gigabytes():
 def test_the_ball_reserve_reads_the_balls_processes(monkeypatch):
     from pitchiq.experiments import wholemap
 
-    r = wholemap.ball_reserve(12.5, time.monotonic(), wait_s=180)
+    def nothing_running():  # not the PC's real processes: a live ball job would show up in them
+        return False, 0.0
+
+    r = wholemap.ball_reserve(12.5, time.monotonic(), wait_s=180, read=nothing_running)
     assert r() == 12.5  # not seen yet: the whole peak, for a while
-    gone = wholemap.ball_reserve(12.5, time.monotonic() - 1000)
+    gone = wholemap.ball_reserve(12.5, time.monotonic() - 1000, read=nothing_running)
     assert gone() == 0.0  # never seen and long past the wait: nothing
-    assert wholemap.ball_reserve(0.0, 0.0)() == 0.0  # no ball step, no reserve
+    none = wholemap.ball_reserve(0.0, 0.0, read=nothing_running)
+    assert none() == 0.0  # no ball step, no reserve
 
 
 # -- the switches ---------------------------------------------------------------------------

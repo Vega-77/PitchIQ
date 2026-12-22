@@ -82,3 +82,64 @@ def test_the_parser_wants_both_halves_or_neither():
 def test_pins_from_takes_another_game_and_not_with_no_pins(extra):
     with pytest.raises(SystemExit):
         pm.main(['v.mp4', '--game', 'me', '--ours', 'lighter', *extra])
+
+
+# -- the stats step's resume key --------------------------------------------------------------
+
+OLD_KEY = {
+    'ours': 'lighter',
+    'attacks_first': 'left',
+    'tag_log': None,
+    'tag_log_mtime': None,
+    'source': 'table',
+    'pictures': True,
+}
+
+
+def test_the_stats_key_with_the_veto_off_is_the_key_it_always_was(monkeypatch):
+    """Every finished game's pipe_<half>.key.json holds this: any change recounts them all."""
+    for value in (None, '0', 'yes'):
+        if value is None:
+            monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
+        else:
+            monkeypatch.setenv('PIQ_TEAM_VETO', value)
+        key = pm.stats_key('lighter', 'left', None)
+        assert key == OLD_KEY and list(key) == list(OLD_KEY)
+        assert json.dumps(key) == json.dumps(OLD_KEY)
+
+
+def test_the_stats_key_with_the_veto_on_says_so(monkeypatch):
+    monkeypatch.setenv('PIQ_TEAM_VETO', '1')
+    key = pm.stats_key('lighter', 'left', None)
+    assert key != OLD_KEY and {**OLD_KEY, 'team_veto': 30} == key
+
+
+def test_a_half_done_with_the_veto_off_is_counted_again_with_it_on_and_back(monkeypatch, tmp_path):
+    counted = []
+
+    class FakeRun:
+        a = argparse.Namespace(plan=False, tag_log=None, ours='lighter')
+        tags = ['wbx1']
+        out = tmp_path
+
+        def say(self, text):
+            pass
+
+        def py(self, name, module, *args):
+            counted.append(name)
+            args[args.index('--out') + 1].write_text('{}')
+
+    monkeypatch.setattr(pm, 'attacks_first', lambda r: 'left')
+    for value, expected in (
+        ('0', 1),  # first time
+        ('0', 1),  # again, nothing changed
+        ('1', 2),  # switched on
+        ('1', 2),
+        ('0', 3),  # switched off again
+        ('0', 3),
+    ):
+        monkeypatch.setenv('PIQ_TEAM_VETO', value)
+        pm.step_stats(FakeRun())
+        assert len(counted) == expected, value
+    kfile = tmp_path / 'pipe_wbx1.key.json'
+    assert json.loads(kfile.read_text()) == OLD_KEY  # as an old game's file reads
