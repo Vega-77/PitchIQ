@@ -36,54 +36,6 @@
    in it. */
 .cluster-row .same-as { grid-column: 1 / -1; min-width: 0; margin-top: 2px; }
 
-/* Which shirts are the coach's. The question comes first and alone: until it is
-   answered the list below is empty, because the list is both teams and cutting
-   it is what the question is for. The choices are the same face-and-words
-   control the "same player" cards use, a little larger. */
-.own-team { margin: 4px 0 10px; }
-.own-team-ask { margin: 0 0 4px; font-weight: 600; }
-.own-team-choices { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
-.own-team-choice {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 14px 8px 8px;
-    border: 1px solid var(--line-hi);
-    border-radius: 10px;
-    background: var(--surface-hi);
-    font: inherit;
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-@media (hover: hover) {
-    .own-team-choice:hover { border-color: var(--accent); }
-}
-.own-team-choice.current { border-color: var(--accent); background: var(--accent-dim); }
-.own-swatch {
-    flex: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 1px solid var(--line-hi);
-}
-.own-team-line { margin: 0; font-size: 12px; }
-.same-as-toggle.own-team-change { margin-left: 2px; }
-
-/* The line under the longest figures, and the one line the others hide behind. */
-.cluster-enough {
-    margin: 4px 0;
-    padding: 8px 12px;
-    border-top: 1px dashed var(--line-hi);
-    border-bottom: 1px dashed var(--line-hi);
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-dim);
-}
-.cluster-others { margin-top: 12px; }
-.same-as-toggle.others-toggle { font-size: 13px; font-weight: 600; }
-.others-why { margin: 2px 0 8px; font-size: 12px; max-width: 70ch; }
-
 /* The other figures that might be this same player.
 
    Folded away behind one line by default. A named row is a finished row, and
@@ -626,3 +578,51 @@ button.tl-row {
 .s-key li { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .s-key i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
 .s-key b { font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* Which shirts are the coach's. The question comes first and alone: until it is
+   answered the list below is empty, because the list is both teams and cutting
+   it is what the question is for. The choices are the same face-and-words
+   control the "same player" cards use, a little larger. */
+.own-team { margin: 4px 0 10px; }
+.own-team-ask { margin: 0 0 4px; font-weight: 600; }
+.own-team-choices { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.own-team-choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px 8px 8px;
+    border: 1px solid var(--line-hi);
+    border-radius: 10px;
+    background: var(--surface-hi);
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+@media (hover: hover) {
+    .own-team-choice:hover { border-color: var(--accent); }
+}
+.own-team-choice.current { border-color: var(--accent); background: var(--accent-dim); }
+.own-swatch {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid var(--line-hi);
+}
+.own-team-line { margin: 0; font-size: 12px; }
+.same-as-toggle.own-team-change { margin-left: 2px; }
+
+/* The line under the longest figures, and the one line the others hide behind. */
+.cluster-enough {
+    margin: 4px 0;
+    padding: 8px 12px;
+    border-top: 1px dashed var(--line-hi);
+    border-bottom: 1px dashed var(--line-hi);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-dim);
+}
+.cluster-others { margin-top: 12px; }
+.same-as-toggle.others-toggle { font-size: 13px; font-weight: 600; }
+.others-why { margin: 2px 0 8px; font-size: 12px; max-width: 70ch; }
