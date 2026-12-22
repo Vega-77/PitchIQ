@@ -23,6 +23,13 @@ Each window is linked alone, so team_a / team_b can trade names between
 windows: `swap` lines them up by shirt colour, and the side each team stands
 on is kept (side_x) so a disagreement shows up rather than passing silently.
 
+PIQ_MAP_REL_ALIGN=1 lines the windows' team names up by how much lighter one team's shirts
+are than the grass beside them (`align`, `REL_GAP_MIN`), not by the Lab distance to the earlier
+windows' kits. Under floodlights a white kit and a dark one are both near-white in Lab, so the
+distance flipped whole windows (pi2: 3 of 16, every crop in them the wrong team). The switch
+adds `kit_rel` (W, 2) to the table and is off by default: off, the table is byte-for-byte what
+it was.
+
 Held out halves (nb2, pi1, wh1, co1, wb2) are refused without --final: they
 are scored once, at the end.
 """
@@ -47,6 +54,17 @@ HALVES = REPO / 'pitchiq' / 'balltrack' / 'halves.json'
 HELD_OUT = {'nb2', 'pi1', 'wh1', 'co1', 'wb2'}
 TEAM_CODE = {'team_a': 0, 'team_b': 1}
 ROLE_CODE = {'player': 0, 'keeper': 1, 'referee': 2}
+
+# PIQ_MAP_REL_ALIGN: a window's two teams are told apart by lightness against the grass when their
+# medians are at least this far apart (kit column 3, OpenCV L units). Chosen on four dev halves'
+# judged crops (pi2 night: the three flipped windows are 18-38 apart bar one at 10; wb1, wh2, co2:
+# 19 or more in every window); below it the old Lab-distance rule decides, as before.
+REL_GAP_MIN = 8.0
+
+
+def rel_align() -> bool:
+    """True when PIQ_MAP_REL_ALIGN=1 (off, as it always was, otherwise)."""
+    return os.environ.get('PIQ_MAP_REL_ALIGN', '0') == '1'
 
 
 def video_of(tag: str) -> str | None:
@@ -135,6 +153,7 @@ def _one(span):
             if d.seen and team < 2 and role == 0:
                 side[team].append(d.x)
     kit = np.full((2, 3), np.nan)
+    rel = np.full(2, np.nan)
     for t, name in enumerate(('team_a', 'team_b')):
         rows = [
             i.rows[i.rows >= 0] for i in res.identities if i.team == name and i.role == 'player'
@@ -142,6 +161,8 @@ def _one(span):
         rows = np.concatenate(rows).astype(int) if rows else np.zeros(0, int)
         if len(rows):
             kit[t] = np.nanmedian(dw.desc[rows, :3], axis=0)
+            if rel_align() and np.isfinite(dw.kit[rows, 3]).any():
+                rel[t] = np.nanmedian(dw.kit[rows, 3])
     side_x = np.array([np.mean(side[t]) if side[t] else np.nan for t in (0, 1)])
     n_seen = np.array([len(side[t]) for t in (0, 1)])
     out = dict(
@@ -155,29 +176,50 @@ def _one(span):
         role=np.asarray(cols['role'], np.int8),
         slot=np.asarray(cols['slot'], np.int16),
     )
-    return lo, hi, out, kit, side_x, n_seen, (t1 - t0, time.time() - t1)
+    done = (lo, hi, out, kit, side_x, n_seen, (t1 - t0, time.time() - t1))
+    return done + (rel,) if rel_align() else done
 
 
-def align(kit: np.ndarray, side_x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _rel_trusted(rel: np.ndarray) -> bool:
+    """One window's two teams are `REL_GAP_MIN` or more apart in lightness against the grass."""
+    return bool(np.isfinite(rel).all() and abs(rel[0] - rel[1]) >= REL_GAP_MIN)
+
+
+def align(
+    kit: np.ndarray, side_x: np.ndarray, rel: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
     """Per window: swap (its team_a is the half's team_b), by shirt colour against the
     windows' running consensus; and whether the side each team stands on agrees.
 
     kit (W, 2, 3) Lab per raw team; side_x (W, 2) mean x of seen players.
+    rel (W, 2), given under PIQ_MAP_REL_ALIGN: each raw team's median shirt lightness against
+    the grass. A window whose two teams are `REL_GAP_MIN` or more apart there is swapped by
+    which team is the lighter one, kept in the same order as the first such window (whose
+    own order the colour rule sets); the other windows keep the colour rule.
     Returns swap (W,) bool and side_ok (W,) bool (True where a side is unknown)."""
     W = len(kit)
     swap = np.zeros(W, bool)
     ref = None
+    orient = None  # sign of (team_a - team_b) in `rel` once a trusted window has fixed the order
     for w in range(W):
         k = kit[w]
         if not np.isfinite(k).all():
             continue
         if ref is None:
             ref = [[k[0]], [k[1]]]
+            if rel is not None and _rel_trusted(rel[w]):
+                orient = float(np.sign(rel[w, 0] - rel[w, 1]))  # the first window names the teams
             continue
         ra, rb = np.median(ref[0], axis=0), np.median(ref[1], axis=0)
         keep = np.linalg.norm(k[0] - ra) + np.linalg.norm(k[1] - rb)
         flip = np.linalg.norm(k[0] - rb) + np.linalg.norm(k[1] - ra)
         swap[w] = flip < keep
+        if rel is not None and _rel_trusted(rel[w]):
+            sign = float(np.sign(rel[w, 0] - rel[w, 1]))
+            if orient is None:
+                orient = -sign if swap[w] else sign
+            else:
+                swap[w] = sign != orient
         a, b = (k[1], k[0]) if swap[w] else (k[0], k[1])
         ref[0].append(a)
         ref[1].append(b)
@@ -207,7 +249,7 @@ def _plan(tag: str, win_s: float, lo: int | None, hi: int | None):
 
 
 def _show(r, t0):
-    a, b, _, _, _, n, (tl, tm) = r
+    a, b, _, _, _, n, (tl, tm) = r[:7]
     print(
         '  %d..%d  link %.0f s  map %.0f s  seen %d/%d  (%.0f s in)'
         % (a, b, tl, tm, n[0], n[1], time.time() - t0),
@@ -254,7 +296,10 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
     file already there (a broken one: a whole one is skipped before the map) is replaced."""
     kit = np.stack([p[3] for p in parts])
     side_x = np.stack([p[4] for p in parts])
-    swap, side_ok = align(kit, side_x)
+    rel = (
+        np.stack([p[7] for p in parts]) if rel_align() and all(len(p) > 7 for p in parts) else None
+    )
+    swap, side_ok = align(kit, side_x, rel)
     cols = {}
     for w, p in enumerate(parts):
         d = dict(p[2])
@@ -273,7 +318,10 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
         raise SystemExit(f'{path} exists: --out only writes new files')
     target = path.with_name(path.stem + '.part.npz') if atomic else path
     try:
-        _save(target, cols, parts, kit, side_x, swap, side_ok, fps, tag)
+        if rel is None:
+            _save(target, cols, parts, kit, side_x, swap, side_ok, fps, tag)
+        else:
+            _save(target, cols, parts, kit, side_x, swap, side_ok, fps, tag, rel=rel)
         if atomic:
             os.replace(target, path)
     except BaseException:
@@ -288,10 +336,12 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
     return path
 
 
-def _save(path, cols, parts, kit, side_x, swap, side_ok, fps, tag):
+def _save(path, cols, parts, kit, side_x, swap, side_ok, fps, tag, rel=None):
+    extra = {} if rel is None else dict(kit_rel=rel)
     np.savez_compressed(
         path,
         **cols,
+        **extra,
         win_lo=np.array([p[0] for p in parts]),
         win_hi=np.array([p[1] for p in parts]),
         kit_lab=kit,
