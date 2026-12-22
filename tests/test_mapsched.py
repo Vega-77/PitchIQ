@@ -1,5 +1,6 @@
-"""pitchiq/mapsched.py: map workers that follow free commit, driven by fakes and a fake clock,
-and the switch (PIQ_MAP_DYNAMIC) that stays off unless set."""
+"""pitchiq/mapsched.py: map workers that follow free commit, run on fakes and a fake clock.
+
+Also the map file's atomic write and resume, and the switch (PIQ_MAP_DYNAMIC) that stays off."""
 
 import time
 from dataclasses import replace
