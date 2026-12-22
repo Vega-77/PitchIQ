@@ -105,7 +105,7 @@ from pathlib import Path
 from pitchiq import fast_cores
 from pitchiq.map_table import look_join_on, stats_map_path
 from pitchiq.metrics import top_full_window_on
-from pitchiq.publish_to_firestore import NAMES_REFUSED_RC
+from pitchiq.publish_to_firestore import NAMES_REFUSED_RC, NO_REPORT_MARK, UNREAD_MARK
 from pitchiq.run_progress import Progress, pass_fraction, read_requests, step_of
 
 REPO = Path(__file__).resolve().parents[2]
@@ -180,6 +180,28 @@ NAMES_REFUSED = (
     'A coach has already named players on this match, and this report would put those names '
     'on the wrong players, so nothing was published or changed.'
 )
+# The site has no published report to show which numbering the names belong to: unknown, not wrong.
+NAMES_COULD = (
+    'A coach has already named players on this match, and this report could put those names '
+    'on the wrong players, so nothing was published or changed.'
+)
+# The coach's names could not be read, so they could not be checked.
+NAMES_UNREAD = (
+    'The names a coach may have saved on this match could not be checked (the site could not '
+    'be read), so nothing was published or changed.'
+)
+
+
+def names_card(log_tail: str) -> str:
+    """The card for a publish that refused over names: 'could' when the site has no published
+    report (nothing says what the names belong to), 'would' when it has the other kind."""
+    return NAMES_COULD if NO_REPORT_MARK in log_tail else NAMES_REFUSED
+
+
+def unread_card(log_tail: str) -> str | None:
+    """The card for a publish that failed twice: that the names could not be checked, when the
+    log says that was why; else None (the usual 'a step failed twice')."""
+    return NAMES_UNREAD if UNREAD_MARK in log_tail else None
 
 
 # ---------------------------------------------------------------- small pieces
@@ -337,7 +359,9 @@ class Run:
 
         notify.send(self.out, f'PitchIQ {self.g}: {what}', text[:NOTE_CHARS], priority)
 
-    def py(self, name: str, *args, check=True, fewer=None, first=None, no_retry=None) -> int:
+    def py(
+        self, name: str, *args, check=True, fewer=None, first=None, no_retry=None, card=None
+    ) -> int:
         """Run `python -m <module> args` from the repo root, its output to logs/<name>.log.
         While it runs, the coach page's progress bar is kept up to date.
 
@@ -346,7 +370,10 @@ class Run:
         Steps resume from what they finished, so a retry redoes only the unfinished part.
         `first` is the exit code of a first try that already ran (a pass started early).
         `no_retry` is {exit code: text for the coach's card}: a step that ends with one of those
-        has refused for a reason a second try cannot change, so the run stops at once.
+        has refused for a reason a second try cannot change, so the run stops at once (the text may
+        be a function of the log's end, for a card that depends on why it refused).
+        `card` is a function of the log's end for a step that failed twice: its text, or None for
+        the usual 'failed twice'.
         """
         from pitchiq.cli import preflight
 
@@ -358,7 +385,7 @@ class Run:
                 raise Stop(
                     f'{name} refused (rc {rc}), so it was not tried again. The end of {log}:\n  '
                     + '\n  '.join(tail.splitlines()[-15:]),
-                    coach=no_retry[rc],
+                    coach=no_retry[rc](tail) if callable(no_retry[rc]) else no_retry[rc],
                 )
             oom = preflight.out_of_memory(tail)
             again = tuple(fewer(args)) if oom and fewer else args
@@ -369,7 +396,7 @@ class Run:
                 tail = log.read_text(encoding='utf-8', errors='replace').splitlines()[-15:]
                 raise Stop(
                     f'{name} failed twice (rc {rc}). The end of {log}:\n  ' + '\n  '.join(tail),
-                    coach=FAILED_TWICE,
+                    coach=(card('\n'.join(tail)) if card else None) or FAILED_TWICE,
                 )
         return rc
 
@@ -510,25 +537,67 @@ def check_inputs(r: Run) -> None:
 DEFAULT_KEEP = 40  # candidate_features.KEEP with PIQ_KEEP unset: candidates kept a frame
 
 
+def pass_switches() -> dict:
+    """PIQ_KEEP and PIQ_TRUNC as the pass sees them now (-1 for a PIQ_KEEP that is no number)."""
+    try:
+        keep = int(os.environ.get('PIQ_KEEP') or DEFAULT_KEEP)
+    except ValueError:
+        keep = -1
+    return {'PIQ_KEEP': keep, 'PIQ_TRUNC': os.environ.get('PIQ_TRUNC') or ''}
+
+
+DEFAULT_SWITCHES = {'PIQ_KEEP': DEFAULT_KEEP, 'PIQ_TRUNC': ''}
+
+
+def pass_stamp_file(tag: str) -> Path:
+    return TRACK / 'half' / tag / 'switches.json'
+
+
+def pass_made_with(tag: str) -> dict:
+    """PIQ_KEEP and PIQ_TRUNC the half's pass was run with (`stamp_pass`); a pass with nothing
+    saved counts as made with the defaults."""
+    try:
+        saved = json.loads(pass_stamp_file(tag).read_text(encoding='utf-8'))
+        return {k: saved.get(k, v) for k, v in DEFAULT_SWITCHES.items()}
+    except (OSError, ValueError, AttributeError):
+        return dict(DEFAULT_SWITCHES)
+
+
+def stamp_pass(tag: str) -> None:
+    """Save beside the pass, as it starts, the PIQ_KEEP and PIQ_TRUNC it runs with, so a run that
+    finds it finished can tell its own setting from another (`switch_problems`). Only when they
+    are not the defaults: with both unset no file is made (nothing saved counts as the defaults).
+    Once the pass has begun (its log.txt exists) what it began with stands: a second try or a
+    resume changes nothing, and a pass begun before any stamp counts as made with the defaults."""
+    f = pass_stamp_file(tag)
+    if (f.parent / 'log.txt').exists():
+        return
+    now = pass_switches()
+    if now == DEFAULT_SWITCHES:
+        f.unlink(missing_ok=True)  # a stamp of an attempt that never began
+        return
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(now), encoding='utf-8')
+
+
 def switch_problems(r: Run) -> list[str]:
     """PIQ_KEEP (other than the 40 it is anyway) or PIQ_TRUNC set while a pass or the ball is
     already finished: those two change the detector's candidate files, which the pass and ball
-    steps skip by file existence and store no setting for, so the finished result would be
-    reused as if the switch were not there. Said before anything long. Nothing with both unset
-    (the default: no key, stamp or file of any run changes).
+    steps skip by file existence, so a pass finished with another setting would be reused as if
+    this one were not there. Said before anything long. A pass finished with the same setting (it
+    saved it when it started: `stamp_pass`) is fine, so a run can be resumed as it began; one with
+    nothing saved counts as made with the defaults. Nothing with both unset (the default: no key,
+    stamp or file of any run changes).
 
     The other four in the list that was missing from the resume keys reach no step that compares
     a key: PIQ_GIANT is set to 50000 for every step by `Run.env`; PIQ_BALL_VER, PIQ_HOMOG and
     PIQ_P2D make the ball step's shipped files absent (it runs again, then stops), and the stats
     read the v17 ball by name (`HalfTable.load`)."""
-    try:
-        keep = int(os.environ.get('PIQ_KEEP') or DEFAULT_KEEP)
-    except ValueError:
-        keep = -1
-    set_ = [f'PIQ_KEEP={keep}'] if keep != DEFAULT_KEEP else []
-    if os.environ.get('PIQ_TRUNC'):
-        set_.append(f'PIQ_TRUNC={os.environ["PIQ_TRUNC"]}')
-    if not set_ or not any(passed(t) for t in r.tags):
+    now = pass_switches()
+    set_ = [f'PIQ_KEEP={now["PIQ_KEEP"]}'] if now['PIQ_KEEP'] != DEFAULT_KEEP else []
+    if now['PIQ_TRUNC']:
+        set_.append(f'PIQ_TRUNC={now["PIQ_TRUNC"]}')
+    if not set_ or not any(passed(t) and pass_made_with(t) != now for t in r.tags):
         return []
     return [
         f'{" and ".join(set_)} is set, but game {r.g} already has a finished pass and those '
@@ -598,7 +667,7 @@ def check_names(r: Run) -> None:
     """PIQ_LOOK_JOIN=1 and a site: stop, before anything is published, when a coach has already
     named figures or reviewed events on this match. Its entries are not today's clusters, so
     every saved name would sit on another player. Nothing is changed on the site."""
-    if not look_join_on() or r.db is None or r.a.plan:
+    if not look_join_on() or r.db is None or r.a.plan or r.a.no_publish:
         return
     found = names_on_site(r.db, r.a.team, r.a.match)
     if found:
@@ -609,6 +678,34 @@ def check_names(r: Run) -> None:
             'site first if the coach agrees to name the new figures again.',
             coach='This match was named by a coach already; the new player-identity step '
             'would put those names on the wrong players, so nothing was published.',
+        )
+
+
+def check_names_early(r: Run) -> None:
+    """A run that is going to publish: ask the site, at the start, the question the publish asks
+    right before it writes (`check_names_match_mode`), so a refusal comes before about nine hours
+    of work and not after. With PIQ_LOOK_JOIN=1 `check_names` has already asked, more strictly.
+
+    Read-only; says nothing when the match has no names. A site that cannot be read now is a
+    warning only: the check right before publishing still protects the names. Nothing at all with
+    --no-publish or --plan (no site is touched)."""
+    if look_join_on() or r.db is None or r.a.plan or r.a.no_publish:
+        return
+    from pitchiq.publish_to_firestore import NamesRefused, check_names_match_mode
+    from pitchiq.report_export import MODE_CLUSTERS
+
+    match = r.db.collection('teams').document(r.a.team).collection('matches').document(r.a.match)
+    try:
+        check_names_match_mode(match, MODE_CLUSTERS)
+    except NamesRefused as e:
+        raise Stop(
+            f'before anything long: {e}',
+            coach=NAMES_COULD if NO_REPORT_MARK in str(e) else NAMES_REFUSED,
+        ) from None
+    except Exception as e:  # the later check still protects the names; a 9-hour run goes on
+        r.say(
+            f'WARNING: the names a coach saved could not be checked now ({e}); carrying on, the '
+            'check right before publishing will look again'
         )
 
 
@@ -1171,6 +1268,7 @@ def step_pass(r: Run) -> None:
                 if rc == 0 and not passed(t):
                     rc = 1  # it said nothing wrong but did not finish: try again
             if rc != 0:  # not started early, or failed
+                stamp_pass(t)
                 r.py(f'pass_{t}', 'pitchiq.balltrack.half', t, lo, hi, fewer=fewer_pass, first=rc)
             if not passed(t):
                 raise Stop(
@@ -1221,6 +1319,7 @@ def early_pass(r: Run, t: str, frames) -> None:
     with r.early_lock:
         if r.stopping:
             return
+        stamp_pass(t)
         ship = ship_file(r, t)
         low = not ship.exists()
         why = f' early, its shipped chain after {ship.name}' + (', low priority' if low else '')
@@ -1661,7 +1760,8 @@ def step_publish(r: Run) -> None:
         r.a.team,
         '--match',
         r.a.match,
-        no_retry={NAMES_REFUSED_RC: NAMES_REFUSED},
+        no_retry={NAMES_REFUSED_RC: names_card},
+        card=unread_card,
     )
     r.say(f'published {full.name} to match {r.a.match}')
     publish_viewer(r, full)
@@ -1929,6 +2029,7 @@ def run_steps(r: Run) -> int:
             f'{"plan for" if a.plan else "processing"} {a.video.name} as {r.g} (ours: {a.ours}, lines: {a.lines})'
         )
         check_names(r)  # PIQ_LOOK_JOIN=1 only: before any long work
+        check_names_early(r)  # the other runs that publish: the same question, asked now
         for step in step_functions():
             step(r)
     except Stop as e:

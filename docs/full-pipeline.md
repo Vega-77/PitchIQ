@@ -122,8 +122,11 @@ once listed as missing from the keys, none reaches the stats: `PIQ_GIANT` is set
 by `Run.env`; `PIQ_BALL_VER`, `PIQ_HOMOG` and `PIQ_P2D` leave the ball step's shipped v17 files absent
 (it runs again and then stops with "left no v17 ball"), and the stats read the v17 ball by name. `PIQ_KEEP`
 (other than 40) and `PIQ_TRUNC` change the pass's candidate files, so `check_inputs` (`switch_problems`)
-stops the run before anything long when one is set and a pass is already finished; with both unset,
-nothing about any key, stamp or file changes.
+stops the run before anything long when one is set and a pass is already finished that was made with
+another setting. A non-default setting is saved as `half/<tag>/switches.json` when the pass starts
+(`stamp_pass`; only before the pass has a `log.txt`), and a finished pass with nothing saved counts as made
+with the defaults, so a run begun with `PIQ_KEEP=63` can be resumed with it. With both unset, nothing about
+any key, stamp or file changes.
 
 Each step logs to `PitchIQ-data/stats/<g>/run/logs/<step>.log`, and the run as a whole logs
 to `run.log` beside it. Each step's end line in `run.log` gives its peak memory, for the
@@ -456,7 +459,13 @@ nothing on the site changed, the choices: the same kind as before first, clearin
 and `publish_viewer` exit 3 for it (other refusals 1); `process_match` stops at once on that code, without the
 second try, and its card says a coach has already named players and nothing was published or changed. Every other
 failed step is still tried twice. A read that fails refuses too (retried as any failure). With no names, or the same mode,
-the publish is as it was. `process_match`'s own `check_names` still stops a run early. The check for the pieces
+the publish is as it was. `process_match`'s own `check_names` still stops a joiner run early. Every other run
+that is going to publish (not `--plan`, not `--no-publish`, which touch no site) asks the same question at the
+start (`check_names_early`, before the first step), so a refusal comes before the hours of work and not after;
+a site that cannot be read then is a warning in `run.log` only, and the check right before publishing stays.
+On the coach's card a refusal for a match with no published report says the report "could" put the names on the
+wrong players (unknown, not wrong), and a publish that failed twice because the names could not be read says
+they could not be checked (found by the words in the step's log; exit codes are unchanged). The check for the pieces
 (`PIQ_MAP_PIECES`) of a finished map is in `check_inputs`, before anything long. The stats print `listing:`: seen
 minutes and distance in the entries shown (seen a minute) and in the ones left out. The progress card shows
 `people_<tag>` on the map step of its half. Fixes after the review: `PitchIQ-data/s4-3/connectfix/FIX.md`.

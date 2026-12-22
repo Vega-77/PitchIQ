@@ -789,6 +789,11 @@ def _read_names(match_ref) -> list[str]:
 
 _KIND_WORDS = {MODE_CLUSTERS: 'older', MODE_PEOPLE: 'newer'}
 
+# Two phrases of the messages below that `process_match` looks for in a publish step's log, to say
+# the right thing on the coach's card (exit codes are unchanged).
+NO_REPORT_MARK = 'The site has no published report for this match'
+UNREAD_MARK = 'could not read what a coach has named'
+
 
 def _names_refusal(found: list[str], published: str | None, new_mode: str) -> str:
     """The refusal in plain words: what was protected, that the site is unchanged, the choices."""
@@ -800,7 +805,7 @@ def _names_refusal(found: list[str], published: str | None, new_mode: str) -> st
     )
     if published is None:
         return (
-            what + 'The site has no published report for this match any more, so there is '
+            what + f'{NO_REPORT_MARK} any more, so there is '
             'nothing to show which numbering they belong to, and putting this report there '
             'could put every name on the wrong player. Nothing was changed on the site. '
             'Choices: (1) ask whoever looks after the site why the report is missing, and '
@@ -848,7 +853,7 @@ def check_names_match_mode(match_ref, new_mode: str) -> None:
         published = identity_mode_of(snap.to_dict()) if snap.exists else None
     except Exception as e:  # a read that fails says nothing about the names
         raise PublishError(
-            f'could not read what a coach has named on this match ({type(e).__name__}); '
+            f'{UNREAD_MARK} on this match ({type(e).__name__}); '
             'nothing was written, because names might be overwritten'
         ) from e
     if published == new_mode:
