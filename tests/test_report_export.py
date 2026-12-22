@@ -684,6 +684,12 @@ class TestTeamRollup:
         teams = a_report().to_json()['teams']
         assert teams[TEAM_A]['possession_pct'] == pytest.approx(0.6)
 
+    def test_the_seconds_each_team_held_the_ball_travel_with_the_share(self):
+        """The match figure is seconds over seconds, so each half has to say its seconds."""
+        teams = a_report().to_json()['teams']
+        assert teams[TEAM_A]['possession_s'] == 9.0
+        assert teams[TEAM_B]['possession_s'] == 6.0
+
     def test_goals_with_no_shot_found_are_counted_apart(self):
         """Their xG is in no team's total, so the page must not weigh goals against xG."""
         goals = [

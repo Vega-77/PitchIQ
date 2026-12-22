@@ -183,7 +183,11 @@ from .teams import TEAM_A, TEAM_B
 #     report's `calibration_error_m` stays null and so does everything that reads it: xG's gate
 #     and shot sizes are exactly as before. Additive; a report without it is graded by
 #     `calibration_error_m`, as it always was.
-SCHEMA_VERSION = 22
+# 23: `possession_s` per team: the live seconds the team held the ball. A match's possession is
+#     now each team's seconds over both teams' seconds across the two halves, not a mean of the
+#     halves' shares weighted by length; and null, not the other half's share alone, when a half
+#     had no ball to follow. A half report without it is merged the old way, and null likewise.
+SCHEMA_VERSION = 23
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.
@@ -218,6 +222,11 @@ class TeamStats:
     team: str
 
     possession_pct: float | None = None
+    # The live seconds this team held the ball, which `possession_pct` is a share of. Carried
+    # so two halves are put together as seconds over seconds, not as a mean of two shares
+    # weighted by length (`cached_report.merge`). 0.0 with no ball to follow: that half has
+    # no share either.
+    possession_s: float | None = None
     touches: int = 0
 
     passes_attempted: int = 0
@@ -303,6 +312,7 @@ class TeamStats:
         return {
             'team': self.team,
             'possession_pct': round_or_none(self.possession_pct, 3),
+            'possession_s': round_or_none(self.possession_s, 1),
             'touches': _num(self.touches),
             'passes_attempted': _num(self.passes_attempted),
             'passes_completed': _num(self.passes_completed),
@@ -825,6 +835,8 @@ def build_report_json(
             goals=getattr(report, 'goals', None),
         )
         stats.possession_pct = possession.share(team) if possession else None
+        if possession:
+            stats.possession_s = possession.team_a_s if team == TEAM_A else possession.team_b_s
         stats.shape = (report.shape or {}).get(team) or {}
         stats.territory = territory_json.get(team)
         stats.phase_of_play = _phase_json(report, team)

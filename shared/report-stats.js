@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { SHOT_RESULTS_SHOWN } from './report-format.js?v=165';
+import { SHOT_RESULTS_SHOWN } from './report-format.js?v=166';
 
 // --------------------------------------------------------- stats, by kind
 //

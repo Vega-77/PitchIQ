@@ -3,12 +3,12 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { seasonSummary } from '../shared/db.js?v=165';
-import { formGuide, seasonJobs } from '../shared/report.js?v=165';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=165';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=165';
-import { byId, setText, signed, plural, localDate, statCard } from '../shared/ui.js?v=165';
-import { state, showTab } from './shell.js?v=165';
+import { seasonSummary } from '../shared/db.js?v=166';
+import { formGuide, seasonJobs } from '../shared/report.js?v=166';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=166';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=166';
+import { byId, setText, signed, plural, localDate, statCard } from '../shared/ui.js?v=166';
+import { state, showTab } from './shell.js?v=166';
 
 // ---------------------------------------------------------------- season hero
 

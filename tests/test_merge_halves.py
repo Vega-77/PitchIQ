@@ -93,13 +93,47 @@ def test_a_half_with_no_fit_makes_the_shapes_fit_unknown_not_the_other_halfs():
     assert merge([first, second])['shape_calibration_error_m'] is None
 
 
-def test_a_half_with_no_possession_figure_does_not_pull_the_match_down():
-    """Possession is a share of live time. A half nobody held the ball in has none to give,
-    so the match figure is the other half's, not a mean with a 0%."""
+def with_possession(half, a_s, b_s):
+    for team, held in (('team_a', a_s), ('team_b', b_s)):
+        side = half['teams'][team]
+        live = a_s + b_s
+        side['possession_s'] = held
+        side['possession_pct'] = held / live if live else None
+
+
+def test_match_possession_is_seconds_over_seconds_not_a_mean_of_shares():
+    """A short half with a big share must not count as much as a long one: 90 of 100 s in a
+    half of 100 s and 10 of 1000 s in a half of 1000 s is 100 of 1100 s, not 50%."""
+    first, second = two_halves()
+    with_possession(first, 90.0, 10.0)
+    with_possession(second, 10.0, 990.0)
+    merged = merge([first, second])['teams']
+    assert merged['team_a']['possession_pct'] == round(100 / 1100, 4)
+    assert merged['team_b']['possession_pct'] == round(1000 / 1100, 4)
+    assert merged['team_a']['possession_s'] == 100.0
+    # The old reading, a mean of 0.9 and 0.01 weighted by the halves' equal length: ~0.455.
+
+
+def test_a_half_with_no_ball_to_follow_makes_the_match_figure_unknown():
+    """One half's share is not the match's. 60% of one half and nothing known of the other
+    says nothing about the match, so it is a dash, not 60%."""
+    first, second = two_halves()
+    with_possession(first, 60.0, 40.0)
+    with_possession(second, 0.0, 0.0)
+    merged = merge([first, second])['teams']
+    assert merged['team_a']['possession_pct'] is None
+    assert merged['team_a']['possession_s'] is None
+    assert merged['team_b']['possession_pct'] is None
+
+
+def test_halves_from_before_the_seconds_were_carried_are_put_together_by_length():
     first, second = two_halves()
     first['teams']['team_a']['possession_pct'] = 0.6
+    second['teams']['team_a']['possession_pct'] = 0.4
+    merged = merge([first, second])['teams']['team_a']
+    assert merged['possession_pct'] == 0.5 and merged['possession_s'] is None
     second['teams']['team_a']['possession_pct'] = None
-    assert merge([first, second])['teams']['team_a']['possession_pct'] == 0.6
+    assert merge([first, second])['teams']['team_a']['possession_pct'] is None
 
 
 def test_halves_that_agree_keep_the_one_end():

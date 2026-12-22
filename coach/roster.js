@@ -6,11 +6,11 @@
 import {
     listPlayers, addPlayer, invitePlayer, setPlayerActive, setPlayerPosition, playerFootprint,
     erasePlayer,
-} from '../shared/db.js?v=165';
-import { erasureNote, POSITIONS, positionOf } from '../shared/report.js?v=165';
-import { byId, toast } from '../shared/ui.js?v=165';
-import { state } from './shell.js?v=165';
-import { openPlayer } from './player-view.js?v=165';
+} from '../shared/db.js?v=166';
+import { erasureNote, POSITIONS, positionOf } from '../shared/report.js?v=166';
+import { byId, toast } from '../shared/ui.js?v=166';
+import { state } from './shell.js?v=166';
+import { openPlayer } from './player-view.js?v=166';
 
 // ---------------------------------------------------------------- roster
 

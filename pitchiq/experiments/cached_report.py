@@ -247,6 +247,27 @@ def _wmean(values, weights):
     return pairs[0][0]
 
 
+def _possession(halves: list[dict], team: str, durations: list[float]):
+    """The match's (share, seconds held) for `team`: seconds held over seconds held by either
+    team, across the halves. Both null when any half had no share (no ball to follow in it): the
+    match's share is not the other half's alone. A half report from before `possession_s` has
+    only its share, so those are put together by length as they always were."""
+    sides = [h['teams'][team] for h in halves]
+    if any(s.get('possession_pct') is None for s in sides):
+        return None, None
+    if not any(s.get('possession_s') is not None for s in sides):
+        return _wmean([s.get('possession_pct') for s in sides], durations), None
+    if any(s.get('possession_s') is None for s in sides):
+        return None, None
+    held = sum(s['possession_s'] for s in sides)
+    live = sum(
+        (side or {}).get('possession_s') or 0.0 for h in halves for side in h['teams'].values()
+    )
+    if live <= 0:
+        return None, None
+    return round(held / live, 4), round(held, 1)
+
+
 def _ppda(halves: list[dict], team: str):
     """Opponent passes allowed per defensive action, from the pressing blocks' own counts."""
     allowed = actions = 0
@@ -329,7 +350,7 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
             t.get('passes_unknown') or 0,
         )
         t['pass_accuracy'] = round(rate, 3) if rate is not None else None
-        t['possession_pct'] = _wmean([s.get('possession_pct') for s in sides], durations)
+        t['possession_pct'], t['possession_s'] = _possession(halves, team, durations)
         possessed = [(s.get('possession_pct') or 0) * d for s, d in zip(sides, durations)]
         t['territory'] = _wmean([s.get('territory') for s in sides], possessed)
         if t['territory'] is not None:

@@ -437,6 +437,7 @@ const SAMPLE_TEAMS = {
     team_a: {
         team: 'team_a',
         possession_pct: 0.58,
+        possession_s: 1450,
         touches: 604,
         passes_attempted: 341,
         passes_completed: 246,
@@ -539,6 +540,7 @@ const SAMPLE_TEAMS = {
     team_b: {
         team: 'team_b',
         possession_pct: 0.42,
+        possession_s: 1050,
         touches: 471,
         passes_attempted: 268,
         passes_completed: 171,

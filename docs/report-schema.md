@@ -22,7 +22,7 @@ Rules that hold across all of it:
 
 - **Keys are never renamed.** Fields can be added. A change of meaning bumps
   `SCHEMA_VERSION` in `pitchiq/report_export.py`, whose comment block lists every
-  version and why it changed. The current version is 22.
+  version and why it changed. The current version is 23.
 - **Absent is not zero.** A figure nothing could measure is `null`, never `0`.
   Every page renders `null` as a dash. A key that is spelt wrong also reads as
   `undefined`, which is why the seam tests below exist.
@@ -60,7 +60,7 @@ Top level, from `report_export.build_report_json` (written by
 | `stat_bar` | dict | what each stat may show on this match (session step 4.6, `pitchiq/stat_bar.py`, `docs/stat-bar.md`): `version`, `stats` (each stat's `state`, `shown`, `floor` or `hidden`, and `text`, the reason or label), `label` (a sentence for an odd match, or null). Written by `process_match` right after `self_checks` |
 | `quality` | dict | how much was seen: ball seen / filled share, tracks per cluster, position noise, blind spells, pitch coverage, realtime factor, ... |
 | `timing` | dict or null | where the run's seconds went, and whether it keeps up with a live half (not published; null when the run was not timed) |
-| `teams` | dict | `team_a`, `team_b`: possession, passes, shots, xG, territory, shape, pressing, `field_position`, ... per team |
+| `teams` | dict | `team_a`, `team_b`: possession (`possession_pct`, and `possession_s` from version 23, the live seconds it is a share of: a merged report's share is seconds over seconds, null when a half had none), passes, shots, xG, territory, shape, pressing, `field_position`, ... per team |
 | `tracks` | list | per track: `track_ids`, `cluster_id`, `team`, touches, passes, distance, speed, heatmap, shot map, ... |
 | `clusters` | list | per figure a reviewer maps to a name: `cluster_id`, `track_ids`, `colour`, first / last seen, `thumb` (base64 JPEG) |
 | `participants` | list | per track the pipeline decided about: `role` (`player`, `offfield`, `official`, `unsure`), the `reason`, and the evidence (`screen_time_s`, `off_pitch_share`, `spread_ph`, ...) |

@@ -31,9 +31,9 @@
 
 import {
     PITCH_LENGTH_M, PITCH_WIDTH_M, pitchMarkings,
-} from './pitch-backdrop.js?v=165';
-import { svgEl as el } from './svg.js?v=165';
-import { SHOT_RESULTS_SHOWN } from './report-format.js?v=165';
+} from './pitch-backdrop.js?v=166';
+import { svgEl as el } from './svg.js?v=166';
+import { SHOT_RESULTS_SHOWN } from './report-format.js?v=166';
 
 // Only the attacking half is drawn. A shot from inside your own half is worth
 // about 0.005 xG and happens twice a season; giving it half the picture costs

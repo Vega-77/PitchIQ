@@ -3,16 +3,16 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping } from '../shared/db.js?v=165';
+import { clearThumbs, saveCvMapping } from '../shared/db.js?v=166';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, roughDuration,
     currentAnswers,
-} from '../shared/report.js?v=165';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=165';
-import { state } from './shell.js?v=165';
-import { clockMap } from './review.js?v=165';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=165';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=165';
+} from '../shared/report.js?v=166';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=166';
+import { state } from './shell.js?v=166';
+import { clockMap } from './review.js?v=166';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=166';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=166';
 
 // ---------------------------------------------------------------- who is who
 
