@@ -926,6 +926,28 @@ describe('cvStats', () => {
     ));
   });
 
+  it('a mapping may name up to 2000 figures and no more', async () => {
+    const ref = doc(as(COACH), 'teams', TEAM, 'matches', MATCH, 'cvMapping', 'players');
+    const named = (n) => Object.fromEntries(
+      Array.from({ length: n }, (_, i) => [String(i), 'p1']));
+    const write = (n, over = {}) => setDoc(ref, {
+      byCluster: named(n), updatedAt: serverTimestamp(), updatedBy: COACH.uid, ...over,
+    });
+
+    // A published full game lists 774, so the old cap of 200 refused real work.
+    await assertSucceeds(write(774));
+    await assertSucceeds(write(2000));
+    await assertFails(write(2001));
+    // Every other rule still holds at the cap.
+    await assertFails(write(2000, { updatedBy: PLAYER.uid }));
+    await assertFails(write(2000, { updatedAt: new Date('2020-01-01') }));
+    await assertFails(write(2000, { touches: 900 }));
+    await assertFails(setDoc(
+      doc(as(PLAYER), 'teams', TEAM, 'matches', MATCH, 'cvMapping', 'players'),
+      { byCluster: named(2000), updatedAt: serverTimestamp(), updatedBy: PLAYER.uid },
+    ));
+  });
+
   it('the mapping rejects stray fields and bad shapes', async () => {
     const ref = doc(as(COACH), 'teams', TEAM, 'matches', MATCH, 'cvMapping', 'players');
 

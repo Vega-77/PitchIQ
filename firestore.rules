@@ -682,9 +682,16 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(
                  ['byCluster', 'updatedAt', 'updatedBy'])
             && request.resource.data.byCluster is map
-            // A tracked half yields tens of clusters, not hundreds. A cap
-            // stops a runaway write from becoming an unreadable document.
-            && request.resource.data.byCluster.size() <= 200
+            // Only named figures are stored, and a match lists hundreds: a
+            // published full game has 774 listed (every figure seen for a
+            // minute or more, both halves, today's method), a half 290-410.
+            // The newer people step lists about 210 a game. The cap is not a
+            // product limit, it only stops a runaway write: 2,000 entries is
+            // 2.5 times the largest game on record, and at about 50 bytes an
+            // entry stays near 100 KB of the 1 MiB document and 4,000 of the
+            // 40,000 index entries a document may have. size() is one call,
+            // so the rule evaluation cost does not grow with the map.
+            && request.resource.data.byCluster.size() <= 2000
             && request.resource.data.updatedBy == uid()
             && isTimestampNow(request.resource.data.updatedAt);
 
