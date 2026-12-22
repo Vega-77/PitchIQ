@@ -193,7 +193,12 @@ from .teams import TEAM_A, TEAM_B
 #     (with the five-action minimum), not summed from `pressing_segments`, which a half under
 #     30 minutes does not have; so a short half now counts. A half report without the counts is
 #     merged from its segments as before.
-SCHEMA_VERSION = 24
+# 25: a match's `territory` per team is the two halves' third shares weighted by the seconds each
+#     is a share of (its own `territory['seconds']`), so the match share is third seconds over
+#     seconds, not a mean weighted by possession share times the half's length; and null, not the
+#     other half's alone, when a half has no territory seconds. A half report without any
+#     territory seconds is merged the old way. Same fields; a merged report's values change.
+SCHEMA_VERSION = 25
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.

@@ -183,3 +183,45 @@ def test_halves_that_agree_keep_the_one_end():
     merged = merge(one)
     assert merged['teams']['team_a']['attacking_end'] == 'left'
     assert merged['teams']['team_b']['attacking_end'] == 'right'
+
+
+def with_territory(half, team, shares, seconds):
+    third = dict(zip(('defensive', 'middle', 'attacking'), shares))
+    half['teams'][team]['territory'] = {**third, 'seconds': seconds}
+
+
+def test_match_territory_is_weighted_by_the_seconds_it_is_measured_over():
+    """10 s of a half's ball at 90% in the final third and 500 s of the other's at 50%: the
+    weights were possession share times the half's length (2480 against 1452) and gave 0.75,
+    where 259 of the 510 s measured were in the final third, 0.51."""
+    first, second = two_halves()
+    first['duration_s'], second['duration_s'] = 2755.0, 2905.0
+    first['teams']['team_a']['possession_pct'] = 0.9
+    second['teams']['team_a']['possession_pct'] = 0.5
+    with_territory(first, 'team_a', (0.0, 0.1, 0.9), 10.0)
+    with_territory(second, 'team_a', (0.25, 0.25, 0.5), 500.0)
+    merged = merge([first, second])['teams']['team_a']['territory']
+    assert merged['attacking'] == round((9.0 + 250.0) / 510.0, 4)
+    assert merged['defensive'] == round(125.0 / 510.0, 4)
+    assert merged['seconds'] == 510.0
+
+
+def test_a_half_without_territory_seconds_makes_the_match_territory_unknown():
+    first, second = two_halves()
+    first['teams']['team_a']['possession_pct'] = second['teams']['team_a']['possession_pct'] = 0.5
+    with_territory(first, 'team_a', (0.2, 0.5, 0.3), 100.0)
+    assert merge([first, second])['teams']['team_a']['territory'] is None
+    second['teams']['team_a']['territory'] = {'defensive': 0.2, 'middle': 0.5, 'attacking': 0.3}
+    assert merge([first, second])['teams']['team_a']['territory'] is None
+
+
+def test_halves_from_before_the_territory_seconds_are_put_together_as_they_were():
+    first, second = two_halves()
+    for half, pct, shares in ((first, 0.6, (0.2, 0.4, 0.4)), (second, 0.4, (0.4, 0.4, 0.2))):
+        half['teams']['team_a']['possession_pct'] = pct
+        half['teams']['team_a']['territory'] = dict(
+            zip(('defensive', 'middle', 'attacking'), shares)
+        )
+    merged = merge([first, second])['teams']['team_a']['territory']
+    assert merged['attacking'] == round((0.4 * 0.6 + 0.2 * 0.4) / 1.0, 4)
+    assert merged['seconds'] == 0.0

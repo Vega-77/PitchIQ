@@ -268,6 +268,29 @@ def _possession(halves: list[dict], team: str, durations: list[float]):
     return round(held / live, 4), round(held, 1)
 
 
+def _territory(sides: list[dict], durations: list[float]):
+    """The match's territory for one team: each half's thirds weighted by the seconds they are
+    shares of (the half's own `territory['seconds']`, the possession seconds with the ball
+    placed), so the match share is third seconds over seconds. A half with no seconds (no
+    territory at all, or none counted) makes the match figure unknown, not the other half's
+    alone. Half reports from before the seconds were carried are put together as they always
+    were, by possession share times length."""
+    halves = [s.get('territory') for s in sides]
+    if not any((h or {}).get('seconds') is not None for h in halves):
+        possessed = [(s.get('possession_pct') or 0) * d for s, d in zip(sides, durations)]
+        merged = _wmean(halves, possessed)
+        if merged is not None:
+            merged['seconds'] = round(sum((h or {}).get('seconds') or 0 for h in halves), 1)
+        return merged
+    if any((h or {}).get('seconds') is None for h in halves):
+        return None
+    shares = [{k: v for k, v in h.items() if k != 'seconds'} for h in halves]
+    merged = _wmean(shares, [h['seconds'] for h in halves])
+    if merged is not None:
+        merged['seconds'] = round(sum(h['seconds'] for h in halves), 1)
+    return merged
+
+
 def _ppda(halves: list[dict], team: str):
     """Opponent passes allowed per defensive action over the halves, from each half's own counts.
 
@@ -370,12 +393,7 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
         )
         t['pass_accuracy'] = round(rate, 3) if rate is not None else None
         t['possession_pct'], t['possession_s'] = _possession(halves, team, durations)
-        possessed = [(s.get('possession_pct') or 0) * d for s, d in zip(sides, durations)]
-        t['territory'] = _wmean([s.get('territory') for s in sides], possessed)
-        if t['territory'] is not None:
-            t['territory']['seconds'] = round(
-                sum((s.get('territory') or {}).get('seconds') or 0 for s in sides), 1
-            )
+        t['territory'] = _territory(sides, durations)
         t['pressing_segments'] = [
             seg for s in sides for seg in s.get('pressing_segments') or []
         ] or None
