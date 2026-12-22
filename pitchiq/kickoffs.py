@@ -16,8 +16,10 @@ seconds is the one kicking off.
 
 `goals_from_kickoffs` takes the half's own kick-off to be the first one, when it is within
 PERIOD_START_S of the half's first frame (`experiments/halves.py` puts a half's start
-within 2.6 min of the whistle on 7 known games). Every other kick-off is a goal for the
-team that did not kick it. `link_goals` then names the shot each goal came from, when
+within 2.6 min of the whistle on 7 known games), and warns when that one is later than
+OWN_KICKOFF_LATEST_S, since a half's own has not been found later and a restart after an
+early goal looks the same. Every other kick-off is a goal for the team that did not kick
+it. `link_goals` then names the shot each goal came from, when
 the shot rule found one: the scorers' last shot within GOAL_LOOKBACK_S before the
 kick-off, and after the one before. That shot's outcome becomes a goal.
 
@@ -63,6 +65,13 @@ HALF_BACK_SHARE = 0.5
 MERGE_S = 60.0
 # The half's own kick-off is the first one within this of the half's first frame.
 PERIOD_START_S = 300.0
+# A half's own kick-off has never been found later than this after its first frame: the
+# half's start is placed within 2.6 min of the whistle (`experiments/halves.py`, 7 games),
+# and Woodbridge's found ones are 8 s and 139 s in (wbr, wbt; no goal on any game with a
+# found kick-off is earlier than 1265 s into its half). A kick-off found between this and
+# PERIOD_START_S is still taken for the half's own, so the goal count does not move, but
+# it may have followed a goal, and `goals_from_kickoffs` says so.
+OWN_KICKOFF_LATEST_S = 160.0
 # How long before its kick-off a goal's shot can be. Woodbridge's kick-offs came 16-33 s
 # after the scoreboard changed.
 GOAL_LOOKBACK_S = 60.0
@@ -209,7 +218,16 @@ def goals_from_kickoffs(
     warnings = []
     later = list(kickoffs)
     if later and later[0].timestamp_s - half_start_s <= PERIOD_START_S:
-        later = later[1:]
+        first, later = later[0], later[1:]
+        into = first.timestamp_s - half_start_s
+        if into > OWN_KICKOFF_LATEST_S:
+            # Dropped as the half's own, as before. But a half's own has not been found
+            # this late, so it may be the restart after a goal, which is then not counted.
+            warnings.append(
+                f'The kick-off at {_clock(first.timestamp_s)}, {into:.0f} s into the half, was '
+                "taken for the half's own, but a half's own has not been found this late. If a "
+                'goal came before it, that goal is not counted.'
+            )
     goals = []
     for kickoff in later:
         if kickoff.kicking_team is None:

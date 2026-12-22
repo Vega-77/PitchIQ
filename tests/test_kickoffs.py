@@ -17,6 +17,7 @@ from pitchiq.calibration import Calibration
 from pitchiq.events import GOAL, SAVED, SHOT, EventLog, Shot
 from pitchiq.frame_table import FrameRecord, FrameTable
 from pitchiq.kickoffs import (
+    OWN_KICKOFF_LATEST_S,
     PERIOD_START_S,
     Goal,
     Kickoff,
@@ -153,6 +154,32 @@ class TestGoalsFromKickoffs:
 
     def test_a_goal_early_in_a_half_whose_kickoff_was_missed_is_missed_not_invented(self):
         goals, _ = goals_from_kickoffs([Kickoff(200.0, 205.0, TEAM_A)], half_start_s=0.0)
+        assert goals == []
+
+    def test_a_dropped_kickoff_too_late_to_be_the_halfs_own_is_said_aloud(self):
+        """A restart after a goal in the first minutes looks like the half's own. The goal
+        count stays as it was, but a half's own has never been found this late, so the
+        report says one goal may be missing instead of dropping it with no word."""
+        goals, warnings = goals_from_kickoffs([Kickoff(200.0, 205.0, TEAM_A)], half_start_s=0.0)
+        assert goals == []
+        assert len(warnings) == 1
+        assert '3:20' in warnings[0] and 'not counted' in warnings[0]
+
+    def test_the_halfs_own_kickoff_where_one_has_been_found_is_dropped_quietly(self):
+        """Woodbridge's found ones are 8 s and 139 s into the half: no warning for them,
+        or every report would be untrustworthy (`trustworthy` is `not warnings`)."""
+        for into in (8.0, 139.0, OWN_KICKOFF_LATEST_S):
+            goals, warnings = goals_from_kickoffs(
+                [Kickoff(1000.0 + into, 1005.0 + into, TEAM_B)], half_start_s=1000.0
+            )
+            assert goals == [] and warnings == [], into
+
+    def test_the_window_is_not_shortened(self):
+        """Kick-offs just inside it are still taken for the half's own, so the count of goals
+        is what it was."""
+        goals, _ = goals_from_kickoffs(
+            [Kickoff(PERIOD_START_S - 1, PERIOD_START_S + 4, TEAM_A)], half_start_s=0.0
+        )
         assert goals == []
 
     def test_a_kickoff_nobody_can_be_named_for_is_not_a_goal(self):
