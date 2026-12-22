@@ -15,13 +15,14 @@ Design notes, measurements and history: `docs/design/identity.md`.
 from __future__ import annotations
 
 import math
+import os
 import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from .frame_table import FrameTable
-from .teams import UNKNOWN
+from .teams import TEAM_A, TEAM_B, UNKNOWN
 
 # Tracks separated by more than this in time are not merged on proximity alone —
 # a player can cross a lot of ground in two seconds.
@@ -58,6 +59,31 @@ CLEAR_SIGHTINGS_SHARE = 0.75
 
 # Clusters holding fewer sightings than this are noise, not people.
 MIN_CLUSTER_SIGHTINGS = 20
+
+# The team veto (`merge_tracks(confident_sightings=...)`, switched on by PIQ_TEAM_VETO=1):
+# a track is "confident" about its team from this many sightings (one second at the map's
+# 30 fps). Chosen on two dev halves, wb1 and pi2, and not tuned elsewhere.
+CONFIDENT_SIGHTINGS = 30
+
+# A cluster has a confident team when this share of its confident sightings is one team's.
+CONFIDENT_SHARE = 0.9
+
+
+def team_veto_sightings() -> int | None:
+    """`CONFIDENT_SIGHTINGS` when PIQ_TEAM_VETO=1, else None (the veto is off, as it always was)."""
+    return CONFIDENT_SIGHTINGS if os.environ.get('PIQ_TEAM_VETO', '0') == '1' else None
+
+
+def _confident_team(counts: list[int]) -> str | None:
+    """The team holding `CONFIDENT_SHARE` of a cluster's confident sightings [team_a, team_b],
+    or None when it has too few of them or neither team has that share."""
+    total = counts[0] + counts[1]
+    if total <= 0:
+        return None
+    for index, team in enumerate((TEAM_A, TEAM_B)):
+        if counts[index] >= CONFIDENT_SHARE * total:
+            return team
+    return None
 
 
 @dataclass
@@ -226,6 +252,7 @@ def merge_tracks(
     colours: dict[int, list] | None = None,
     min_sightings: int = MIN_CLUSTER_SIGHTINGS,
     is_player=None,
+    confident_sightings: int | None = None,
 ) -> list[PlayerCluster]:
     """Group tracks into clusters that are probably one player each.
 
@@ -246,6 +273,14 @@ def merge_tracks(
     otherwise the team is UNKNOWN. The 75% was fitted on the 51 such clusters of four
     halves, wbt1, wbt2 and wb1 (Woodbridge) and pi2 (Piscataway, 31 of the 51); no other
     set has checked it.
+
+    `confident_sightings` (None: off, the behaviour before it existed) refuses a join of two
+    clusters that each already have a confident team when the teams differ, so a short track
+    of no known team cannot bridge two teams. A track is confident from that many sightings;
+    a cluster's confident team is the one holding `CONFIDENT_SHARE` of its confident
+    sightings. Then a cluster's team is also taken from its confident tracks only, so a
+    brief wrong label does not count. Only whole clusters are compared, never just the two
+    tracks that touch. Measured on wb1 and pi2 only (`PIQ_TEAM_VETO`, `team_veto_sightings`).
     """
     spans = track_spans(table, colours)
     if is_player is not None:
@@ -272,6 +307,20 @@ def merge_tracks(
     # below, which cost about eight seconds on a fifteen-second clip.
     seen_frames: dict[int, set[int]] = {s.track_id: set(s.frames) for s in ordered}
 
+    def is_confident(span: TrackSpan) -> bool:
+        return (
+            confident_sightings is not None
+            and span.sightings >= confident_sightings
+            and table.team_of(span.track_id) in (TEAM_A, TEAM_B)
+        )
+
+    # Per cluster: sightings of its confident tracks, [team_a, team_b]. Unused when off.
+    confident: dict[int, list[int]] = {s.track_id: [0, 0] for s in ordered}
+    if confident_sightings is not None:
+        for s in ordered:
+            if is_confident(s):
+                confident[s.track_id][0 if table.team_of(s.track_id) == TEAM_A else 1] = s.sightings
+
     for index, span in enumerate(ordered):
         for other in ordered[index + 1 :]:
             if other.first_s - span.last_s > MAX_BRIDGE_S:
@@ -286,9 +335,19 @@ def merge_tracks(
                 continue
             if not _can_merge(span, other):
                 continue
+            if confident_sightings is not None:
+                team_a, team_b = (
+                    _confident_team(confident[root_a]),
+                    _confident_team(confident[root_b]),
+                )
+                if team_a is not None and team_b is not None and team_a != team_b:
+                    continue  # two people of opposite teams, however short the link between
             parent[root_b] = root_a
             members[root_a].extend(members.pop(root_b))
             seen_frames[root_a] |= seen_frames.pop(root_b)
+            gone = confident.pop(root_b)
+            confident[root_a][0] += gone[0]
+            confident[root_a][1] += gone[1]
 
     clusters: list[PlayerCluster] = []
     for cluster_id, (root, group) in enumerate(sorted(members.items())):
@@ -299,6 +358,8 @@ def merge_tracks(
         colours_seen = [s.colour for s in group if s.colour is not None]
         known = [(table.team_of(s.track_id), s.sightings) for s in group]
         known = [(t, n) for t, n in known if t != UNKNOWN]
+        if confident_sightings is not None:
+            known = [(table.team_of(s.track_id), s.sightings) for s in group if is_confident(s)]
 
         clusters.append(
             PlayerCluster(

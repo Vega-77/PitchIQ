@@ -17,10 +17,12 @@ import pytest
 
 from pitchiq.frame_table import FrameRecord, FrameTable
 from pitchiq.identity import (
+    CONFIDENT_SIGHTINGS,
     MAX_BRIDGE_S,
     cluster_of_track,
     fragmentation,
     merge_tracks,
+    team_veto_sightings,
     track_spans,
 )
 from pitchiq.teams import TEAM_A, TEAM_B, UNKNOWN
@@ -411,3 +413,139 @@ class TestOutput:
 
     def test_an_empty_table_is_not_an_error(self):
         assert merge_tracks(FrameTable(fps=FPS, frame_width=1, frame_height=1)) == []
+
+
+class TestTeamVeto:
+    """`merge_tracks(confident_sightings=30)`: no join of two clusters that each have a confident
+    team when the teams differ, judged on whole clusters (PIQ_TEAM_VETO=1 turns it on)."""
+
+    C = CONFIDENT_SIGHTINGS
+
+    def bridge_frames(self):
+        """Track 1 (40 frames), a 10-frame track 2 after it, track 3 (40 frames) after that.
+        1 and 3 are more than two seconds apart, so only track 2 can link them."""
+        return combine(
+            run_of(1, 0, 40, step=0.0),
+            run_of(2, 45, 10, step=0.0),
+            run_of(3, 100, 40, step=0.0),
+        )
+
+    def ids(self, clusters):
+        return sorted(sorted(c.track_ids) for c in clusters)
+
+    def test_without_the_veto_a_short_unknown_track_bridges_two_teams(self):
+        teams = {1: TEAM_A, 3: TEAM_B}
+        clusters = merge_tracks(table(self.bridge_frames(), teams), min_sightings=5)
+        assert self.ids(clusters) == [[1, 2, 3]]
+
+    def test_the_bridge_through_an_unknown_track_is_refused(self):
+        """The link 2 -> 3 is an unknown track against a team B one, so only the whole cluster
+        {1, 2} (team A through track 1) can refuse it."""
+        teams = {1: TEAM_A, 3: TEAM_B}
+        clusters = merge_tracks(
+            table(self.bridge_frames(), teams), min_sightings=5, confident_sightings=self.C
+        )
+        assert self.ids(clusters) == [[1, 2], [3]]
+        assert {c.team for c in clusters} == {TEAM_A, TEAM_B}
+
+    def test_a_direct_join_of_confident_opposite_teams_is_refused(self):
+        frames = combine(run_of(1, 0, 40, step=0.0), run_of(2, 45, 40, step=0.0))
+        teams = {1: TEAM_A, 2: TEAM_B}
+        merged = merge_tracks(table(frames, teams), min_sightings=5)
+        refused = merge_tracks(table(frames, teams), min_sightings=5, confident_sightings=self.C)
+        assert len(merged) == 1 and len(refused) == 2
+
+    def test_two_confident_tracks_of_the_same_team_still_join(self):
+        frames = combine(run_of(1, 0, 40, step=0.0), run_of(2, 45, 40, step=0.0))
+        clusters = merge_tracks(
+            table(frames, {1: TEAM_A, 2: TEAM_A}), min_sightings=5, confident_sightings=self.C
+        )
+        assert self.ids(clusters) == [[1, 2]] and clusters[0].team == TEAM_A
+
+    def test_a_brief_wrong_label_does_not_split_a_player(self):
+        """Ten frames of the other team in the middle of one player: under a second, so not
+        confident, so neither a veto nor a vote."""
+        frames = combine(
+            run_of(1, 0, 60, step=0.0),
+            run_of(2, 65, self.C - 1, step=0.0),
+            run_of(3, 110, 60, step=0.0),
+        )
+        teams = {1: TEAM_A, 2: TEAM_B, 3: TEAM_A}
+        clusters = merge_tracks(table(frames, teams), min_sightings=5, confident_sightings=self.C)
+        assert self.ids(clusters) == [[1, 2, 3]] and clusters[0].team == TEAM_A
+
+    def test_the_brief_wrong_label_is_not_the_cluster_team_either(self):
+        """A cluster of one short wrong-team track and one confident track takes the confident
+        track's team even when the short ones outnumber it, as fragments."""
+        parts = [run_of(1, 0, 40, step=0.0)]
+        teams = {1: TEAM_A}
+        for track_id in (2, 3, 4):
+            parts.append(run_of(track_id, 45 * (track_id - 1), 5, step=0.0))
+            teams[track_id] = TEAM_B
+        clusters = merge_tracks(
+            table(combine(*parts), teams), min_sightings=5, confident_sightings=self.C
+        )
+        assert len(clusters) == 1 and clusters[0].team == TEAM_A
+
+    def test_unknown_tracks_join_each_other_and_stay_unknown(self):
+        frames = combine(run_of(1, 0, 40, step=0.0), run_of(2, 45, 40, step=0.0))
+        for veto in (None, self.C):
+            clusters = merge_tracks(table(frames), min_sightings=5, confident_sightings=veto)
+            assert self.ids(clusters) == [[1, 2]] and clusters[0].team == UNKNOWN
+
+    def test_a_goalkeeper_joins_its_own_team_as_before(self):
+        """A keeper is a team-labelled track like any other: the same clusters either way."""
+        frames = combine(
+            run_of(1, 0, 40, step=0.0),
+            run_of(2, 45, 40, step=0.0),
+            run_of(3, 0, 80, x0=900.0, step=0.0),
+        )
+        teams = {1: TEAM_B, 2: TEAM_B, 3: TEAM_A}
+        off = merge_tracks(table(frames, teams), min_sightings=5)
+        on = merge_tracks(table(frames, teams), min_sightings=5, confident_sightings=self.C)
+        assert [(c.track_ids, c.team) for c in off] == [(c.track_ids, c.team) for c in on]
+
+    def test_a_referee_dropped_by_is_player_is_still_dropped(self):
+        frames = combine(run_of(1, 0, 40, step=0.0), run_of(2, 45, 40, step=0.0))
+        teams = {1: TEAM_A, 2: UNKNOWN}
+        for veto in (None, self.C):
+            clusters = merge_tracks(
+                table(frames, teams),
+                min_sightings=5,
+                is_player=lambda track_id: track_id != 2,
+                confident_sightings=veto,
+            )
+            assert self.ids(clusters) == [[1]]
+
+    def test_off_is_the_behaviour_before_it_existed(self, monkeypatch):
+        monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
+        assert team_veto_sightings() is None
+        teams = {1: TEAM_A, 3: TEAM_B}
+        plain = merge_tracks(table(self.bridge_frames(), teams), min_sightings=5)
+        explicit = merge_tracks(
+            table(self.bridge_frames(), teams), min_sightings=5, confident_sightings=None
+        )
+        assert [(c.track_ids, c.team, c.sightings) for c in plain] == [
+            (c.track_ids, c.team, c.sightings) for c in explicit
+        ]
+        monkeypatch.setenv('PIQ_TEAM_VETO', '0')
+        assert team_veto_sightings() is None
+
+    def test_the_switch_turns_it_on_only_when_it_is_one(self, monkeypatch):
+        monkeypatch.setenv('PIQ_TEAM_VETO', '1')
+        assert team_veto_sightings() == CONFIDENT_SIGHTINGS
+        monkeypatch.setenv('PIQ_TEAM_VETO', 'yes')
+        assert team_veto_sightings() is None
+
+    def test_both_callers_reach_it_through_identify(self, monkeypatch):
+        """`analyse_match` and `analyse_table` both end in `_count`, which calls `_identify`."""
+        from pitchiq.pipeline import MatchReport, _identify
+        from pitchiq.run_timing import Timings
+
+        teams = {1: TEAM_A, 3: TEAM_B}
+        for value, expected in (('0', 1), ('1', 2)):
+            monkeypatch.setenv('PIQ_TEAM_VETO', value)
+            report = MatchReport(source='t', duration_s=0.0, processing_s=0.0)
+            report.timings = Timings()
+            _identify(report, table(self.bridge_frames(), teams), {}, None)
+            assert len(report.clusters) == expected

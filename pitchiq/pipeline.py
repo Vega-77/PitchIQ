@@ -43,7 +43,7 @@ from .coverage import PitchCoverage, coverage_warnings, pitch_coverage
 from .events import EventLog, attach_xg, attacking_end_for, derive_events
 from .frame_table import FrameTable, TrackedFramePass, attach_trajectory
 from .video_io import effective_fps, stride_for_fps, video_info
-from .identity import PlayerCluster, cluster_of_track, merge_tracks
+from .identity import PlayerCluster, cluster_of_track, merge_tracks, team_veto_sightings
 from .keeper import KeeperAssignment, identify_keepers, keeper_reports
 from .kickoffs import find_kickoffs, goals_from_kickoffs, link_goals
 from .touches import TouchSequence, segment_touches
@@ -954,7 +954,12 @@ def _identify(
     # footage — so its cost grows faster than the clip it was measured on, and
     # any projection from a clip to a half is a floor rather than an estimate.
     with report.timings.stage('identity', scaling=SUPERLINEAR):
-        report.clusters = merge_tracks(table, colour_samples, is_player=is_player)
+        report.clusters = merge_tracks(
+            table,
+            colour_samples,
+            is_player=is_player,
+            confident_sightings=team_veto_sightings(),  # PIQ_TEAM_VETO=1; off unless set
+        )
 
     # Each figure gets the best picture the pass cut of any fragment it was
     # built from. The budget runs after, not before: which cluster deserves the
