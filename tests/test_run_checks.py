@@ -62,6 +62,12 @@ def test_alike_halves_pass_and_odd_ones_flag():
     assert c.ok is False and 'the ball in the air' in c.text
 
 
+def test_a_half_with_no_possession_figure_is_not_compared_on_possession():
+    """No holder in a half is a null share, not 0%, and a null is not a difference."""
+    c = rc.halves(half(), half(a=team(poss=None), b=team(poss=None)))[0]
+    assert c.ok is True
+
+
 def test_a_short_half_is_not_compared():
     assert rc.halves(half(minutes=5), half())[0].ok is None
 

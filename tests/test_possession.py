@@ -680,6 +680,15 @@ class TestSummary:
         assert summary.share(TEAM_A) == pytest.approx(2 / 3, abs=0.05)
         assert summary.share(TEAM_B) == pytest.approx(1 / 3, abs=0.05)
 
+    def test_a_run_nobody_held_the_ball_in_has_no_share_not_nought(self):
+        """0.0 for both would print as 0% / 0%, and the merge would weight that into the
+        match; with no live time there is nothing to share."""
+        summary = summarise_possession(states([UNKNOWN] * int(4 * FPS)))
+        assert summary.live_s == 0
+        assert summary.share(TEAM_A) is None
+        assert summary.share(TEAM_B) is None
+        assert summary.summary_line() == 'no possession established'
+
     def test_counts_turnovers(self):
         sequence = [TEAM_A] * int(2 * FPS) + [TEAM_B] * int(2 * FPS) + [TEAM_A] * int(2 * FPS)
         assert summarise_possession(states(sequence)).turnovers == 2

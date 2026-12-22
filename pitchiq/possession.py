@@ -84,10 +84,14 @@ class PossessionSummary:
         """Time with a clear holder. Contested, ball-missing and dead excluded."""
         return self.team_a_s + self.team_b_s
 
-    def share(self, team: str) -> float:
-        """`team`'s share of live time, 0..1."""
+    def share(self, team: str) -> float | None:
+        """`team`'s share of live time, 0..1; None when nobody held the ball at all.
+
+        With no live time there is no share to give: 0.0 would read as a team that never had
+        the ball, and two of them as a 0% / 0% match.
+        """
         if self.live_s <= 0:
-            return 0.0
+            return None
         held = self.team_a_s if team == TEAM_A else self.team_b_s
         return held / self.live_s
 

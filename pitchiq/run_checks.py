@@ -106,10 +106,10 @@ def halves(
         x = r2[k] / r1[k]
         if not 1 / HALF_X <= x <= HALF_X:
             odd.append(f'{k} {x:.2f}x the first half’s')
-    p1 = 100 * h1['teams']['team_a']['possession_pct']
-    p2 = 100 * h2['teams']['team_a']['possession_pct']
-    if abs(p2 - p1) > HALF_POSS_PP:
-        odd.append(f'our possession {p1:.0f}% then {p2:.0f}%')
+    p1, p2 = (h['teams']['team_a']['possession_pct'] for h in (h1, h2))
+    # A half nobody held the ball in has no share to compare.
+    if p1 is not None and p2 is not None and abs(p2 - p1) * 100 > HALF_POSS_PP:
+        odd.append(f'our possession {p1 * 100:.0f}% then {p2 * 100:.0f}%')
     if odd:
         return [
             Check('halves', False, 'the second half is unlike the first: ' + '; '.join(sorted(odd)))

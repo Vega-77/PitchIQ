@@ -75,6 +75,15 @@ def test_a_half_that_did_not_know_stamps_nothing_rather_than_a_guess():
     assert [e['attacking_end'] for e in merged['events']][3] is None
 
 
+def test_a_half_with_no_possession_figure_does_not_pull_the_match_down():
+    """Possession is a share of live time. A half nobody held the ball in has none to give,
+    so the match figure is the other half's, not a mean with a 0%."""
+    first, second = two_halves()
+    first['teams']['team_a']['possession_pct'] = 0.6
+    second['teams']['team_a']['possession_pct'] = None
+    assert merge([first, second])['teams']['team_a']['possession_pct'] == 0.6
+
+
 def test_halves_that_agree_keep_the_one_end():
     """Only ever a single half's report run through the merge: two real halves do not."""
     one = [a_half('first.mp4', 'left', 'right', (0, 2700))]
