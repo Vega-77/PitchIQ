@@ -461,7 +461,7 @@ class Half:
     """The units of one half (fragments, or fragments cut at doubtful linker joins), ready to
     join: start and end places, place in the team's shape, look, number evidence."""
 
-    def __init__(self, tag, numbers_file=None, split=None, fix=True):
+    def __init__(self, tag, numbers_file=None, split=None, fix=True, reid_file=None):
         F0 = load_frags(tag)
         if split is None:
             F = dict(F0, frag=np.arange(len(F0['win'])))
@@ -509,9 +509,10 @@ class Half:
                 k = row.get(int(F['frag'][i]))
                 if k is not None:
                     self.parts[i] = V[k]
-        # re-ID fingerprint per fragment (OSNet, `reid`): mean of its crops' unit vectors
+        # re-ID fingerprint per fragment (OSNet, `reid`, or `reid_file`: ownreid.py's model):
+        # mean of its crops' unit vectors
         self.reid = np.full((n, REID_DIM), np.nan, np.float32)
-        rf = OUT / f'reid_{tag}.npz'
+        rf = Path(reid_file or OUT / f'reid_{tag}.npz')
         if rf.exists():
             z = np.load(rf)
             row = {int(f): k for k, f in enumerate(z['frag'])}
@@ -569,6 +570,7 @@ class Half:
         s0=3.0,
         sv=7.0,
         num_veto=None,
+        reid_cut=None,
     ):
         """Greedy average-linkage joining of fragments seen >= `min_s` into people: same team,
         never two places at once (> `overlap` frames), cost = look / median + place / median
@@ -584,7 +586,13 @@ class Half:
 
         `num_veto` (opt-in, step 4.3) = (peak, weight): never join two people whose pooled
         number beliefs both peak at >= `peak` on read weight >= `weight` but on different
-        numbers. A wrong join costs more than a missed one."""
+        numbers. A wrong join costs more than a missed one.
+
+        `reid_cut` (opt-in, ownreid.py) = share: the re-ID distance that this share of each
+        team's certain strangers (pieces on screen together) come closer than. The 'reid' cue is
+        then w_reid * distance / that cut, and looks further apart than the cut never join. It
+        needs no names, and it puts kits the model tells apart easily and kits it does not on
+        one scale."""
         F = self.F
         ids = [int(i) for i in self.ids if F['n_seen'][i] >= min_s * self.fps]
         G = {}
@@ -664,6 +672,16 @@ class Half:
             np.nanmedian([s['parts'] for s in smp], 0) if smp else np.ones(len(PART_SLOTS))
         )
 
+        cut = {}
+        if reid_cut is not None and 'reid' in cues:
+            for t, gs in by_team.items():
+                gs = [g for g in gs if G[g]['rw'] > 0 and G[g]['kend'] < 0]
+                E = self.reid[gs].astype(np.float64)
+                a, b = F['first'][gs], F['last'][gs]
+                both = np.minimum(b[:, None], b[None]) - np.maximum(a[:, None], a[None])
+                d = (1 - E @ E.T)[np.triu(both > overlap, 1)]
+                cut[t] = float(np.quantile(d, reid_cut)) if len(d) >= 100 else med['reid']
+
         def cost(a, b):
             if G[a]['kend'] >= 0 and G[a]['kend'] == G[b]['kend']:
                 return 0.0  # one keeper per goal: every keeper piece there is the same person
@@ -683,7 +701,10 @@ class Half:
                 d = p['parts'] / med['parts']
                 c += w_parts * (np.nanmean(d) if np.isfinite(d).any() else 1.0)
             if 'reid' in cues:
-                c += w_reid * (p['reid'] / med['reid'] if np.isfinite(p['reid']) else 1.0)
+                far = cut.get(G[a]['team'], med['reid'])
+                if cut and p['reid'] > far:
+                    return np.inf
+                c += w_reid * (p['reid'] / far if np.isfinite(p['reid']) else 1.0)
             if 'last' in cues:
                 c += w_last * self._impossible(G[a]['ends'], G[b]['ends'], last_s, s0, sv)
             return c
@@ -695,7 +716,9 @@ class Half:
             for i, a in enumerate(gs):
                 for b in gs[i + 1 :]:
                     if G[a]['kend'] == G[b]['kend'] and apart(a, b):
-                        heap.append((cost(a, b), a, b))
+                        c = cost(a, b)
+                        if c <= thr:
+                            heap.append((c, a, b))
         heapq.heapify(heap)
         nxt_id = max(keys) + 1 if keys else 0
         while heap:
@@ -724,7 +747,9 @@ class Half:
             alive -= {a, b}
             for o in list(alive):
                 if G[o]['team'] == A['team'] and G[o]['kend'] == A['kend'] and apart(nxt_id, o):
-                    heapq.heappush(heap, (cost(nxt_id, o), nxt_id, o))
+                    c = cost(nxt_id, o)
+                    if c <= thr:
+                        heapq.heappush(heap, (c, nxt_id, o))
             alive.add(nxt_id)
             nxt_id += 1
         person = np.full(len(F['win']), -1)
