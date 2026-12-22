@@ -244,8 +244,11 @@ def run(
     return _write(tag, parts, f0, f1, fps, lo, hi, t0, out)
 
 
-def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None):
-    """The half's table from its windows' results (in window order), saved."""
+def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
+    """The half's table from its windows' results (in window order), saved. `atomic` (the
+    dynamic pool): written to `<name>.part.npz` and renamed, so a stop, a full disk or a restart
+    mid-write leaves no half-written `<name>.npz` for a later run to take as finished, and a
+    file already there (a broken one: a whole one is skipped before the map) is replaced."""
     kit = np.stack([p[3] for p in parts])
     side_x = np.stack([p[4] for p in parts])
     swap, side_ok = align(kit, side_x)
@@ -263,8 +266,26 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None):
     out.mkdir(parents=True, exist_ok=True)
     name = tag if (lo, hi) == (f0, f1) else f'{tag}_{lo}_{hi}'
     path = out / f'{name}.npz'
-    if out != OUT and path.exists():
+    if out != OUT and path.exists() and not atomic:
         raise SystemExit(f'{path} exists: --out only writes new files')
+    target = path.with_name(path.stem + '.part.npz') if atomic else path
+    try:
+        _save(target, cols, parts, kit, side_x, swap, side_ok, fps, tag)
+        if atomic:
+            os.replace(target, path)
+    except BaseException:
+        if atomic:
+            target.unlink(missing_ok=True)
+        raise
+    print(
+        '%s: %d dots, %d windows, %d swapped, %d side disagreements, %.0f s -> %s'
+        % (tag, len(cols['f']), len(parts), swap.sum(), (~side_ok).sum(), time.time() - t0, path),
+        flush=True,
+    )
+    return path
+
+
+def _save(path, cols, parts, kit, side_x, swap, side_ok, fps, tag):
     np.savez_compressed(
         path,
         **cols,
@@ -279,12 +300,46 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None):
         length_m=float(_pitch_size(tag)[0]),
         width_m=float(_pitch_size(tag)[1]),
     )
-    print(
-        '%s: %d dots, %d windows, %d swapped, %d side disagreements, %.0f s -> %s'
-        % (tag, len(cols['f']), len(parts), swap.sum(), (~side_ok).sum(), time.time() - t0, path),
-        flush=True,
-    )
-    return path
+
+
+def _complete(path: Path, spans) -> bool:
+    """Whether `path` is a finished map of exactly these windows: a zip that opens (a cut-off
+    one has no directory at its end) and holds the table and the windows it was made from."""
+    try:
+        with np.load(path) as z:
+            names = set(z.files)
+            if not {'f', 'x', 'y', 'swap', 'win_lo', 'win_hi', 'kit_lab'} <= names:
+                return False
+            return list(z['win_lo']) == [a for a, _ in spans] and list(z['win_hi']) == [
+                b for _, b in spans
+            ]
+    except Exception:  # missing, cut off, not a zip, unreadable
+        return False
+
+
+def _cache_needed(tag: str) -> bool:
+    """Whether player_lab.feature_cache(tag) will have to build the 4.9 GB unpacked copy now
+    (the same test it makes: the features exist and the copy is missing or older)."""
+    from pitchiq.experiments import player_lab
+
+    path, raw = player_lab._paths(tag)['feat'], player_lab.feature_map_path(tag)
+    if not path.exists():
+        return False
+    return not (raw.exists() and raw.stat().st_mtime >= path.stat().st_mtime)
+
+
+def _run_log(path):
+    """A function that appends a line to the run's run.log, in the form Run.say writes it."""
+    if not path:
+        return print
+
+    def say(text: str) -> None:
+        print(text, flush=True)
+        line = f'{time.strftime("%H:%M")}  {text}'
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(f'{time.strftime("%Y-%m-%d")} {line}\n')
+
+    return say
 
 
 class _ProcWorker:
@@ -344,43 +399,76 @@ def _serve(conn):
                 _W.clear()
                 _init(tag)
             conn.send(('ok', _one((lo, hi))))
+        except MemoryError:  # not a bug in the window: the PC was full. Die as if killed, so the
+            # scheduler puts the window back and waits (after the traceback, for the log).
+            traceback.print_exc()
+            sys.stderr.flush()
+            os._exit(1)
         except Exception:  # a bug in a window: said, not retried
             conn.send(('error', traceback.format_exc()))
 
 
-def ball_reserve(peak_gb: float, started: float, wait_s: float = 180.0, every_s: float = 10.0):
+BALL_MARK = 'pitchiq.balltrack.ball17'
+
+
+def ball_tree_gb() -> tuple[bool, float]:
+    """(whether the ball step is running, GB of commit its processes hold). Its steps start
+    children whose own command line names ball17 as well (`ball17 _fit`, `ball17 _bridge`), and
+    those are also the children of the process that started them: each process is counted once."""
+    import psutil
+
+    held: dict[int, int] = {}
+    found = False
+    for p in psutil.process_iter(['cmdline']):
+        try:
+            if BALL_MARK not in ' '.join(p.info['cmdline'] or ()):
+                continue
+            found = True
+            tree = (p, *p.children(recursive=True))
+        except psutil.Error:
+            continue
+        for q in tree:
+            if q.pid in held:
+                continue
+            try:
+                held[q.pid] = q.memory_info().vms
+            except psutil.Error:  # it ended between the listing and the reading
+                continue
+    return found, sum(held.values()) / 2**30
+
+
+def ball_reserve(
+    peak_gb: float,
+    started: float,
+    wait_s: float = 180.0,
+    every_s: float = 10.0,
+    read=ball_tree_gb,
+    clock=time.monotonic,
+):
     """A function giving the commit the ball step may still grow into: its peak less what its
     process tree holds now. Before the ball's process is first seen, the whole peak for
     `wait_s`; once it was seen and is gone, nothing. Read at most every `every_s`."""
-    import psutil
-
-    last = [0.0, peak_gb]
+    last = [float('-inf'), peak_gb]
     seen = [False]
 
     def reserve() -> float:
         if peak_gb <= 0:
             return 0.0
-        if time.monotonic() - last[0] < every_s:
+        if clock() - last[0] < every_s:
             return last[1]
-        last[0] = time.monotonic()
-        used, found = 0.0, False
-        for p in psutil.process_iter(['cmdline']):
-            try:
-                if 'pitchiq.balltrack.ball17' not in ' '.join(p.info['cmdline'] or ()):
-                    continue
-                found = True
-                for q in (p, *p.children(recursive=True)):
-                    used += q.memory_info().vms / 2**30
-            except psutil.Error:
-                continue
+        last[0] = clock()
+        found, used = read()
         seen[0] = seen[0] or found
         if found:
             last[1] = max(0.0, peak_gb - used)
         else:
-            last[1] = 0.0 if seen[0] or time.monotonic() - started > wait_s else peak_gb
+            last[1] = 0.0 if seen[0] or clock() - started > wait_s else peak_gb
         return last[1]
 
     return reserve
+
+
+FEATURE_CACHE_GB = 5.0  # commit of building one half's unpacked features (measured 4.9 GB)
 
 
 def run_dynamic(
@@ -393,9 +481,13 @@ def run_dynamic(
     lo: int | None = None,
     hi: int | None = None,
     out: Path | None = None,
+    run_log=None,
 ):
     """Every window of every half in one pool whose size follows free commit (pitchiq.mapsched).
-    A half is written as soon as its last window is in. The output is the one `run` makes."""
+    A half is written as soon as its last window is in (to a temporary name, then renamed), and
+    a half whose file is already complete is left alone, so a run that stopped resumes with
+    what is left. The output is the one `run` makes. `run_log`: a run.log that also gets what
+    the pool says (starts, deaths, waiting for room)."""
     import multiprocessing as mp
     from dataclasses import replace
 
@@ -408,19 +500,39 @@ def run_dynamic(
         raise SystemExit(f'{tags} are not one game: one pool needs one video')
     if videos != {None}:
         os.environ['PIQ_VIDEO'] = videos.pop()
-    plans, tasks = {}, []
+    say = _run_log(run_log)
+    policy = replace(policy or mapsched.Policy(), max_workers=max(1, procs))
+    free = free_gb or mapsched.free_commit_gb
+    reserve = ball_reserve(ball_peak_gb, time.monotonic())
+    outdir = Path(out) if out else OUT
+    plans, tasks, paths = {}, [], {}
     t0 = time.time()
+    todo = []
     for tag in tags:
-        camera.ensure(tag)
         plans[tag] = _plan(tag, win_s, lo, hi)
-        print(
-            tag, 'frames', plans[tag][3], plans[tag][4], len(plans[tag][5]), 'windows', flush=True
-        )
+        f0, f1, _, lo_, hi_, spans = plans[tag]
+        print(tag, 'frames', lo_, hi_, len(spans), 'windows', flush=True)
+        name = tag if (lo_, hi_) == (f0, f1) else f'{tag}_{lo_}_{hi_}'
+        if _complete(outdir / f'{name}.npz', spans):
+            print(f'{tag}: {outdir / (name + ".npz")} is complete: not mapped again', flush=True)
+            paths[tag] = outdir / f'{name}.npz'
+        else:
+            todo.append(tag)
+    for tag in todo:  # one half at a time, each only when its 4.9 GB fit beside the ball
+        camera.ensure(tag)
+        if _cache_needed(tag):
+            mapsched.wait_for_room(
+                FEATURE_CACHE_GB + policy.margin_gb,
+                FEATURE_CACHE_GB + policy.force_margin_gb,
+                free,
+                reserve,
+                policy.first_wait_s,
+                say,
+            )
         if player_lab.feature_cache(tag) is None:
             print(f'WARNING: {tag} has no player features: the map links without them', flush=True)
         tasks += [(tag, a, b) for a, b in plans[tag][5]]
-    got = {t: {} for t in tags}
-    paths = {}
+    got = {t: {} for t in todo}
 
     def on_result(task, r):
         tag, lo, _ = task
@@ -429,20 +541,20 @@ def run_dynamic(
         if len(got[tag]) == len(plans[tag][5]):
             f0, f1, fps, lo_, hi_, spans = plans[tag]
             paths[tag] = _write(
-                tag, [got[tag][a] for a, _ in spans], f0, f1, fps, lo_, hi_, t0, out
+                tag, [got[tag][a] for a, _ in spans], f0, f1, fps, lo_, hi_, t0, outdir, atomic=True
             )
 
-    ctx = mp.get_context('spawn')
-    policy = replace(policy or mapsched.Policy(), max_workers=max(1, procs))
-    mapsched.Scheduler(
-        tasks,
-        lambda: _ProcWorker(ctx),
-        free_gb=free_gb or mapsched.free_commit_gb,
-        reserve_gb=ball_reserve(ball_peak_gb, time.monotonic()),
-        policy=policy,
-        log=lambda s: print(s, flush=True),
-        on_result=on_result,
-    ).run()
+    if tasks:
+        ctx = mp.get_context('spawn')
+        mapsched.Scheduler(
+            tasks,
+            lambda: _ProcWorker(ctx),
+            free_gb=free,
+            reserve_gb=reserve,
+            policy=policy,
+            log=say,
+            on_result=on_result,
+        ).run()
     return paths
 
 
@@ -470,6 +582,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help='--dynamic: the ball step`s peak commit, kept free while it runs (process_match)',
     )
+    ap.add_argument(
+        '--run-log', type=Path, help='--dynamic: a run.log that also gets what the pool says'
+    )
     ap.add_argument('--win-s', type=float, default=180.0)
     ap.add_argument(
         '--out', type=Path, help='write the table to this folder (new files only), not stats/map'
@@ -490,7 +605,10 @@ def main(argv=None):
     if a.dynamic:
         if (a.lo is not None or a.hi is not None) and len(a.tag) > 1:
             raise SystemExit('--lo and --hi are for one half')
-        run_dynamic(a.tag, a.procs, a.win_s, a.ball_reserve_gb, lo=a.lo, hi=a.hi, out=a.out)
+        run_dynamic(
+            a.tag, a.procs, a.win_s, a.ball_reserve_gb, lo=a.lo, hi=a.hi, out=a.out,
+            run_log=a.run_log,
+        )  # fmt: skip
         return
     if len(a.tag) > 1:
         raise SystemExit('more than one half needs --dynamic')

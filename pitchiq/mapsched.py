@@ -11,8 +11,10 @@ is charged, the number that ran this PC out of memory before; not free RAM) ever
   covers one more worker plus `margin_gb`;
 * a worker that has finished a window is retired, not given the next one, when free commit
   is under `low_gb` (the workers left finish what they hold; one is always kept);
-* a worker that dies (killed, out of memory) puts its window back and holds the pool at what
-  is still alive for `cooldown_s`; a window that kills `max_tries` workers stops the run;
+* a worker that dies (killed, out of memory, a MemoryError in its window) puts its window back
+  and starts nothing for `cooldown_s`; a window that kills `max_tries` workers stops the run;
+* the first worker may start with less room after `first_wait_s`, once, and only with
+  `force_margin_gb` to spare; with less it keeps waiting and says so every `note_every_s`;
 * one pool takes the windows of every half, in order.
 
 Nothing here touches the numbers: a window is the same function of the same inputs whichever
@@ -72,10 +74,45 @@ class Policy:
     cooldown_s: float = 300.0  # after a death: no growth, then back to max_workers
     max_tries: int = 3  # worker deaths one window may cause before the run stops
     first_wait_s: float = 1800.0  # how long the first worker waits for room before it goes anyway
+    # The least room that first worker needs even then: what it adds (each_gb) plus 1 GB. Less
+    # would leave the PC at zero commit (3 GB free less 2.3 leaves 0.7), and the next allocation
+    # anywhere, the game's included, fails. With less room it keeps waiting, and says so.
+    force_margin_gb: float = 1.0
+    note_every_s: float = 600.0  # how often a pool with no worker says it is still waiting
 
 
 class SchedulerError(RuntimeError):
     pass
+
+
+def wait_for_room(
+    need_gb: float,
+    least_gb: float,
+    free_gb=free_commit_gb,
+    reserve_gb=lambda: 0.0,
+    wait_s: float = 1800.0,
+    note=print,
+    note_every_s: float = 600.0,
+    sleep=time.sleep,
+    clock=time.monotonic,
+    poll_s: float = 5.0,
+) -> float:
+    """Block until free commit less the ball's reserve is `need_gb`; after `wait_s` until it is
+    `least_gb` (the same rule as the pool's first worker). It never gives up and never raises:
+    a PC that stays full is waited out, and the wait is said every `note_every_s`. Seconds waited."""
+    t0 = last = clock()
+    while True:
+        room = free_gb() - reserve_gb()
+        now = clock()
+        if room >= need_gb or (now - t0 >= wait_s and room >= least_gb):
+            return now - t0
+        if now - last >= note_every_s:
+            last = now
+            note(
+                f'map sched: waiting for {need_gb:.1f} GB of room ({least_gb:.1f} GB after '
+                f'{wait_s / 60:.0f} min), {room:.1f} GB now'
+            )
+        sleep(poll_s)
 
 
 class Scheduler:
@@ -89,12 +126,15 @@ class Scheduler:
         clock=time.monotonic,
         log=print,
         on_result=None,
+        note=None,
     ):
         self.pending = collections.deque(tasks)
         self.total = len(self.pending)
         self.spawn, self.free_gb, self.reserve_gb = spawn, free_gb, reserve_gb
         self.p = policy or Policy()
         self.clock, self.log, self.on_result = clock, log, on_result
+        self.note = note or log  # where "still waiting for room" goes (the run log, when given)
+        self.last_note = clock()
         self.workers: list = []
         self.results: dict = {}
         self.tries: dict = collections.Counter()
@@ -188,10 +228,22 @@ class Scheduler:
             self.cap = self.p.max_workers
         if len(self.workers) >= min(self.cap, self.p.max_workers):
             return
-        fits = room >= self.p.each_gb + self.p.margin_gb
-        # the first worker may not wait for ever: it goes (as the old fixed pool did) after a time
-        first = not self.workers and now - self.t0 >= self.p.first_wait_s
-        if not (fits or first) or now < self.cooldown_until and self.workers:
+        if now < self.cooldown_until:  # after a death nothing starts, a first worker included
+            return
+        need = self.p.each_gb + self.p.margin_gb
+        fits = room >= need
+        # The pool's first worker may not wait for ever: after first_wait_s it goes with less
+        # (as the old fixed pool did), but never with less than force_margin_gb to spare, and at
+        # most once: `started` counts it, so a later death does not bring this rule back.
+        least = self.p.each_gb + self.p.force_margin_gb
+        forced = (
+            not fits
+            and self.started == 0
+            and now - self.t0 >= self.p.first_wait_s
+            and room >= least
+        )
+        if not (fits or forced):
+            self._say_waiting(now, room, need, least)
             return
         w = self.spawn()
         w.started_at = now
@@ -199,8 +251,24 @@ class Scheduler:
         w.start_task(w.task)
         self.workers.append(w)
         self.started += 1
-        why = '' if fits else ' (no room, waited long enough)'
+        self.last_note = now
+        why = '' if fits else ' (little room, waited long enough)'
         self.log(f'map sched: worker {len(self.workers)} started, {room:.1f} GB of room{why}')
+
+    def _say_waiting(self, now: float, room: float, need: float, least: float) -> None:
+        """A pool with no worker running that cannot start one says so every note_every_s."""
+        if self.workers or now - self.last_note < self.p.note_every_s:
+            return
+        self.last_note = now
+        first = (
+            f', or {least:.1f} GB once {self.p.first_wait_s / 60:.0f} min have passed'
+            if self.started == 0
+            else ''
+        )
+        self.note(
+            f'map sched: no map process is running and {room:.1f} GB of room is too little '
+            f'(it needs {need:.1f} GB{first}); {len(self.pending)} windows wait'
+        )
 
     def _stop_all(self) -> None:
         for w in self.workers:

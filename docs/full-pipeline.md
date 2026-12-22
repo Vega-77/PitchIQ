@@ -58,9 +58,6 @@ Environment it reads:
   (section 4). Off by default.
 - `PIQ_BALL_PEAK_GB`: the ball step's peak commit the dynamic pool keeps free while it runs
   (default 12.5, measured on wbt and wbr).
-- `PIQ_EARLY_HANDOFF=1`: earlier hand-offs between the passes (section 3a). Off by default.
-  `PIQ_PACK_GB` (6) and `PIQ_PASS_START_GB` (15) are the commit it asks for before the feature
-  pack and before the second pass starts.
 - `PIQ_SITE`: site URL for pin links.
 - `PIQ_HALF_WORKERS`: ball detector processes in the pass (default 12).
 
@@ -246,22 +243,6 @@ runs while the panoramas are made and the coach pins, and the shipped chain wait
 - **Priority.** The early pass runs below normal priority, so the panoramas, the upload and the calibration keep the processor. Its children inherit that priority.
 - **The go file.** The camera step writes `ship_<h1>` once the camera passes its checks (`go`). That also lifts the pass and its children back to normal priority.
 - **The second half.** When everything but the shipped chain is done, the pass writes `half/<tag>/early.done`. By then its detector, players and classifier have finished, and the players' networks are freed from the GPU. The second half's pass then starts with `--after ship_<h2>`. That file is written only when the first half's pass ends, because two halves' shipped chains at once ran Windows out of commit (`flight_scan`). If the first pass ends before writing `early.done`, the second starts in `step_pass` as before.
-- **Earlier hand-offs (`PIQ_EARLY_HANDOFF=1`, off by default).** `early.done` waited for the
-  feature pack (`player_lab.features`: the half's features compressed into `<tag>_feat.npz`,
-  216-228 s on Woodbridge, which nothing after the pass needs before the map). With the switch
-  on, `half.py` (a) frees the players' networks from the GPU as soon as the last chunk's
-  features are done, (b) merges the detections, then packs the features in a thread of its own,
-  and (c) writes `early.done` once the detector has exited, every piece is classified and the
-  detections are merged, with the pack possibly still running. The pack starts only when free
-  commit covers `PIQ_PACK_GB` (6) plus 3 GB, and `process_match` starts the second half's pass
-  only when it covers `PIQ_PASS_START_GB` (15) plus 3 GB, so the pack and a new detector never
-  meet in too little memory (they would meet at the 51 GB commit limit otherwise). `half.py`
-  joins the pack thread before it says `HALF DONE`, and `_feat.npz` is written whole or not at
-  all (`_save_atomic`), so `passed()` and the map never see half a file. A pass stopped during
-  the pack finds the merged detections and the feature parts and packs again without
-  detecting anything. Saves about 3.6 min between the passes (wbt1: detections merged
-  at 69.7 min, `early.done` at 74.5). It does **not** shorten the end of the second pass: its
-  pack is the tail there, and the pass cannot end before it.
 - **Following and retrying.** `step_pass` follows each early pass like a step it launched, progress bar included. A pass that fails, or ends without `HALF DONE`, gets the usual one retry without `--after`.
 - **When the run stops.** Any early pass still running is ended (`stop_early`), since preflight would refuse the next run beside it. That run resumes it from its marks.
 
@@ -341,8 +322,12 @@ When `<tag>_feat.npz` is missing, it rebuilds it first (`player_lab features`, a
 **One pool that follows memory (`PIQ_MAP_DYNAMIC=1`, off by default).** `python -m
 pitchiq.experiments.wholemap <tag1> <tag2> --dynamic --procs 8 --ball-reserve-gb 12.5`
 (`pitchiq/mapsched.py`). Both halves' windows go into one pool, the first half's first, and
-each half's file is written as soon as its last window is in (so a stopped run resumes
-with the half that is done). Every 3 s the scheduler reads the system's free commit
+each half's file is written as soon as its last window is in, to `<tag>.part.npz` and then
+renamed, so a stop or a full disk never leaves a half-written `<tag>.npz`. A half whose file is
+already complete (it opens and holds the same windows) is not mapped again, so a stopped run
+resumes with the half that is not done. Before any process starts, each half's 4.9 GB unpacked
+feature copy (`<tag>_feat.npy`, if it is missing or old) is built one half at a time, each
+only when free commit less the ball's reserve covers 9 GB (6 GB after 30 min). Every 3 s the scheduler reads the system's free commit
 (`GlobalMemoryStatusEx`, the `FreeVirtualMemory` of `Win32_OperatingSystem`; not free RAM)
 and:
 - starts one more process only if free commit less the ball's reserve and less 2.3 GB for each
@@ -350,15 +335,20 @@ and:
   largest measured commit of one added process: 1.8-2.3 GB, wbt and wbr run.log; the old
   `MAP_GB` assumed 3.0);
 - keeps the ball's reserve only while the ball runs: `PIQ_BALL_PEAK_GB` (12.5) less what the
-  `pitchiq.balltrack.ball17` process tree holds now, the whole peak until that process is first
-  seen (at most 3 min), nothing once it is gone;
+  `pitchiq.balltrack.ball17` process tree holds now (each process counted once; ball17's
+  `_fit` and `_bridge` children name ball17 in their own command line), the whole peak until
+  that process is first seen (at most 3 min), nothing once it is gone;
 - lets a process that has finished a window go, instead of giving it the next, when less than
   2 GB is free (one process always stays);
-- puts a window back if its process dies, allows no growth for 5 min, stops the run if one
-  window kills 3 processes, and fails at once on a Python error in a window;
-- lets the first process start after 30 min even with too little room, as the fixed pool did.
-It logs every start and retirement and, at the end, the most processes and the least free
-commit seen. Same arrays as the fixed pool; process_match passes `--procs` as the most, so a
+- puts a window back if its process dies (a `MemoryError` in a window makes its process exit,
+  so it counts as a death), starts nothing for 5 min, a pool with no process left included,
+  stops the run if one window kills 3 processes, and fails at once on a Python error in a window;
+- lets the first process start after 30 min with less room than usual, as the fixed pool did,
+  but once, and only when free commit less the reserve covers 2.3 GB plus 1 GB (a worker adds
+  up to 2.3 GB; under that the PC would be left at zero). With less it keeps waiting and says
+  so in `run.log` every 10 min (`--run-log`), until room comes.
+It logs every start and retirement (to `run.log` too) and, at the end, the most processes and
+the least free commit seen. Same arrays as the fixed pool; process_match passes `--procs` as the most, so a
 map that ran out of memory still retries with half. Off, `map_one` runs one half at a time
 as before.
 

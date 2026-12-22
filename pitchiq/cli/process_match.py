@@ -137,11 +137,6 @@ BALL_GB = float(os.environ.get('PIQ_BALL_GB', '6'))
 # grown into. Off: map_one, as before.
 MAP_DYNAMIC = os.environ.get('PIQ_MAP_DYNAMIC', '0') == '1'
 BALL_PEAK_GB = float(os.environ.get('PIQ_BALL_PEAK_GB', '12.5'))
-# PIQ_EARLY_HANDOFF=1: see balltrack/half.py (the GPU freed after the player features, early.done
-# once the detector is done, the feature pack in a thread); the second half's pass then also waits
-# until free commit covers a pass's start (PASS_START_GB) plus a margin. Off: as before.
-EARLY_HANDOFF = os.environ.get('PIQ_EARLY_HANDOFF', '0') == '1'
-PASS_START_GB = float(os.environ.get('PIQ_PASS_START_GB', '15'))
 SITE = os.environ.get('PIQ_SITE', 'https://vega-77.github.io/PitchIQ/')
 PIN_POLL_S = 60  # how often the run looks for the coach's pins
 PIN_REMIND_S = 1800  # and how often it says it is still waiting
@@ -1103,17 +1098,6 @@ def start_second(r: Run, frames) -> None:
     done = TRACK / 'half' / h1 / 'early.done'
     while first.proc.poll() is None and not done.exists():
         time.sleep(EARLY_POLL_S)
-    if EARLY_HANDOFF and first.proc.poll() is None:
-        # the first pass may still be packing features: start the second only when its detector
-        # (PASS_START_GB) fits beside what is running, and never run the PC out of commit
-        from pitchiq import mapsched
-
-        told = False
-        while first.proc.poll() is None and mapsched.free_commit_gb() < PASS_START_GB + 3.0:
-            if not told:
-                r.say(f'pass {h2}: waiting for {PASS_START_GB + 3.0:.0f} GB of free commit')
-                told = True
-            time.sleep(EARLY_POLL_S)
     if first.proc.poll() is None and not passed(h2):
         early_pass(r, h2, frames)
 
@@ -1299,7 +1283,7 @@ def map_all(r: Run, todo: list[str], ball_peak_gb: float) -> None:
     r.say(f'map {" ".join(todo)}: one pool of up to {MAP_PROCS} processes that follows free commit')
     r.py(
         f'map_{todo[0]}', 'pitchiq.experiments.wholemap', *todo, '--dynamic', '--procs', MAP_PROCS,
-        '--ball-reserve-gb', ball_peak_gb, *extra, fewer=fewer_map,
+        '--ball-reserve-gb', ball_peak_gb, '--run-log', r.out / 'run.log', *extra, fewer=fewer_map,
     )  # fmt: skip
     for t in todo:
         (DETS / f'{t}_feat.npy').unlink(missing_ok=True)  # the map's unpacked copy (5 GB)

@@ -1,14 +1,16 @@
 """pitchiq/mapsched.py: map workers that follow free commit, driven by fakes and a fake clock,
-and the two switches (PIQ_MAP_DYNAMIC, PIQ_EARLY_HANDOFF) that stay off unless set."""
+and the switch (PIQ_MAP_DYNAMIC) that stays off unless set."""
 
-import threading
 import time
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from pitchiq import mapsched
-from pitchiq.balltrack import ball17, half
+from pitchiq.balltrack import ball17
 from pitchiq.cli import preflight
 from pitchiq.cli import process_match as pm
 from pitchiq.mapsched import Policy, Scheduler, SchedulerError
@@ -230,14 +232,14 @@ def test_a_bug_in_a_window_is_said_not_retried():
 
 
 def test_the_first_worker_waits_for_room_then_goes_as_the_fixed_pool_did():
-    s, clock, born, _ = make(TASKS[:2], lambda t: 1.0)  # never enough
+    s, clock, born, _ = make(TASKS[:2], lambda t: 4.0)  # under 6 (a worker and 4 left over)
     for _ in range(100):
         clock.t += 1
         s.step()
     assert not born  # it waits
     clock.t = POLICY.first_wait_s
     s.step()
-    assert len(born) == 1  # but a run is not left stuck for ever
+    assert len(born) == 1  # but a run is not left stuck for ever (it leaves 2 GB, over 1)
 
 
 def test_a_stopped_run_resumes_from_the_windows_it_finished(tmp_path):
@@ -279,11 +281,8 @@ def test_the_ball_reserve_reads_the_balls_processes(monkeypatch):
 
 
 def test_the_switches_are_off_unless_set(monkeypatch):
-    assert pm.MAP_DYNAMIC is False and pm.EARLY_HANDOFF is False
-    monkeypatch.delenv('PIQ_EARLY_HANDOFF', raising=False)
-    assert half.early_handoff_on() is False
-    monkeypatch.setenv('PIQ_EARLY_HANDOFF', '1')
-    assert half.early_handoff_on() is True
+    assert pm.MAP_DYNAMIC is False
+    assert not hasattr(pm, 'EARLY_HANDOFF')  # taken out: the passes hand over as they always did
 
 
 @pytest.fixture
@@ -354,35 +353,394 @@ def test_with_the_switch_on_a_half_already_mapped_is_left_out(run, monkeypatch):
     assert 'zz1' not in args and 'zz2' in args
 
 
-# -- the feature pack ------------------------------------------------------------------------
+# -- the 90 s allowance for workers that have just started -------------------------------------
 
 
-def test_the_pack_waits_for_commit_and_then_goes():
-    free = iter([3.0, 5.0, 9.5, 20.0])
-    slept = []
-    waited = half.wait_for_commit(9.0, free=lambda: next(free), sleep=slept.append, every_s=5)
-    assert len(slept) == 2 and waited >= 0  # two looks short, then room
+def make_lagging(tasks, total_gb, length=1000.0, policy=POLICY):
+    """Free commit as Windows shows it: a worker's memory is in the reading only once it has run
+    for `ramp_s` (before that it is still growing into what it will hold)."""
+    clock, born, log, held = Clock(), [], [], []
+    s = Scheduler(
+        tasks,
+        lambda: FakeWorker(clock, length, {}, born),
+        free_gb=lambda: (
+            total_gb
+            - EACH * sum(1 for w in held[0].workers if clock.t - w.started_at >= policy.ramp_s)
+        ),
+        policy=policy,
+        clock=clock,
+        log=log.append,
+    )
+    held.append(s)
+    return s, clock, born, log
 
 
-def test_the_pack_thread_is_joined_before_half_done(tmp_path, monkeypatch):
-    """A pack that is still running keeps main in its loop; its error stops the pass."""
-    h = half.Half.__new__(half.Half)
-    h.err, h.pack, h.early_handoff = None, None, True
-    h.say = lambda m: None
-    h.lock = threading.Lock()
-    monkeypatch.setattr(half, 'wait_for_commit', lambda *a, **k: 0.0)
+def test_workers_that_have_just_started_are_counted_in_full_for_the_ramp():
+    # 7 GB free fits one worker (2 + 4 left over = 6), not two: 7 - 2 = 5. A new worker's 2 GB
+    # are not in the reading for 10 s, so without the allowance three more start in that time
+    s, clock, born, _ = make_lagging(TASKS, 7.0)
+    for _ in range(60):
+        clock.t += 1
+        s.step()
+    assert len(born) == 1
+
+
+# -- the ball's reserve, once the ball step is seen -----------------------------------------------
+
+
+def test_the_reserve_is_the_peak_less_what_the_ball_holds_and_zero_once_it_is_gone():
+    from pitchiq.experiments import wholemap
+
+    clock, state = Clock(), [(False, 0.0)]
+    r = wholemap.ball_reserve(12.5, 0.0, wait_s=180, every_s=10, read=lambda: state[0], clock=clock)
+    assert r() == 12.5  # not seen yet: the whole peak
+    clock.t = 20
+    state[0] = (True, 4.0)
+    assert r() == pytest.approx(8.5)  # seen holding 4 GB: it may still grow by 8.5
+    clock.t = 25
+    state[0] = (True, 9.0)
+    assert r() == pytest.approx(8.5)  # read at most every 10 s
+    clock.t = 40
+    assert r() == pytest.approx(3.5)
+    clock.t = 60
+    state[0] = (True, 20.0)
+    assert r() == 0.0  # past the peak: nothing left to keep, never negative
+    clock.t = 80
+    state[0] = (False, 0.0)
+    assert r() == 0.0  # seen, and gone: the step ended, nothing is kept (not the peak again)
+
+
+def test_a_ball_that_never_shows_up_is_waited_for_only_so_long():
+    from pitchiq.experiments import wholemap
+
+    clock = Clock()
+    r = wholemap.ball_reserve(
+        12.5, 0.0, wait_s=180, every_s=10, read=lambda: (False, 0.0), clock=clock
+    )
+    clock.t = 100
+    assert r() == 12.5
+    clock.t = 200
+    assert r() == 0.0
+
+
+class FakeProc:
+    def __init__(self, pid, cmdline, vms_gb, children=()):
+        self.pid, self.info, self.vms, self._children = pid, {'cmdline': cmdline}, vms_gb, children
+
+    def children(self, recursive=False):
+        return list(self._children)
+
+    def memory_info(self):
+        return SimpleNamespace(vms=int(self.vms * 2**30))
+
+
+def test_the_balls_children_that_name_ball17_too_are_counted_once(monkeypatch):
+    """`ball17 _fit` is a child of ball17 and its command line names ball17 as well."""
+    import psutil
+
+    from pitchiq.experiments import wholemap
+
+    fit = FakeProc(12, ['python', '-m', 'pitchiq.balltrack.ball17', '_fit'], 3.0)
+    worker = FakeProc(13, ['python', '-c', 'multiprocessing.spawn'], 1.0)
+    ball = FakeProc(11, ['python', '-m', 'pitchiq.balltrack.ball17', 'zz'], 2.0, [fit, worker])
+    other = FakeProc(99, ['python', 'notepad'], 50.0)
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: [other, ball, fit])
+    found, used = wholemap.ball_tree_gb()
+    assert found and used == pytest.approx(6.0)  # 2 + 3 + 1, not 11 or 14
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: [other])
+    assert wholemap.ball_tree_gb() == (False, 0.0)
+
+
+# -- a sole worker dying; the first worker after a long wait ------------------------------------
+
+
+def test_the_only_worker_dying_holds_the_pool_for_the_cooldown():
+    die = {TASKS[0]: 1}
+    s, clock, born, log = make(
+        TASKS, lambda t: 60.0, die_on=die, length=30.0, policy=replace(POLICY, max_workers=1)
+    )
+    while not s.deaths:
+        clock.t += 1
+        s.step()
+    assert not s.workers
+    died_at, n = clock.t, len(born)
+    for _ in range(int(POLICY.cooldown_s) - 2):  # the whole pause: nothing starts
+        clock.t += 1
+        s.step()
+    assert len(born) == n and clock.t < died_at + POLICY.cooldown_s
+    assert drive(s, clock, 900)  # and then the window is done
+    assert set(s.results) == set(TASKS)
+
+
+def test_a_window_that_kills_the_only_worker_does_not_burn_its_tries_at_once():
+    s, clock, born, _ = make(
+        TASKS, lambda t: 60.0, die_on={TASKS[0]: 99}, policy=replace(POLICY, max_workers=1)
+    )
+    with pytest.raises(SchedulerError, match='killed 3 workers'):
+        drive(s, clock, 5000)
+    assert clock.t >= 2 * POLICY.cooldown_s  # two pauses came between the three deaths
+
+
+def test_after_a_long_wait_the_first_worker_starts_once_and_needs_some_room():
+    mem = lambda t: 3.5  # noqa: E731 - under 6 (2 + 4) but over 3 (2 + 1)
+    s, clock, born, log = make(
+        TASKS[:3], mem, length=30.0, die_on={TASKS[0]: 99}, policy=replace(POLICY, max_workers=1)
+    )
+    clock.t = POLICY.first_wait_s - 1
+    s.step()
+    assert not born
+    clock.t = POLICY.first_wait_s
+    s.step()
+    assert len(born) == 1  # the one forced start
+    for _ in range(3000):  # it dies, again and again: no second forced start, no pile of tries
+        clock.t += 3
+        try:
+            s.step()
+        except SchedulerError:
+            break
+    assert len(born) <= 3
+    forced = [line for line in log if 'little room' in line]
+    assert len(forced) == 1
+
+
+def test_with_too_little_room_for_ever_the_pool_waits_and_says_so():
+    notes = []
+    s, clock, born, log = make(TASKS[:2], lambda t: 2.5)  # a worker adds 2: 0.5 left
+    s.note = notes.append
+    for _ in range(int(3 * 3600 / 3)):  # three hours
+        clock.t += 3
+        s.step()  # never raises
+    assert not born and len(s.pending) == 2
+    assert 15 <= len(notes) <= 20  # one every 10 min
+    assert 'no map process' in notes[0] and '2.5 GB' in notes[0]
+
+
+def test_wait_for_room_waits_then_goes_and_gives_in_a_little_after_the_long_wait():
+    clock, slept, said = Clock(), [], []
+
+    def sleep(s):
+        slept.append(s)
+        clock.t += s
+
+    free = lambda: 5.0 if clock.t < 20 else 9.5  # noqa: E731
+    waited = mapsched.wait_for_room(
+        9.0, 6.0, free, lambda: 0.0, 1800.0, said.append, sleep=sleep, clock=clock
+    )
+    assert 20 <= waited < 30 and slept
+    clock.t = 0
+    waited = mapsched.wait_for_room(
+        9.0, 6.0, lambda: 6.5, lambda: 0.0, 1800.0, said.append, sleep=sleep, clock=clock
+    )
+    assert waited >= 1800  # 6.5 GB is under 9 until the long wait is over, then over 6
+    assert said  # and it said so while it waited
+    clock.t = 0
+    waited = mapsched.wait_for_room(
+        9.0, 6.0, lambda: 20.0, lambda: 12.0, 1800.0, said.append, sleep=sleep, clock=clock
+    )
+    assert waited >= 1800  # the ball's reserve counts: 20 - 12 = 8, over 6 only after the wait
+
+
+# -- the map file: whole or not there, and a finished half is not redone -----------------------------
+
+
+def parts_for(spans):
+    out = lambda n: dict(  # noqa: E731
+        f=np.arange(n, dtype=np.int32), trk=np.zeros(n, np.int32), x=np.zeros(n, np.float32),
+        y=np.zeros(n, np.float32), seen=np.ones(n, bool), alpha=np.ones(n, np.float16),
+        team=np.zeros(n, np.int8), role=np.zeros(n, np.int8), slot=np.zeros(n, np.int16),
+    )  # fmt: skip
+    kit = np.full((2, 3), 50.0)
+    return [
+        (a, b, out(3), kit, np.array([40.0, 60.0]), np.array([5, 5]), (0.0, 0.0)) for a, b in spans
+    ]
+
+
+SPANS = [(0, 200), (200, 400), (400, 600)]
+
+
+@pytest.fixture
+def wm(monkeypatch):
+    from pitchiq.experiments import wholemap
+
+    monkeypatch.setattr(wholemap, '_pitch_size', lambda tag: (105.0, 68.0))
+    return wholemap
+
+
+def test_the_map_is_written_to_a_temporary_name_and_renamed(wm, tmp_path):
+    path = wm._write(
+        'zz1', parts_for(SPANS), 0, 600, 30.0, 0, 600, time.time(), tmp_path, atomic=True
+    )
+    assert path == tmp_path / 'zz1.npz' and wm._complete(path, SPANS)
+    assert [p.name for p in tmp_path.iterdir()] == ['zz1.npz']  # no .part left behind
+
+
+def test_a_write_that_fails_leaves_no_map_and_leaves_a_finished_one_alone(
+    wm, tmp_path, monkeypatch
+):
+    def cut_off(path, *a, **k):
+        Path(path).write_bytes(b'PK\x03\x04 half a file')
+        raise OSError('disk full')
+
+    monkeypatch.setattr(wm, '_save', cut_off)
+    with pytest.raises(OSError):
+        wm._write('zz1', parts_for(SPANS), 0, 600, 30.0, 0, 600, time.time(), tmp_path, atomic=True)
+    assert list(tmp_path.iterdir()) == []  # nothing a later run could take for a map
+    monkeypatch.undo()
+    monkeypatch.setattr(wm, '_pitch_size', lambda tag: (105.0, 68.0))
+    good = wm._write(
+        'zz1', parts_for(SPANS), 0, 600, 30.0, 0, 600, time.time(), tmp_path, atomic=True
+    )
+    before = good.read_bytes()
+    monkeypatch.setattr(wm, '_save', cut_off)
+    with pytest.raises(OSError):
+        wm._write('zz1', parts_for(SPANS), 0, 600, 30.0, 0, 600, time.time(), tmp_path, atomic=True)
+    assert good.read_bytes() == before  # the finished file is still whole
+
+
+def test_a_cut_off_or_other_file_is_not_a_finished_map(wm, tmp_path):
+    good = wm._write(
+        'zz1', parts_for(SPANS), 0, 600, 30.0, 0, 600, time.time(), tmp_path, atomic=True
+    )
+    assert wm._complete(good, SPANS)
+    assert not wm._complete(good, SPANS[:2])  # made from other windows
+    assert not wm._complete(tmp_path / 'none.npz', SPANS)
+    cut = tmp_path / 'cut.npz'
+    cut.write_bytes(good.read_bytes()[:-200])
+    assert not wm._complete(cut, SPANS)
+    empty = tmp_path / 'empty.npz'
+    empty.write_bytes(b'')
+    assert not wm._complete(empty, SPANS)
+
+
+class InProcessWorker:
+    """Stands in for a map process: the window's result at once, and a note of the window."""
+
+    ran: list = []
+
+    def __init__(self, ctx=None):
+        self.task, self.started_at, self.res = None, 0.0, None
+
+    def start_task(self, task):
+        InProcessWorker.ran.append(task)
+        tag, lo, hi = task
+        self.res = ('ok', parts_for([(lo, hi)])[0])
+
+    def poll(self):
+        return self.res
+
+    def alive(self):
+        return True
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture
+def dyn(wm, monkeypatch, tmp_path):
+    from pitchiq.balltrack import camera
     from pitchiq.experiments import player_lab
 
-    gate = threading.Event()
+    events = []
+    monkeypatch.setattr(wm, '_W', {})
+    monkeypatch.setattr(wm, 'video_of', lambda tag: None)
+    monkeypatch.setattr(wm, '_plan', lambda tag, win_s, lo, hi: (0, 600, 30.0, 0, 600, SPANS))
+    monkeypatch.setattr(wm, '_ProcWorker', InProcessWorker)
+    monkeypatch.setattr(wm, '_cache_needed', lambda tag: True)
+    monkeypatch.setattr(camera, 'ensure', lambda tag: events.append(('camera', tag)))
+    monkeypatch.setattr(
+        player_lab, 'feature_cache', lambda tag: events.append(('cache', tag)) or tmp_path
+    )
+    InProcessWorker.ran = []
 
-    def features(tag):
-        gate.wait(5)
-        raise OSError('disk')
+    class Fast(mapsched.Scheduler):  # no 3 s pause between looks at the fake workers
+        def run(self, sleep=lambda s: None, tick_s=0.0):
+            return super().run(sleep, tick_s)
 
-    monkeypatch.setattr(player_lab, 'features', features)
-    h.tag = 'zz1'
-    h.start_pack()
-    assert h.pack.is_alive()
-    gate.set()
-    h.pack.join(5)
-    assert isinstance(h.err, OSError)  # said to main, which stops the pass and writes no HALF DONE
+    monkeypatch.setattr(mapsched, 'Scheduler', Fast)
+
+    def go(tags=('zz1', 'zz2'), **kw):
+        return wm.run_dynamic(list(tags), procs=2, free_gb=lambda: 60.0, out=tmp_path, **kw)
+
+    return go, events, tmp_path
+
+
+def test_a_run_that_stopped_resumes_with_the_halves_that_are_not_finished(dyn):
+    go, events, out = dyn
+    paths = go()
+    assert set(paths) == {'zz1', 'zz2'} and len(InProcessWorker.ran) == 6
+    InProcessWorker.ran = []
+    go()  # nothing left to do: no window runs
+    assert InProcessWorker.ran == []
+    (out / 'zz2.npz').write_bytes((out / 'zz2.npz').read_bytes()[:-300])  # killed during the write
+    before = (out / 'zz1.npz').read_bytes()
+    go()
+    assert {t[0] for t in InProcessWorker.ran} == {'zz2'} and len(InProcessWorker.ran) == 3
+    assert (out / 'zz1.npz').read_bytes() == before  # the finished half was not written again
+    assert all(p.name in ('zz1.npz', 'zz2.npz') for p in out.iterdir())
+
+
+def test_the_feature_caches_are_built_one_at_a_time_each_after_waiting_for_room(dyn, monkeypatch):
+    from pitchiq import mapsched as ms
+
+    go, events, out = dyn
+    monkeypatch.setattr(
+        ms, 'wait_for_room', lambda need, least, *a, **k: events.append(('wait', need, least))
+    )
+    go()
+    kinds = [e[0] for e in events if e[0] != 'camera']
+    assert kinds == ['wait', 'cache', 'wait', 'cache']  # never both caches in one go
+    assert events[[e[0] for e in events].index('wait')][1:] == (9.0, 6.0)  # 4.9 GB, less than 5 + 4
+
+
+def test_a_half_whose_cache_is_current_does_not_wait(dyn, wm, monkeypatch):
+    from pitchiq import mapsched as ms
+
+    go, events, out = dyn
+    monkeypatch.setattr(ms, 'wait_for_room', lambda *a, **k: events.append(('wait',)))
+    monkeypatch.setattr(wm, '_cache_needed', lambda tag: False)
+    go()
+    assert ('wait',) not in events
+
+
+# -- a MemoryError in a worker is a death, not an error ------------------------------------------
+
+
+class FakeConn:
+    def __init__(self, tasks):
+        self.tasks, self.sent = list(tasks), []
+
+    def recv(self):
+        return self.tasks.pop(0)
+
+    def send(self, m):
+        self.sent.append(m)
+
+
+class Died(BaseException):
+    pass
+
+
+def test_a_worker_out_of_memory_dies_so_its_window_goes_back(wm, monkeypatch):
+    codes = []
+    monkeypatch.setattr(wm, '_W', {})
+
+    def fake_exit(code):
+        codes.append(code)
+        raise Died
+
+    monkeypatch.setattr(wm.os, '_exit', fake_exit)
+    monkeypatch.setattr(wm, '_init', lambda tag: wm._W.update(tag=tag))
+    monkeypatch.setattr(wm, '_one', lambda span: (_ for _ in ()).throw(MemoryError('no commit')))
+    conn = FakeConn([('zz1', 0, 200), None])
+    with pytest.raises(Died):
+        wm._serve(conn)
+    assert codes == [1] and conn.sent == []  # no ('error'): the pipe just ends
+
+
+def test_a_bug_in_a_window_is_still_sent_as_an_error(wm, monkeypatch):
+    monkeypatch.setattr(wm, '_W', {})
+    monkeypatch.setattr(wm, '_init', lambda tag: wm._W.update(tag=tag))
+    monkeypatch.setattr(wm, '_one', lambda span: 1 / 0)
+    conn = FakeConn([('zz1', 0, 200), None])
+    wm._serve(conn)
+    assert conn.sent[0][0] == 'error' and 'ZeroDivisionError' in conn.sent[0][1]
