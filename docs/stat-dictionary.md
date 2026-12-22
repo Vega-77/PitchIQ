@@ -153,6 +153,14 @@ From `pitchiq/keeper.py`. `identify_keepers` (line 172) takes a track as a
 keeper when at least 75% of its sightings are within 25 m of the goal its team
 defends (lines 28–36), unless a person named the keepers.
 
+A two-half report has one keeper entry per half for each team. The page puts a team's
+entries together (`combineKeepers`, `shared/report-teams.js`): counts add, save percentage is
+recomputed from the summed saves and goals conceded, "Furthest from goal" is the larger of the
+halves, and each accuracy and average kick or punt is rebuilt from the halves' counts
+(`distribution_counts`, schema 21), the average weighted by how many each half had. A figure
+one half could not measure, or a report with no counts to rebuild a rate from, shows a dash for
+the match, not the first half's number.
+
 | Stat | Our rule | Standard | Verdict |
 |---|---|---|---|
 | **Saves** | Opponent shots with outcome saved (`_count_shots`, line 259). **Hidden on the pages since 4.2** (D7). | Opta and StatsBomb: a keeper stops a shot that was on target. | **Close** since 4.4, but undercounts: the strike and the keeper's touch must both be seen. |

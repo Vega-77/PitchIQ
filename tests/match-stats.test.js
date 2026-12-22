@@ -527,6 +527,82 @@ describe('keeperStatRows', () => {
         assert.equal(rows['Average kick'].confidence, 'low');
     });
 
+    // A two-half report has one entry per half for each team. These are the
+    // second halves of the keepers above, with the counts a rate is rebuilt from.
+    const counts = (kick, punt, throw_) => ({ kick, punt, throw: throw_ });
+    const n = (total, completed, unknown = 0) => ({ n: total, completed, unknown });
+    const HALF_ONE = {
+        ...OURS, saves: 1, goals_conceded: 0, claims: 1, sweeper_actions: 4,
+        sweeper_max_distance_m: 39.7, distributions: 7, mean_kick_distance_m: 20,
+        kick_accuracy: 1, throw_accuracy: null, punt_accuracy: null,
+        distribution_counts: counts(n(1, 1), n(0, 0), n(0, 0)),
+    };
+    const HALF_TWO = {
+        ...OURS, saves: 2, goals_conceded: 2, claims: 3, sweeper_actions: 8,
+        sweeper_max_distance_m: 36.2, distributions: 17, mean_kick_distance_m: 40,
+        kick_accuracy: 1 / 3, throw_accuracy: 0.5, punt_accuracy: null,
+        distribution_counts: counts(n(9, 3), n(0, 0), n(2, 1)),
+    };
+
+    test('both halves of a keeper are the match, not the first half', () => {
+        const rows = labelled(report.keeperStatRows([HALF_ONE, THEIRS, HALF_TWO], SHOWN));
+        assert.equal(rows['Sweeper actions'].value, 12);
+        assert.equal(rows.Claims.value, 4);
+        assert.equal(rows.Distributions.value, 24);
+        assert.equal(rows.Saves.value, 3);
+    });
+
+    test('save percentage comes from the summed saves and goals, not the first half', () => {
+        // 3 saves and 2 goals, not the first half's 1 and 0.
+        const rows = labelled(report.keeperStatRows([HALF_ONE, HALF_TWO], SHOWN));
+        assert.equal(rows['Save percentage'].usN, 60);
+    });
+
+    test('furthest from goal is the larger of the two halves', () => {
+        const rows = labelled(report.keeperStatRows([HALF_TWO, HALF_ONE]));
+        assert.equal(rows['Furthest from goal'].value, '40m');
+    });
+
+    test('accuracy is rebuilt from the counts, not averaged', () => {
+        // 1 of 1 and 3 of 9 are 4 of 10. The mean of the two rates would say 67%.
+        const rows = labelled(report.keeperStatRows([HALF_ONE, HALF_TWO]));
+        assert.equal(rows['Kick accuracy'].usN, 40);
+        // Each half's own length, weighted by how many it had: (1 x 20 + 9 x 40) / 10.
+        assert.equal(rows['Average kick'].usN, 38);
+        // Only the second half threw; the first threw nothing, which is not unknown.
+        assert.equal(rows['Throw accuracy'].usN, 50);
+    });
+
+    test('a half too short on seen results has no accuracy, however the other did', () => {
+        const unseen = { ...HALF_TWO, distribution_counts: counts(n(9, 1, 6), n(0, 0), n(0, 0)) };
+        const rows = labelled(report.keeperStatRows([HALF_ONE, unseen]));
+        // 6 of the 10 never had a seen result, which is over half: no figure.
+        assert.equal(rows['Kick accuracy'].value, null);
+    });
+
+    test('without the counts a rate is unknown, not the first half\'s', () => {
+        const old = (k) => { const { distribution_counts: _, ...rest } = k; return rest; };
+        const rows = labelled(report.keeperStatRows([old(HALF_ONE), old(HALF_TWO)]));
+        assert.equal(rows['Kick accuracy'].value, null);
+        assert.equal(rows['Average kick'].value, null);
+        // The counts themselves still add.
+        assert.equal(rows['Sweeper actions'].value, 12);
+    });
+
+    test('a count one half could not measure is unknown for the match', () => {
+        const blind = { ...HALF_TWO, claims: null, sweeper_actions: null,
+            sweeper_max_distance_m: null, distributions: null };
+        const rows = labelled(report.keeperStatRows([HALF_ONE, blind]));
+        assert.equal(rows.Claims.value, null);
+        assert.equal(rows['Sweeper actions'].value, null);
+        assert.equal(rows['Furthest from goal'].value, null);
+    });
+
+    test('one entry comes back untouched', () => {
+        assert.equal(report.combineKeepers([OURS]), OURS);
+        assert.equal(report.combineKeepers([]), null);
+    });
+
     test('only the rate with the workload divided out is marked good or bad', () => {
         // Eight saves is either an excellent keeper or ten bad outfielders,
         // and a count cannot tell those apart.

@@ -3,15 +3,15 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { rememberTeam, saveStaffProfile } from '../shared/auth.js?v=161';
-import { createTeam, getTeam, listPlayers, listMatches, listStaff } from '../shared/db.js?v=161';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=161';
-import { byId, setText, toast, kitPicker } from '../shared/ui.js?v=161';
-import { show, state } from './shell.js?v=161';
-import { renderHero } from './season.js?v=161';
-import { closeKit, renderStaff } from './staff.js?v=161';
-import { renderMatches } from './matches.js?v=161';
-import { renderRoster } from './roster.js?v=161';
+import { rememberTeam, saveStaffProfile } from '../shared/auth.js?v=162';
+import { createTeam, getTeam, listPlayers, listMatches, listStaff } from '../shared/db.js?v=162';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=162';
+import { byId, setText, toast, kitPicker } from '../shared/ui.js?v=162';
+import { show, state } from './shell.js?v=162';
+import { renderHero } from './season.js?v=162';
+import { closeKit, renderStaff } from './staff.js?v=162';
+import { renderMatches } from './matches.js?v=162';
+import { renderRoster } from './roster.js?v=162';
 
 // ---------------------------------------------------------------- team setup
 

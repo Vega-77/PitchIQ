@@ -103,6 +103,15 @@ class KeeperReport:
     def _of_kind(self, kind: str) -> list[KeeperDistribution]:
         return [d for d in self.distributions if d.kind == kind]
 
+    def counts(self, kind: str) -> dict:
+        """How many distributions of `kind`, how many completed, how many with no seen result."""
+        held = self._of_kind(kind)
+        return {
+            'n': len(held),
+            'completed': sum(1 for d in held if d.completed),
+            'unknown': sum(1 for d in held if d.completed is None),
+        }
+
     def accuracy(self, kind: str) -> float | None:
         """The completed share of distributions of `kind` with a seen result, 0..1.
 
@@ -144,6 +153,15 @@ class KeeperReport:
             'throw_accuracy': self.accuracy('throw'),
             'mean_kick_distance_m': self.mean_distance_m('kick'),
             'mean_punt_distance_m': self.mean_distance_m('punt'),
+            # What the three accuracies and the two means above were made from, so that
+            # two halves' keepers can be put together: a rate cannot be averaged, only
+            # recomputed from the counts. None, like the figures above, when nothing
+            # said which goal he defends.
+            'distribution_counts': (
+                {kind: self.counts(kind) for kind in ('kick', 'punt', 'throw')}
+                if self.end_known
+                else None
+            ),
         }
 
 

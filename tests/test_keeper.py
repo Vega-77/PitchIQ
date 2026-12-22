@@ -238,6 +238,22 @@ class TestReport:
         report.distributions.append(KeeperDistribution(3.0, 'kick', 35.0, None))
         assert report.accuracy('kick') is None
 
+    def test_the_counts_a_rate_is_made_from_travel_with_it(self):
+        """Two halves' keepers are put together by summing counts, since a rate cannot be
+        averaged: 1 of 1 and 3 of 9 are 4 of 10."""
+        report = KeeperReport(team=TEAM_A, end_known=True)
+        report.distributions.append(KeeperDistribution(1.0, 'kick', 35.0, True))
+        report.distributions.append(KeeperDistribution(2.0, 'kick', 35.0, False))
+        report.distributions.append(KeeperDistribution(3.0, 'kick', 35.0, None))
+        report.distributions.append(KeeperDistribution(4.0, 'throw', 10.0, True))
+        counts = report.to_json()['distribution_counts']
+        assert counts['kick'] == {'n': 3, 'completed': 1, 'unknown': 1}
+        assert counts['throw'] == {'n': 1, 'completed': 1, 'unknown': 0}
+        assert counts['punt'] == {'n': 0, 'completed': 0, 'unknown': 0}
+
+    def test_the_counts_are_absent_when_no_end_was_known(self):
+        assert KeeperReport(team=TEAM_A).to_json()['distribution_counts'] is None
+
     def test_punches_are_absent_rather_than_zero(self):
         """Nothing distinguishes a punch from a catch without ball height.
 

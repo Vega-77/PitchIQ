@@ -22,7 +22,7 @@ Rules that hold across all of it:
 
 - **Keys are never renamed.** Fields can be added. A change of meaning bumps
   `SCHEMA_VERSION` in `pitchiq/report_export.py`, whose comment block lists every
-  version and why it changed. The current version is 20.
+  version and why it changed. The current version is 21.
 - **Absent is not zero.** A figure nothing could measure is `null`, never `0`.
   Every page renders `null` as a dash. A key that is spelt wrong also reads as
   `undefined`, which is why the seam tests below exist.
@@ -63,7 +63,7 @@ Top level, from `report_export.build_report_json` (written by
 | `tracks` | list | per track: `track_ids`, `cluster_id`, `team`, touches, passes, distance, speed, heatmap, shot map, ... |
 | `clusters` | list | per figure a reviewer maps to a name: `cluster_id`, `track_ids`, `colour`, first / last seen, `thumb` (base64 JPEG) |
 | `participants` | list | per track the pipeline decided about: `role` (`player`, `offfield`, `official`, `unsure`), the `reason`, and the evidence (`screen_time_s`, `off_pitch_share`, `spread_ph`, ...) |
-| `keepers` | list | per keeper: saves, shots faced, claims, distributions, sweeper actions, ... |
+| `keepers` | list | per keeper: saves, shots faced, claims, distributions, sweeper actions, ... A merged report has one entry per half for each team; the page adds a team's entries up (`combineKeepers`). `distribution_counts` (version 21) is each kind's `n`, `completed` and `unknown`, what the accuracies and means are rebuilt from |
 | `events` | list | `event_id`, `type`, `timestamp_s`, `frame_index`, `track_id`, `team`, `start_m`, `end_m`, `distance_m`, `confidence`, `in_play`, `tags` |
 | `touches` | list | `timestamp_s`, `track_id`, `team`, `confidence`, `observed` |
 | `kickoffs` | list or null | every kick-off found: `timestamp_s`, `end_s`, `kicking_team` (null without a calibration, and in a map-only report) |

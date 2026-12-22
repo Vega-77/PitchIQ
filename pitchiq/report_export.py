@@ -173,7 +173,11 @@ from .teams import TEAM_A, TEAM_B
 #     heat map of two halves together turned to attack right, with `cvAttackingEnd`
 #     'right'. A page draws a block that needs a direction only when it has one, so a
 #     report from before this, which has none, draws nothing there.
-SCHEMA_VERSION = 20
+# 21: keepers carry `distribution_counts` ({kick, punt, throw} each {n, completed, unknown},
+#     null when no goal end was known): what each accuracy and mean length is made from, so
+#     a page can put a team's two half-keepers together by summing counts (stats audit F2).
+#     Additive.
+SCHEMA_VERSION = 21
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.

@@ -4,8 +4,8 @@
 
 import {
     num, passRate, passResultsSeen, share, SHOT_RESULTS_SHOWN,
-} from './report-format.js?v=161';
-import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=161';
+} from './report-format.js?v=162';
+import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=162';
 
 // ------------------------------------------------- comparing the two sides
 //
@@ -625,6 +625,71 @@ export function positionStatRows(position, theirPosition, calibrationErrorM) {
     ]);
 }
 
+const KEEPER_KINDS = ['kick', 'punt', 'throw'];
+
+/**
+ * One team's keeper entries as one keeper: both halves of a match, put together.
+ *
+ * A merged report appends one entry per half, and the first used to stand for the
+ * match. Counts add. Save percentage is recomputed from the summed saves and goals
+ * conceded, the furthest sweep is the larger of the two, and each accuracy and mean
+ * length comes from the summed counts of that kind of distribution
+ * (`distribution_counts`), the accuracy by the one rule (`passRate`) and the mean
+ * weighted by how many each half had. A rate cannot be averaged: 1 of 1 and 3 of 9
+ * are 4 of 10, not 55%.
+ *
+ * Missing is unknown, never zero: a figure one half could not measure is null for
+ * the match, and so is any rate or mean of a report that has no counts to
+ * recompute it from (one published before they were written). One entry comes back
+ * as it is.
+ */
+export function combineKeepers(keepers) {
+    const list = (keepers || []).filter((k) => k);
+    const [first, second] = list;
+    if (!second) return first || null;
+
+    const out = {
+        team: first.team,
+        track_ids: list.flatMap((k) => k.track_ids || []),
+    };
+    const total = (values) => (values.some((v) => v == null)
+        ? null : values.reduce((a, b) => a + b, 0));
+    out.saves = total(list.map((k) => k.saves));
+    out.goals_conceded = total(list.map((k) => k.goals_conceded));
+    out.claims = total(list.map((k) => k.claims));
+    out.sweeper_actions = total(list.map((k) => k.sweeper_actions));
+    out.distributions = total(list.map((k) => k.distributions));
+
+    const faced = out.saves == null || out.goals_conceded == null
+        ? 0 : out.saves + out.goals_conceded;
+    out.save_pct = faced ? out.saves / faced : null;
+
+    // The largest of the sweeps there were; none when nobody could say, and none
+    // when there was no sweep to take a maximum of.
+    const reach = list.map((k) => k.sweeper_max_distance_m).filter((v) => v != null);
+    out.sweeper_max_distance_m = out.sweeper_actions == null || !reach.length
+        ? null : Math.max(...reach);
+
+    const counted = list.every((k) => k.distribution_counts);
+    for (const kind of KEEPER_KINDS) {
+        const per = counted ? list.map((k) => k.distribution_counts[kind]) : [];
+        const sum = (key) => per.reduce((a, c) => a + (c?.[key] || 0), 0);
+        const usable = counted && per.every((c) => c && c.n != null);
+        out[`${kind}_accuracy`] = usable ? passRate(sum('completed'), sum('n'), sum('unknown')) : null;
+        if (kind === 'throw') continue;
+        const heard = usable ? list.map((k, i) => [k[`mean_${kind}_distance_m`], per[i].n]) : [];
+        const n = heard.reduce((a, [, w]) => a + w, 0);
+        out[`mean_${kind}_distance_m`] = usable && n && heard.every(([m, w]) => w === 0 || m != null)
+            ? heard.reduce((a, [m, w]) => a + (w ? m * w : 0), 0) / n : null;
+    }
+    out.distribution_counts = counted ? Object.fromEntries(KEEPER_KINDS.map((kind) => [kind, {
+        n: list.reduce((a, k) => a + (k.distribution_counts[kind]?.n || 0), 0),
+        completed: list.reduce((a, k) => a + (k.distribution_counts[kind]?.completed || 0), 0),
+        unknown: list.reduce((a, k) => a + (k.distribution_counts[kind]?.unknown || 0), 0),
+    }])) : null;
+    return out;
+}
+
 /**
  * The goalkeeper's half of the match, for both goalkeepers.
  *
@@ -652,7 +717,9 @@ export function positionStatRows(position, theirPosition, calibrationErrorM) {
  * side alone for exactly this reason.
  */
 export function keeperStatRows(keepers, confidence = {}) {
-    const forTeam = (team) => (keepers || []).find((k) => k && k.team === team) || null;
+    // A two-half report has one keeper entry per half for each team, so a team's
+    // figures are those entries put together, not whichever came first.
+    const forTeam = (team) => combineKeepers((keepers || []).filter((k) => k && k.team === team));
     const ours = forTeam('team_a');
     const theirs = forTeam('team_b');
     if (!ours && !theirs) return [];

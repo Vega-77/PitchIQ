@@ -86,9 +86,6 @@ UNREAD_BY_DESIGN = {
     'look like a second measurement of the same thing',
     'shots_on_target_faced': 'the same argument as shots_faced, against teams.<them>.shots_on_target '
     'which TeamStats.to_json already renders beside it',
-    'goals_conceded': "the opposition's goals, already rendered as teams.<them>.goals — and it "
-    'is the denominator of save_pct, which is rendered, so the figure is on '
-    'the screen in the form that means something',
 }
 
 
@@ -293,7 +290,7 @@ class TestTheScannerActuallyScans:
     """
 
     def test_the_producer_parse_found_the_whole_class(self, made):
-        assert len(made) == 16
+        assert len(made) == 17
         assert 'saves' in made
         assert 'track_ids' in made
         # A dataclass field, deliberately not a to_json key — it says whether
