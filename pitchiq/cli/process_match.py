@@ -484,6 +484,7 @@ def check_inputs(r: Run) -> None:
             found = preflight.problems(need)
     found += pins_from_problems(r)
     found += people_found
+    found += switch_problems(r)
     H = load_halves()
     if r.g in H and H[r.g].get('video') == r.a.video.name and not r.a.trust_halves:
         spans = [(lo / FPS, hi / FPS) for lo, hi in half_frames(r.g)]
@@ -503,6 +504,37 @@ def check_inputs(r: Run) -> None:
         coach='The processing computer is not ready (space, memory or another run); '
         'nothing long had started.',
     )
+
+
+DEFAULT_KEEP = 40  # candidate_features.KEEP with PIQ_KEEP unset: candidates kept a frame
+
+
+def switch_problems(r: Run) -> list[str]:
+    """PIQ_KEEP (other than the 40 it is anyway) or PIQ_TRUNC set while a pass or the ball is
+    already finished: those two change the detector's candidate files, which the pass and ball
+    steps skip by file existence and store no setting for, so the finished result would be
+    reused as if the switch were not there. Said before anything long. Nothing with both unset
+    (the default: no key, stamp or file of any run changes).
+
+    The other four in the list that was missing from the resume keys reach no step that compares
+    a key: PIQ_GIANT is set to 50000 for every step by `Run.env`; PIQ_BALL_VER, PIQ_HOMOG and
+    PIQ_P2D make the ball step's shipped files absent (it runs again, then stops), and the stats
+    read the v17 ball by name (`HalfTable.load`)."""
+    try:
+        keep = int(os.environ.get('PIQ_KEEP') or DEFAULT_KEEP)
+    except ValueError:
+        keep = -1
+    set_ = [f'PIQ_KEEP={keep}'] if keep != DEFAULT_KEEP else []
+    if os.environ.get('PIQ_TRUNC'):
+        set_.append(f'PIQ_TRUNC={os.environ["PIQ_TRUNC"]}')
+    if not set_ or not any(passed(t) for t in r.tags):
+        return []
+    return [
+        f'{" and ".join(set_)} is set, but game {r.g} already has a finished pass and those '
+        'settings change the candidates it made, which are not made again; the old result '
+        'would be used as if the setting were not there. Unset it to carry on as before, or '
+        f"move the game's pass and ball files aside ({TRACK / 'half'}) to make them again"
+    ]
 
 
 def people_problems(r: Run) -> list[str]:

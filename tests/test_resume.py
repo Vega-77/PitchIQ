@@ -107,3 +107,50 @@ def test_a_run_started_by_hand_stops_at_once(checks, monkeypatch):
     with pytest.raises(pm.Stop, match='only 9 GB'):
         pm.check_inputs(checks.run)
     assert checks.naps == []
+
+
+SIX = ('PIQ_BALL_VER', 'PIQ_GIANT', 'PIQ_KEEP', 'PIQ_TRUNC', 'PIQ_HOMOG', 'PIQ_P2D')
+
+
+def test_the_stats_key_ignores_all_six_switches(monkeypatch, tmp_path):
+    # they reach no step that compares a key (switch_problems says which step each reaches),
+    # so a finished half keeps the key it was saved with whatever they are set to
+    for k in SIX:
+        monkeypatch.delenv(k, raising=False)
+    plain = pm.stats_key('darker', 'left', None)
+    for k, v in zip(SIX, ('hyb90', '50000', '63', '40', str(tmp_path), 'hyb90')):
+        monkeypatch.setenv(k, v)
+    assert pm.stats_key('darker', 'left', None) == plain
+    assert plain == dict(
+        ours='darker', attacks_first='left', tag_log=None, tag_log_mtime=None,
+        source='table', pictures=True,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    'env, found',
+    [
+        ({}, False),
+        ({'PIQ_KEEP': '40'}, False),
+        ({'PIQ_KEEP': '63'}, True),
+        ({'PIQ_TRUNC': '20'}, True),
+    ],
+)
+def test_keep_and_trunc_on_a_finished_pass_are_said_before_anything_long(
+    checks, monkeypatch, env, found
+):
+    for k in SIX:
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(pm, 'passed', lambda tag: True)
+    assert bool(pm.switch_problems(checks.run)) is found
+    monkeypatch.setattr(pm, 'passed', lambda tag: False)
+    assert pm.switch_problems(checks.run) == []  # nothing finished: the switch is simply used
+
+
+def test_keep_on_a_finished_pass_stops_the_run(checks, monkeypatch):
+    monkeypatch.setenv('PIQ_KEEP', '63')
+    monkeypatch.setattr(pm, 'passed', lambda tag: True)
+    with pytest.raises(pm.Stop, match='PIQ_KEEP=63 is set'):
+        pm.check_inputs(checks.run)

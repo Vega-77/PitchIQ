@@ -109,6 +109,16 @@ command again.
 | stats | `pipe_<tag>.json` exists and `pipe_<tag>.key.json` matches this run's ours, attacking end and tag log, and says `source: table` and `pictures: true` (a report from the old video path, or from the table before it had pictures, is counted again) |
 | publish | never skipped: the merge, map report and publish rerun every time |
 
+**Switches and finished steps.** Only the stats step compares settings (its key, plus `team_veto` while
+`PIQ_TEAM_VETO=1` and `look_join` with the people step); the pass, ball and map steps are counted as done
+by their files alone, so a switch changed on a finished game does nothing to them. Of the six switches
+once listed as missing from the keys, none reaches the stats: `PIQ_GIANT` is set to 50000 for every step
+by `Run.env`; `PIQ_BALL_VER`, `PIQ_HOMOG` and `PIQ_P2D` leave the ball step's shipped v17 files absent
+(it runs again and then stops with "left no v17 ball"), and the stats read the v17 ball by name. `PIQ_KEEP`
+(other than 40) and `PIQ_TRUNC` change the pass's candidate files, so `check_inputs` (`switch_problems`)
+stops the run before anything long when one is set and a pass is already finished; with both unset,
+nothing about any key, stamp or file changes.
+
 Each step logs to `PitchIQ-data/stats/<g>/run/logs/<step>.log`, and the run as a whole logs
 to `run.log` beside it. Each step's end line in `run.log` gives its peak memory, for the
 step's whole process tree, sampled every 30 s: in use (working set) and committed (what the
