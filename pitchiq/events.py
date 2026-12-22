@@ -666,7 +666,7 @@ def derive_events(
             thresholds.same_transfer_ph,
         )
     )
-    log.events.extend(_carries(ordered, table, pitch, identity))
+    log.events.extend(_carries(ordered, table, pitch, identity, touches))
     log.events.sort(key=lambda e: e.timestamp_s)
 
     # Stamped in one pass at the end rather than threaded through eight
@@ -951,8 +951,16 @@ def _carries(
     table: FrameTable,
     pitch: Pitch,
     identity: dict[int, int] | None = None,
+    touches: TouchSequence | None = None,
 ) -> list[Carry]:
     """Runs of consecutive touches by one player that moved the ball MIN_CARRY_M or more.
+
+    A run ends where `touches.gap_between` says the ball was unseen between two of its
+    touches: nobody saw the player keep it, so the ground between them is not a carry,
+    however far apart the two ends are (two touches 90 s and 30 m apart read as a dribble).
+    The pair across the gap is then neither a carry nor a pass (`_between` leaves a
+    same-player pair to this function), which is the honest reading of a ball nobody saw.
+    Both touches are still touches.
 
     Shares `_same_person` with `_between` deliberately: the two split the same
     sequence between them, so a disagreement about who is who would drop
@@ -990,7 +998,10 @@ def _carries(
         )
 
     for touch in ordered:
-        if run and not _same_person(touch, run[-1], identity):
+        if run and (
+            not _same_person(touch, run[-1], identity)
+            or (touches is not None and touches.gap_between(run[-1], touch))
+        ):
             flush()
             run = []
         run.append(touch)

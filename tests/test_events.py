@@ -221,6 +221,46 @@ class TestGaps:
         assert log.passes()[0].outcome == COMPLETED
 
 
+    def test_a_run_of_touches_is_not_a_carry_across_an_unseen_span(self):
+        """Two touches by one player, 90 s apart, the ball unseen in between and 10 m apart,
+        used to be a 10 m carry. Nobody saw him keep it."""
+        log = derive(
+            [
+                touch(0.0, 1, TEAM_A, m=(30.0, MID_Y)),
+                touch(90.0, 1, TEAM_A, m=(40.0, MID_Y)),
+            ],
+            gaps=[(10.0, 80.0)],
+        )
+        assert log.by_type(CARRY) == []
+        # Nor a pass: it is one player, and the touches are still touches.
+        assert log.passes() == []
+        assert len(log.touches.touches) == 2
+
+    def test_a_carry_ends_where_the_ball_goes_unseen_and_the_run_before_it_stays(self):
+        """Three touches by one player with the gap after the second: the first two are a
+        carry of their own (6 m), the third touch begins nothing."""
+        log = derive(
+            [
+                touch(0.0, 1, TEAM_A, m=(30.0, MID_Y)),
+                touch(1.0, 1, TEAM_A, m=(36.0, MID_Y)),
+                touch(60.0, 1, TEAM_A, m=(70.0, MID_Y)),
+            ],
+            gaps=[(10.0, 50.0)],
+        )
+        carries = log.by_type(CARRY)
+        assert [(c.touches, round(c.distance_m)) for c in carries] == [(2, 6)]
+
+    def test_a_gap_elsewhere_does_not_end_a_carry(self):
+        log = derive(
+            [
+                touch(0.0, 1, TEAM_A, m=(30.0, MID_Y)),
+                touch(1.0, 1, TEAM_A, m=(36.0, MID_Y)),
+            ],
+            gaps=[(5.0, 6.0)],
+        )
+        assert len(log.by_type(CARRY)) == 1
+
+
 class TestDefensiveActions:
     def test_taking_the_ball_off_a_player_in_control_is_a_tackle(self):
         """Controlled before, controlled after — somebody took it off them."""
