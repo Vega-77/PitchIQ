@@ -447,7 +447,7 @@ The publish and the viewer read the cut map too. Not run on real video yet; the 
 
 **Names and the identity mode.** A report made from entries says `identity_mode: "people"` (the half's report,
 the merged one, the identity document and the viewer index); every other report carries no mark and counts as
-`"clusters"`, so with the switch off a report is exactly what it was. `merge` refuses halves of two modes.
+`"clusters"`, so with the switch off a report is exactly what it was. `merge` refuses halves of two modes, and halves made with and without `PIQ_TOP_FULL_WINDOW=1` (a report with no `top_full_window` mark counts as off). A step's card judges only the text its latest try wrote to the (appended) step log.
 `publish_to_firestore.publish` and `publish_viewer` (so `process_match`, `publish_report`, `publish_viewer` by
 hand) call `check_names_match_mode` right before their first write: when a coach has named figures
 (`cvMapping/players.byCluster`) or reviewed events (`cvReview/decisions`) and the published identity document's

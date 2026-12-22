@@ -352,12 +352,19 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
 
     The halves must be the same kind of figure (`identity_mode`): a half of the people step's
     entries and a half of today's clusters have ids that mean different people, so they are not
-    put together."""
+    put together. Nor are halves with and without PIQ_TOP_FULL_WINDOW=1 (a report with no
+    `top_full_window` mark counts as off)."""
     modes = {identity_mode_of(h) for h in halves}
     if len(modes) > 1:
         raise ValueError(
             f'the halves are not the same kind of figure ({sorted(modes)}): made with and without '
             'PIQ_LOOK_JOIN=1; make every half the same way'
+        )
+    tops = {bool(h.get('top_full_window')) for h in halves}
+    if len(tops) > 1:
+        raise ValueError(
+            'the halves were not made with the same top-speed rule: one with and one without '
+            'PIQ_TOP_FULL_WINDOW=1; make every half the same way'
         )
     durations = [h.get('duration_s') or 0.0 for h in halves]
     out = dict(halves[0])

@@ -309,6 +309,14 @@ def normal_priority(pid: int) -> None:
             pass
 
 
+def last_try(log: Path) -> list[str]:
+    """The lines of a step's log written by its latest try: after the last '=== ' header
+    (`Run.start` opens the log for appending, so earlier tries are above it)."""
+    lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
+    heads = [i for i, line in enumerate(lines) if line.startswith('=== ')]
+    return lines[heads[-1] + 1 :] if heads else lines
+
+
 class Run:
     """One game's run: where its files go and how its steps are launched."""
 
@@ -380,7 +388,7 @@ class Run:
         rc = self.launch(name, args) if first is None else first
         if rc and check:
             log = self.logs / f'{name}.log'
-            tail = '\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-60:])
+            tail = '\n'.join(last_try(log)[-60:])
             if no_retry and rc in no_retry:
                 raise Stop(
                     f'{name} refused (rc {rc}), so it was not tried again. The end of {log}:\n  '
@@ -393,7 +401,7 @@ class Run:
             self.say(f'{name} failed (rc {rc}{", out of memory" if oom else ""}): once more{how}')
             rc = self.launch(name, again)
             if rc:
-                tail = log.read_text(encoding='utf-8', errors='replace').splitlines()[-15:]
+                tail = last_try(log)[-15:]
                 raise Stop(
                     f'{name} failed twice (rc {rc}). The end of {log}:\n  ' + '\n  '.join(tail),
                     coach=(card('\n'.join(tail)) if card else None) or FAILED_TWICE,

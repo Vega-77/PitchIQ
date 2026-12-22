@@ -1,5 +1,6 @@
-"""The names check at the start of a publishing run, the saved PIQ_KEEP/PIQ_TRUNC of a pass, and the
-words on the coach's card for a names refusal (process_match; s4-3 tidycheck findings 1-3)."""
+"""The early names check, the saved PIQ_KEEP/PIQ_TRUNC of a pass, and the names cards.
+
+process_match; s4-3 tidycheck findings 1-3, and the review of 7e7af7b."""
 
 from __future__ import annotations
 
@@ -304,3 +305,86 @@ class TestPassSwitches:
         f.parent.mkdir(parents=True)
         f.write_text('not json')
         assert pm.pass_made_with('zz1') == pm.DEFAULT_SWITCHES
+
+
+def a_half(tag, top=None):
+    h = {
+        'source': tag,
+        'window': {'start_s': 0, 'end_s': 1},
+        'duration_s': 1.0,
+        'teams': {},
+        'clusters': [],
+        'tracks': [],
+        'keepers': [],
+        'participants': [],
+        'events': [],
+        'quality': {},
+    }
+    if top is not None:
+        h['top_full_window'] = top
+    return h
+
+
+class TestMergeTopSpeedRule:
+    def test_halves_made_the_same_way_merge(self):
+        from pitchiq.experiments import cached_report
+
+        assert cached_report.merge([a_half('a', True), a_half('b', True)])['top_full_window']
+        assert 'top_full_window' not in cached_report.merge([a_half('a'), a_half('b')])
+
+    def test_halves_made_two_ways_are_refused(self):
+        from pitchiq.experiments import cached_report
+
+        for pair in ((a_half('a', True), a_half('b')), (a_half('a'), a_half('b', True))):
+            with pytest.raises(ValueError, match='top-speed rule'):
+                cached_report.merge(list(pair))
+
+    def test_no_mark_counts_as_off(self):
+        from pitchiq.experiments import cached_report
+
+        cached_report.merge([a_half('a', False), a_half('b')])  # no error
+
+
+class TestLastTry:
+    def test_the_card_judges_only_the_latest_try(self, tmp_path, monkeypatch):
+        """The log is appended to: an earlier try's reason must not reach the card."""
+        monkeypatch.setattr(pm, 'DATA', tmp_path)
+        r = pm.Run(
+            types.SimpleNamespace(game='zz', plan=False, video=tmp_path / 'v.mp4', lines='w')
+        )
+        r.logs.mkdir(parents=True)
+        log = r.logs / 'publish.log'
+        log.write_text(
+            '\n=== then  x\nrefused: ' + pub._names_refusal(['x'], None, 'clusters') + '\n',
+            encoding='utf-8',
+        )  # an earlier run's try: no published report
+        texts = ['refused: ' + pub._names_refusal(['x'], 'people', 'clusters')]
+
+        def launch(name, args):
+            with open(log, 'a', encoding='utf-8') as f:
+                f.write('\n=== now  y\n' + texts[0] + '\n')
+            return pm.NAMES_REFUSED_RC
+
+        r.launch = launch
+        with pytest.raises(pm.Stop) as e:
+            r.py('publish', 'p', no_retry={pm.NAMES_REFUSED_RC: pm.names_card})
+        assert e.value.coach == pm.NAMES_REFUSED  # 'would', not the old try's 'could'
+
+    def test_a_twice_failed_step_ignores_the_first_trys_reason(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(pm, 'DATA', tmp_path)
+        r = pm.Run(
+            types.SimpleNamespace(game='zz', plan=False, video=tmp_path / 'v.mp4', lines='w')
+        )
+        r.logs.mkdir(parents=True)
+        log = r.logs / 'publish.log'
+        said = [f'{pub.UNREAD_MARK} on this match (X)', 'KeyError: 7']
+
+        def launch(name, args):
+            with open(log, 'a', encoding='utf-8') as f:
+                f.write(f'\n=== try\n{said.pop(0)}\n')
+            return 1
+
+        r.launch = launch
+        with pytest.raises(pm.Stop) as e:
+            r.py('publish', 'p', card=pm.unread_card)
+        assert e.value.coach == pm.FAILED_TWICE
