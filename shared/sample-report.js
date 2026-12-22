@@ -628,6 +628,11 @@ const SAMPLE_KEEPERS = [
         distributions: 26,
         kick_accuracy: 0.5, punt_accuracy: null, throw_accuracy: 0.889,
         mean_kick_distance_m: 39.2, mean_punt_distance_m: null,
+        distribution_counts: {
+            kick: { n: 14, completed: 7, unknown: 0 },
+            punt: { n: 0, completed: 0, unknown: 0 },
+            throw: { n: 9, completed: 8, unknown: 0 },
+        },
     },
     {
         team: 'team_b', track_ids: [18],
@@ -637,6 +642,11 @@ const SAMPLE_KEEPERS = [
         distributions: 31,
         kick_accuracy: 0.35, punt_accuracy: 0.4, throw_accuracy: 0.75,
         mean_kick_distance_m: 44.8, mean_punt_distance_m: 52.1,
+        distribution_counts: {
+            kick: { n: 20, completed: 7, unknown: 0 },
+            punt: { n: 5, completed: 2, unknown: 0 },
+            throw: { n: 4, completed: 3, unknown: 0 },
+        },
     },
 ];
 
