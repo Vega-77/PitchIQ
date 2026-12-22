@@ -40,6 +40,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pitchiq._util import check_float32_ids
 from pitchiq.experiments import fragpieces, idlink, ownreid
 from pitchiq.map_table import PEOPLE_MAPS
 
@@ -64,11 +65,7 @@ RULE = 'R-g'
 SWITCH = 'PIQ_LOOK_JOIN'  # on: process_match runs the people step and the stats use its entries
 MODEL_ENV = 'PIQ_LOOK_MODEL'  # the look model's weights; DEFAULT_MODEL when unset
 DEFAULT_MODEL = idlink.DATA / 'models' / 'own1.pt'  # not in git (98.6 MB), not copied by any run
-ENTRIES_VERSION = 1  # of the entries' layout and rules (refusals, cuts); part of the entries stamp
-PIECE_STRIDE = (
-    1_000_000  # a cut piece's map track id is trk + PIECE_STRIDE * j (j-th piece of the track)
-)
-MAX_PIECES_PER_TRACK = 700  # trk + PIECE_STRIDE * j, times 3 for the stats id, stays below 2^31
+ENTRIES_VERSION = 2  # of the entries' layout and rules (refusals, cuts); part of the entries stamp
 MAX_JOIN_SPEED_MS = (
     12.0  # a join must be runnable: metres a second (metrics.MAX_PLAUSIBLE_SPEED_MS)
 )
@@ -200,6 +197,10 @@ def entries_rg(tid, f, cluster, label, fps) -> tuple[np.ndarray, dict]:
     cl, lab = np.asarray(cluster, np.int64), np.asarray(label, np.int64)
     if len(lab) and lab.max() >= BASE:
         raise ValueError('a person id must be below BASE')
+    if len(tid) and (tid.max() >= BASE or cl.max() >= BASE):
+        raise ValueError(
+            'a stats track id or a cluster id is not below BASE: entry ids would overlap'
+        )
     o = _sorted(tid, f)
     t, ff, c, lb = tid[o], f[o], cl[o], lab[o]
     n = len(t)
@@ -305,6 +306,8 @@ def refuse_conflicts(
     newp[1:] = (t[1:] != t[:-1]) | (e[1:] != e[:-1])
     ss = np.flatnonzero(newp)
     se = np.append(ss[1:], n)
+    if len(ss) >= BASE:
+        raise ValueError('as many stretches as BASE: refused-stretch entry ids would overlap')
     sent = e[ss].copy()
     info = dict(refused_frames=0, refused_speed=0, refused_frames_s=0.0, refused_speed_s=0.0)
     by_entry: dict[int, list[int]] = {}
@@ -364,31 +367,58 @@ def piece_index(tid, f, entry) -> np.ndarray:
     return out
 
 
-def cut_tids(trk, team, piece, stride=PIECE_STRIDE) -> tuple[np.ndarray, np.ndarray]:
-    """(new map track, new stats track) of each dot: piece j of track `trk` is `trk + stride * j`;
-    the team is untouched, so `tid % 3` (and so the table's team of the piece) never changes."""
+def cut_tids(trk, team, piece, first_free=None) -> tuple[np.ndarray, np.ndarray]:
+    """(new map track, new stats track) of each dot: piece 0 of a track keeps its id, and each
+    later piece (a (track, piece) pair, taken in that order) takes the next unused number from
+    `first_free` up, so the numbers stay as small as the half has tracks and pieces.
+
+    `first_free` is above every track id of the whole map (default: above the largest `trk`).
+    The team is untouched, so `tid % 3` (and so the table's team of the piece) never changes.
+    Stops with `ValueError` when two pieces would share a number, or a stats number would pass
+    what the frame rows hold exactly (`FLOAT32_EXACT_MAX`)."""
     trk, team, piece = (np.asarray(a, np.int64) for a in (trk, team, piece))
-    if len(piece) and (piece.max() >= MAX_PIECES_PER_TRACK or trk.max() >= stride):
-        raise ValueError('a track is cut into too many pieces, or its id is over the piece stride')
-    new = trk + stride * piece
-    return new, new * TEAMS_PER_TRACK + team
+    if not len(trk):
+        return trk.copy(), trk * TEAMS_PER_TRACK + team
+    if piece.min() < 0:
+        raise ValueError('a piece number is negative')
+    top = int(trk.max())
+    first_free = top + 1 if first_free is None else int(first_free)
+    if first_free <= top:
+        raise ValueError(f'new track numbers start at {first_free}, not above track {top}')
+    new = trk.copy()
+    later = piece > 0
+    if later.any():
+        pairs = np.stack([trk[later], piece[later]], axis=1)
+        _, inverse = np.unique(pairs, axis=0, return_inverse=True)
+        new[later] = first_free + inverse.reshape(-1)
+    new_tid = new * TEAMS_PER_TRACK + team
+    check_float32_ids(new_tid, "a cut piece's stats track id")
+    triples = np.unique(np.stack([trk, team, piece], axis=1), axis=0)
+    if len(triples) != len(np.unique(new_tid)):
+        raise ValueError('two different (track, team, piece) would get the same stats track id')
+    return new, new_tid
 
 
-def make_entries(tid, f, x, y, trk, team, cluster, label, fps) -> dict:
+def make_entries(tid, f, x, y, trk, team, cluster, label, fps, first_free=None) -> dict:
     """Everything the people step does to a half's seen player dots, as arrays (input order).
 
     `tid` (= `track_ids(trk, team)`), `f`, `x`, `y`, `trk`, `team`, per dot; `cluster`: today's 2 s
     cluster (-1 none); `label`: `cut_labels`. Rule R-g (`entries_rg`), then the refusals
-    (`refuse_conflicts`), then the cuts: a track becomes one piece per run of one entry. Returns
-    `entry`, `piece`, `new_trk`, `new_tid` per dot, `entry_of_tid` ({new tid: entry}), `weak` (the
+    (`refuse_conflicts`), then the cuts: a track becomes one piece per run of one entry (`cut_tids`
+    numbers them from `first_free`). Returns `entry`, `piece`, `new_trk`, `new_tid` per dot,
+    `entry_of_tid` ({new tid: entry}), `base_of_tid` ({new tid: the tid before the cut}), `weak` (the
     entries that are not a joiner person: listed as players only when seen `WEAK_MIN_SEEN_S`), and
     `info` (fill-in and refusal counts, cuts)."""
     ent0, info0 = entries_rg(tid, f, cluster, label, fps)
     ent, info1 = refuse_conflicts(tid, f, x, y, ent0, fps)
     piece = piece_index(tid, f, ent)
-    new_trk, new_tid = cut_tids(trk, team, piece)
-    uniq, first = np.unique(new_tid, return_index=True)
+    new_trk, new_tid = cut_tids(trk, team, piece, first_free)
+    uniq, first, inverse = np.unique(new_tid, return_index=True, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    if (ent != ent[first][inverse]).any():
+        raise ValueError('a cut piece holds more than one entry: two pieces share a number')
     entry_of_tid = dict(zip(uniq.tolist(), ent[first].tolist()))
+    base_of_tid = dict(zip(uniq.tolist(), np.asarray(tid, np.int64)[first].tolist()))
     weak = sorted({e for e in entry_of_tid.values() if e >= BASE})
     info = dict(
         fill_joined=info0['fill_joined'],
@@ -409,6 +439,7 @@ def make_entries(tid, f, x, y, trk, team, cluster, label, fps) -> dict:
         new_trk=new_trk,
         new_tid=new_tid,
         entry_of_tid=entry_of_tid,
+        base_of_tid=base_of_tid,
         weak=weak,
         info=info,
     )
@@ -773,7 +804,6 @@ def entries_settings() -> dict:
         max_join_speed_ms=MAX_JOIN_SPEED_MS,
         join_slack_m=JOIN_SLACK_M,
         weak_min_seen_s=WEAK_MIN_SEEN_S,
-        piece_stride=PIECE_STRIDE,
         team_veto=team_veto_sightings(),
         **settings_of(),
     )
@@ -850,8 +880,8 @@ def build_entries(tag, map_dir=None, work=None, model=None, look=None, final=Fal
     """The people step of one half: persons -> cuts -> entries -> the cut map. Returns (state, path).
 
     Writes `PEOPLE_MAPS/<tag>.npz`: the half's map with `trk` renumbered by the cuts (`cut_tids`;
-    a map track never cut keeps its id) and the entries (`entry_tid`, `entry_id`,
-    `entry_weak_ids`, `piece_stride`, which `HalfTable.load` reads). `stats/map/<tag>.npz` is
+    a map track's first piece keeps its id) and the entries (`entry_tid`, `entry_id`,
+    `entry_weak_ids`, `entry_base_tid`, which `HalfTable.load` reads). `stats/map/<tag>.npz` is
     never touched. Whole or not at all; a file with this run's stamp is kept unless `force`.
     A map without the exact dot -> piece link, a missing model or look file and a failing look
     step stop it with a message (`SystemExit`): nothing falls back to today's clusters."""
@@ -900,8 +930,11 @@ def build_entries(tag, map_dir=None, work=None, model=None, look=None, final=Fal
         cluster[u],
         label[u],
         fps,
+        first_free=int(arrays['trk'].max()) + 1,
     )
     trk = arrays['trk'].copy()
+    if len(u) and ent['new_trk'].max() > np.iinfo(trk.dtype).max:
+        raise ValueError(f"a cut track number does not fit the map's {trk.dtype} track column")
     trk[u] = ent['new_trk'].astype(trk.dtype)
     arrays['trk'] = trk
     et = np.array(sorted(ent['entry_of_tid']), np.int64)
@@ -909,7 +942,7 @@ def build_entries(tag, map_dir=None, work=None, model=None, look=None, final=Fal
         entry_tid=et,
         entry_id=np.array([ent['entry_of_tid'][int(k)] for k in et], np.int64),
         entry_weak_ids=np.array(ent['weak'], np.int64),
-        piece_stride=np.array(PIECE_STRIDE),
+        entry_base_tid=np.array([ent['base_of_tid'][int(k)] for k in et], np.int64),
         stamp=np.array(stamp),
         source_map_stamp=np.array(mstamp),
         entries_info=np.array(json.dumps(ent['info'], sort_keys=True)),

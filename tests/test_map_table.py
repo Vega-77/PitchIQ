@@ -243,3 +243,46 @@ def test_analyse_table_counts_a_synthetic_spell_with_no_video(tmp_path, monkeypa
     ours, theirs = teams['team_a'], teams['team_b']
     assert ours['possession_pct'] > theirs['possession_pct'] > 0
     assert ours['passes_attempted'] >= 1 and ours['passes_completed'] >= 1
+
+
+# ---- track numbers in the float32 rows
+
+
+def test_frame_rows_with_the_switch_off_are_what_they_always_were(tmp_path):
+    t = HalfTable.load('zz1', *_half(tmp_path))
+    rows = np.concatenate([r.players for r in t.frame_table(calibration=_cal(t)).records])
+    p, keep = t.players, t.players['seen'].astype(bool)
+    h, w = map_table.PLAYER_HEIGHT_M, map_table.BOX_HALF_WIDTH_M
+    ids = p['trk'].astype(np.int64) * 3 + p['team']
+    want = np.stack(
+        [
+            ids[keep],
+            p['x'][keep] - w,
+            p['y'][keep] - h,
+            p['x'][keep] + w,
+            p['y'][keep],
+            np.where(p['seen'][keep], 1.0, p['alpha'][keep]),
+        ],
+        axis=1,
+    ).astype(np.float32)
+    assert rows.dtype == np.float32 and rows.tobytes() == want.tobytes()
+
+
+def test_a_track_number_float32_would_round_stops_the_table_with_a_message(tmp_path):
+    t = HalfTable.load('zz1', *_half(tmp_path))
+    t.players['trk'] = np.array([6_000_043, 2, 1, 2, 1, 2])  # 3 * 6_000_043 + 0 = 18_000_129
+    with pytest.raises(ValueError, match='18000129 cannot be held exactly'):
+        t.frame_table(calibration=_cal(t))
+
+
+def test_two_tracks_that_float32_would_make_one_number_are_refused(tmp_path):
+    from pitchiq._util import FLOAT32_EXACT_MAX, check_float32_ids
+
+    check_float32_ids([0, 1, FLOAT32_EXACT_MAX])  # the last exact number is fine
+    check_float32_ids([], 'nothing')
+    # 16_777_217 rounds to 16_777_216: a second track would silently be the first
+    assert np.float32(FLOAT32_EXACT_MAX + 1) == np.float32(FLOAT32_EXACT_MAX)
+    with pytest.raises(ValueError, match=str(FLOAT32_EXACT_MAX + 1)):
+        check_float32_ids([FLOAT32_EXACT_MAX, FLOAT32_EXACT_MAX + 1])
+    with pytest.raises(ValueError, match='-4'):
+        check_float32_ids([3, -4])

@@ -666,7 +666,7 @@ def _count(
     else:
         series_by_track = _measure_players(report, table, calibration, sightings)
         if entries is not None:
-            _distance_parity(report, series_by_track, entries.get('piece_stride'))
+            _distance_parity(report, series_by_track, entries.get('base_of_tid'))
             _listing_split(report, sightings, entries, float(table.fps))
         _team_shapes(report, table, series_by_track, defending_ends, pitch)
         _warn_on_impossible_shape(report, pitch)
@@ -1390,20 +1390,21 @@ PARITY_WARN_SHARE = 0.25
 
 
 def _distance_parity(
-    report: MatchReport, series_by_track: dict[int, PositionSeries], stride: int | None
+    report: MatchReport, series_by_track: dict[int, PositionSeries], base_of_tid: dict | None
 ) -> None:
     """The people step's distance next to what the uncut tracks would have measured.
 
     Each cut piece is a track of its own, so no line is drawn across a cut. The same pieces put
-    back in one track per map track (a piece's id is `trk + stride * j`) and cleaned again give
+    back in one track per map track (`base_of_tid`: each piece's uncut stats id) and cleaned again
+    give
     what the half would have shown without the cut; the difference is printed, and a fall of
     more than `PARITY_WARN_SHARE` of the half's distance is a warning (the cuts took more than
     gaps)."""
-    if not stride:
+    if not base_of_tid:
         return
     by_base: dict[int, list[int]] = {}
     for tid in series_by_track:
-        by_base.setdefault(((tid // 3) % stride) * 3 + tid % 3, []).append(tid)
+        by_base.setdefault(base_of_tid.get(tid, tid), []).append(tid)
     distance = {p.track_id: p.movement.distance_m for p in report.players if p.movement}
     total = sum(distance.values())
     cut_m = joined_m = 0.0

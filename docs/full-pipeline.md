@@ -433,7 +433,7 @@ reviewed events on the match, and checks that again before it publishes). Per ha
 (`idlink.Half`, LOOK at 1.25, no shirt numbers), cuts each map track where the person changes, applies rule R-g
 to give every stretch an entry, **refuses** any stretch that would put its entry in two places at once or join
 two places nobody could run between (12 m/s less 1 m), and writes the cut map `stats/map_people/<tag>.npz` (the
-map with `trk` renumbered, `trk + 1_000_000 * j` for the j-th piece of a track; `stats/map/` is never touched)
+map with `trk` renumbered: a track's first piece keeps its number and each later piece takes the next unused one above the map's largest, so numbers stay small, because the stats' frame rows hold them in float32, exact only to 16,777,216 and checked; `stats/map/` is never touched)
 with the entries. Needs a map made with the pieces (`PIQ_MAP_PIECES=1`, section 4: a half already mapped without
 them gets them by hand, and the step stops and says so). The step resumes while its key (map and pieces files,
 model hash, settings) holds; the stats key gets `look_join`, so stats made without it, or with another model or

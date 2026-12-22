@@ -219,7 +219,7 @@ class TestSwitchOn:
         )
         tab = frames_table({1: ((0, 30), 5.0, 5.0)})
         report = types.SimpleNamespace(timings=Timings(), clusters=None)
-        entries = dict(entry_of_tid={1: 7}, weak=set(), piece_stride=people.PIECE_STRIDE)
+        entries = dict(entry_of_tid={1: 7}, weak=set(), base_of_tid={})
         pipeline._identify(report, tab, {}, None, entries)
         assert [c.track_ids for c in report.clusters] == [{1}]
 
@@ -412,7 +412,7 @@ class TestCuts:
         piece = people.piece_index(tid, f, ent)
         new_trk, new_tid = people.cut_tids(tid // 3, tid % 3, piece)
         assert (new_tid % 3 == 1).all()
-        assert set(new_trk) == {7, 7 + people.PIECE_STRIDE}
+        assert set(new_trk) == {7, 8}
         assert len(set(new_tid)) == 2
 
     def test_pieces_of_one_track_and_two_teams_get_distinct_ids(self):
@@ -425,9 +425,54 @@ class TestCuts:
         _, new_tid = people.cut_tids(tid // 3, tid % 3, piece)
         assert len(set(new_tid)) == 4 and set(new_tid % 3) == {0, 2}
 
-    def test_a_track_with_too_many_pieces_is_an_error_not_a_collision(self):
-        with pytest.raises(ValueError):
-            people.cut_tids([1], [0], [people.MAX_PIECES_PER_TRACK])
+    def test_cut_numbers_stay_small_however_many_pieces_a_track_has(self):
+        # 12 pieces of a track with a large number, and a map whose largest track is 140,224: the
+        # old `trk + 1_000_000 * j` ids passed 18 million (float32's last exact whole number
+        # is 16,777,216) and 47 of them rounded on a full half
+        piece = np.arange(12)
+        new_trk, new_tid = people.cut_tids(np.full(12, 140_224), np.full(12, 1), piece, 140_225)
+        assert new_trk[0] == 140_224 and new_trk[1:].tolist() == list(range(140_225, 140_236))
+        assert new_tid.max() < 2**24 and (new_tid == new_trk * 3 + 1).all()
+        assert (new_tid.astype(np.float32).astype(np.int64) == new_tid).all()
+
+    def test_cut_numbers_that_float32_could_not_hold_are_refused_not_rounded(self):
+        # a map whose own tracks are already near the limit: the new numbers would pass it
+        piece = np.array([0, 1])
+        with pytest.raises(ValueError, match='cannot be held exactly'):
+            people.cut_tids([1, 1], [0, 0], piece, first_free=5_592_407)
+        with pytest.raises(ValueError, match='not above track'):
+            people.cut_tids([1, 9], [0, 0], piece, first_free=9)
+
+    def test_a_cut_map_of_the_old_layout_is_refused(self, tmp_path):
+        load_half(tmp_path)  # a good one reads
+        with np.load(tmp_path / 'tt1.npz') as z:
+            old = {k: z[k] for k in z.files if k != 'entry_base_tid'}
+        np.savez(tmp_path / 'tt1.npz', **old)
+        with pytest.raises(ValueError, match='older layout'):
+            HalfTable.load('tt1', tmp_path / 'tt1.npz', track=tmp_path)
+
+    def test_a_big_track_cut_twelve_times_gets_exact_numbers_through_the_whole_step(self):
+        # full-half scale: track 140,224 cut into 12 pieces, the map's other tracks below it
+        trk = 140_224
+        parts = [stretch(trk * 3, 120 * k, 120, 0.001 * k, 0) for k in range(12)]
+        tid, f, x, y = cat(*parts)
+        label = np.repeat(np.arange(12), 120)
+        out = people.make_entries(
+            tid, f, x, y, tid // 3, tid % 3, np.full(len(f), -1), label, FPS, first_free=trk + 1
+        )
+        assert len(out['entry_of_tid']) == 12
+        assert out['new_tid'].max() < 2**24 and out['new_tid'].max() == (trk + 11) * 3
+        assert set(out['base_of_tid'].values()) == {trk * 3}
+        assert (out['new_tid'].astype(np.float32).astype(np.int64) == out['new_tid']).all()
+
+    def test_two_pieces_never_share_a_number(self):
+        trk = np.array([5, 5, 6, 6, 5, 6])
+        team = np.array([0, 0, 0, 0, 1, 1])
+        piece = np.array([1, 2, 1, 2, 1, 1])
+        new_trk, new_tid = people.cut_tids(trk, team, piece, 100)
+        keys = {(a, b, c) for a, b, c in zip(trk, team, piece)}
+        assert len(set(new_tid.tolist())) == len(keys) == 6
+        assert not set(new_trk[piece > 0]) & {5, 6}  # nothing lands on a live track
 
     def test_make_entries_cuts_where_the_person_changes(self):
         tid, f, x, y = cat(stretch(7 * 3, 0, 120, 0, 0), stretch(7 * 3, 120, 120, 0.1, 0))
@@ -443,7 +488,7 @@ class TestCuts:
         t1, t2 = np.arange(0, 20, 1 / FPS), np.arange(50, 70, 1 / FPS)
         p1 = np.c_[10 + 0.5 * t1, np.full(len(t1), 10.0)]
         p2 = np.c_[p1[-1, 0] + 60 + 0.5 * (t2 - 50), np.full(len(t2), 10.0)]
-        pieces = [PositionSeries(1, t1, p1), PositionSeries(1 + people.PIECE_STRIDE, t2, p2)]
+        pieces = [PositionSeries(1, t1, p1), PositionSeries(2, t2, p2)]
         mv = [track_movement(clean_track(s), noise_m=None, smooth=False)[0] for s in pieces]
         joined = PositionSeries(1, np.r_[t1, t2], np.r_[p1, p2])
         whole = track_movement(clean_track(joined), noise_m=None, smooth=False)[0]
@@ -460,7 +505,7 @@ class TestCuts:
             warnings=[],
         )
         series = {s.track_id * 3: s for s in pieces}
-        pipeline._distance_parity(report, series, people.PIECE_STRIDE)
+        pipeline._distance_parity(report, series, {6: 3})
         # the whole half is these two pieces, so the fall is the line over the uncut total
         cut_total = mv[0].distance_m + mv[1].distance_m
         assert cut_total == pytest.approx(20.0, abs=0.5)
@@ -473,7 +518,7 @@ class TestCuts:
         t1, t2 = np.arange(0, 200, 1 / FPS), np.arange(200 + 2, 400, 1 / FPS)
         p1 = np.c_[10 + 0.5 * t1, np.full(len(t1), 10.0)]
         p2 = np.c_[p1[-1, 0] + 1 + 0.5 * (t2 - 202), np.full(len(t2), 10.0)]
-        pieces = [PositionSeries(1, t1, p1), PositionSeries(1 + people.PIECE_STRIDE, t2, p2)]
+        pieces = [PositionSeries(1, t1, p1), PositionSeries(2, t2, p2)]
         mv = [track_movement(clean_track(s), noise_m=None, smooth=False)[0] for s in pieces]
         report = types.SimpleNamespace(
             players=[
@@ -482,7 +527,7 @@ class TestCuts:
             ],
             warnings=[],
         )
-        pipeline._distance_parity(report, {s.track_id * 3: s for s in pieces}, people.PIECE_STRIDE)
+        pipeline._distance_parity(report, {s.track_id * 3: s for s in pieces}, {6: 3})
         assert report.warnings == [] and 'distance parity' in capsys.readouterr().out
 
 
@@ -609,8 +654,8 @@ class TestEntriesInTheReport:
         tab = frames_table({3 * 3 + 0: ((0, 100), 5.0, 5.0), 3 * 3 + 2: ((100, 50), 5.0, 5.0)})
         cut = frames_table(
             {
-                (3 + people.PIECE_STRIDE) * 3 + 0: ((0, 100), 5.0, 5.0),
-                (3 + 2 * people.PIECE_STRIDE) * 3 + 2: ((100, 50), 5.0, 5.0),
+                (3 + 1000) * 3 + 0: ((0, 100), 5.0, 5.0),
+                (3 + 2000) * 3 + 2: ((100, 50), 5.0, 5.0),
             }
         )
         half = types.SimpleNamespace(kit_lab=np.array([[50.0, 5, 5], [60.0, 20, 20]]))
@@ -644,7 +689,7 @@ def load_half(tmp, cut=True):
             entry_tid=np.array([3, 3 + 3_000_000], np.int64),
             entry_id=np.array([5, 20_000_001], np.int64),
             entry_weak_ids=np.array([20_000_001], np.int64),
-            piece_stride=np.array(1_000_000),
+            entry_base_tid=np.array([3, 3], np.int64),
         )
     mp = tmp / 'tt1.npz'
     np.savez(mp, **arrays)
@@ -667,7 +712,9 @@ class TestCutMap:
     def test_the_entries_come_back_with_the_map(self, tmp_path):
         h = load_half(tmp_path)
         assert h.entries == dict(
-            entry_of_tid={3: 5, 3_000_003: 20_000_001}, weak={20_000_001}, piece_stride=1_000_000
+            entry_of_tid={3: 5, 3_000_003: 20_000_001},
+            weak={20_000_001},
+            base_of_tid={3: 3, 3_000_003: 3},
         )
         assert h.first(0.1).entries == h.entries  # a window of the table keeps them
 
@@ -678,9 +725,7 @@ class TestCutMap:
         tids = out['new_tid']
         assert len(set(tids[:120])) == 1 and len(set(tids[120:])) == 1
         assert [out['entry_of_tid'][int(t)] for t in (tids[0], tids[-1])] == [1, 2]
-        assert (out['new_trk'][:120] == 7).all() and (
-            out['new_trk'][120:] == 7 + people.PIECE_STRIDE
-        ).all()
+        assert (out['new_trk'][:120] == 7).all() and (out['new_trk'][120:] == 8).all()
 
 
 # ------------------------------------------------------------------ stamps and resume
@@ -696,7 +741,7 @@ class TestStamps:
         monkeypatch.setattr(people, 'MAX_JOIN_SPEED_MS', 11.0)
         assert people.entries_stamp('m', 'l', 's') != base
         monkeypatch.undo()
-        monkeypatch.setattr(people, 'ENTRIES_VERSION', 2)
+        monkeypatch.setattr(people, 'ENTRIES_VERSION', 3)
         assert people.entries_stamp('m', 'l', 's') != base
         assert (
             people.entries_stamp('m2', 'l', 's') != base
@@ -818,7 +863,7 @@ class TestBuildEntries:
         with np.load(out) as z:
             a, b = rows['split']
             et = dict(zip(z['entry_tid'].tolist(), z['entry_id'].tolist()))
-            assert int(z['piece_stride']) == people.PIECE_STRIDE
+            assert 'piece_stride' not in z.files and len(z['entry_base_tid']) == len(et)
             tid = z['trk'].astype(np.int64) * 3 + z['team']
             assert (
                 et[int(tid[z['trk'] == a][0])] == et[int(tid[z['trk'] == b][0])]

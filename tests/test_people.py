@@ -168,6 +168,10 @@ class TestRuleRg:
     def test_the_person_ids_must_stay_below_the_cluster_base(self):
         with pytest.raises(ValueError):
             people.entries_rg([3], [0], [-1], [people.BASE], FPS)
+        with pytest.raises(ValueError, match='not below BASE'):
+            people.entries_rg([people.BASE], [0], [-1], [-1], FPS)  # a track id
+        with pytest.raises(ValueError, match='not below BASE'):
+            people.entries_rg([3], [0], [people.BASE], [-1], FPS)  # a cluster id
 
     def test_every_dot_gets_an_entry_in_input_order(self):
         tid, f, p = dots([(3, 0, 120, 1), (3, 120, 120, 2), (6, 50, 100, -1)])

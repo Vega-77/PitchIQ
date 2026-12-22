@@ -38,6 +38,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ._util import check_float32_ids
+
 REPO = Path(__file__).resolve().parents[1]
 MAPS = REPO.parent / 'PitchIQ-data' / 'stats' / 'map'
 PEOPLE_MAPS = REPO.parent / 'PitchIQ-data' / 'stats' / 'map_people'  # PIQ_LOOK_JOIN: the cut maps
@@ -86,7 +88,7 @@ class HalfTable:
     ball_src: np.ndarray  # int8, see the module docstring
     kit_lab: np.ndarray | None = None  # (2, 3) each team's kit, OpenCV Lab (the windows' median)
     # The people step's entries (PIQ_LOOK_JOIN), only on a map it cut (`pitchiq/people.py`,
-    # stats/map_people/<tag>.npz): {'entry_of_tid', 'weak', 'piece_stride'}. None on every other map.
+    # stats/map_people/<tag>.npz): {'entry_of_tid', 'weak', 'base_of_tid'}. None on every other map.
     entries: dict | None = None
 
     @classmethod
@@ -108,10 +110,14 @@ class HalfTable:
             kit = np.median(m['kit_lab'], axis=0) if 'kit_lab' in m.files else None
             entries = None
             if 'entry_tid' in m.files:
+                if 'entry_base_tid' not in m.files:
+                    raise ValueError(
+                        f'{mp}: a cut map of an older layout; run the people step again'
+                    )
                 entries = dict(
                     entry_of_tid=dict(zip(m['entry_tid'].tolist(), m['entry_id'].tolist())),
                     weak={int(e) for e in m['entry_weak_ids'].tolist()},
-                    piece_stride=int(m['piece_stride']),
+                    base_of_tid=dict(zip(m['entry_tid'].tolist(), m['entry_base_tid'].tolist())),
                 )
         if np.any(np.diff(players['f']) < 0):
             raise ValueError(f'{mp}: rows are not in frame order')
@@ -176,10 +182,12 @@ class HalfTable:
         p = self.players
         keep = p['seen'].astype(bool) if seen_only else np.ones(len(p['f']), bool)
         f, x, y = p['f'][keep], p['x'][keep], p['y'][keep]
+        ids = self.track_ids()[keep]
+        check_float32_ids(ids, f'{self.tag}: stats track id')  # the rows below are float32
         conf = np.where(p['seen'][keep], 1.0, p['alpha'][keep])
         rows = np.stack(
             [
-                self.track_ids()[keep],
+                ids,
                 x - BOX_HALF_WIDTH_M,
                 y - PLAYER_HEIGHT_M,
                 x + BOX_HALF_WIDTH_M,
