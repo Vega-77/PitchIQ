@@ -334,7 +334,11 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
         t['ppda'] = _ppda(halves, team)
         t['shot_map'] = [m for s in sides for m in s.get('shot_map') or []] or None
         t['shape_drift'] = None
-        t['attacking_end'] = None
+        # One value over two halves only when the halves agree. They change ends at half
+        # time, so in a real match this is null, and what says which way each half went is
+        # stamped on the tracks and events below.
+        ends = {s.get('attacking_end') for s in sides}
+        t['attacking_end'] = ends.pop() if len(ends) == 1 else None
         teams[team] = t
     out['teams'] = teams
 
@@ -344,6 +348,11 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
 
         def tr(ids, s=shift_t):
             return [i + s for i in ids]
+
+        # The end each team attacked in this half. A track's heat map and an event's
+        # position are in the pitch's own frame, so this is what turns them to one
+        # direction when halves are put together. Null when the half did not know.
+        ends_of = {team: (side or {}).get('attacking_end') for team, side in h['teams'].items()}
 
         for c in h.get('clusters') or []:
             clusters.append(
@@ -359,6 +368,7 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
                     **t,
                     'cluster_id': t['cluster_id'] + shift_c,
                     'track_ids': tr(t.get('track_ids') or []),
+                    'attacking_end': ends_of.get(t.get('team')),
                 }
             )
         for k in h.get('keepers') or []:
@@ -370,6 +380,7 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
             participants.append(p)
         for e in h.get('events') or []:
             e = dict(e)
+            e['attacking_end'] = ends_of.get(e.get('team'))
             for key in ('track_id', 'receiver_track_id', 'opponent_track_id'):
                 if isinstance(e.get(key), int):
                     e[key] += shift_t

@@ -2,11 +2,11 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate } from './report-format.js?v=160';
-import { knownMinutes } from './report-clock.js?v=160';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=160';
-import { correctedShotMarks } from './report-shots.js?v=160';
-import { barPlayerFields } from './report-bar.js?v=160';
+import { count, passRate } from './report-format.js?v=161';
+import { knownMinutes } from './report-clock.js?v=161';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=161';
+import { correctedShotMarks } from './report-shots.js?v=161';
+import { barPlayerFields } from './report-bar.js?v=161';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -120,7 +120,13 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
         // than the player's total: that weight is what stops an eight-second
         // fragment counting for as much as a half.
         if (track.heatmap) {
-            acc.heatmaps.push({ grid: track.heatmap, minutes: track.minutes_tracked });
+            // `attackingEnd` is the end this cluster's team attacked in its half,
+            // when the run said (undefined for a report from before it did).
+            acc.heatmaps.push({
+                grid: track.heatmap,
+                minutes: track.minutes_tracked,
+                attackingEnd: track.attacking_end,
+            });
         }
     }
 

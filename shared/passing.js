@@ -53,9 +53,17 @@ const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length;
  * The network, from the published event list and a coach's mapping.
  *
  * `events` is `cvStats/events`'s list. `byTrack` is `playersByTrack`'s Map.
- * `attackingEnd` mirrors the whole picture so the named team plays left to
- * right, the same flip `pitchiq/report_export.py::shot_marks` does for shot maps and
- * for the same reason: a diagram is only readable if everyone attacks one way.
+ * Every pass is turned so the named team plays left to right, the same flip
+ * `pitchiq/report_export.py::shot_marks` does for shot maps and for the same
+ * reason: a diagram is only readable if everyone attacks one way. The teams change
+ * ends at half time, so every pass is turned by the end its own half had: the
+ * `attackingEnd` a two-half report stamps on each row. A row without that field
+ * is turned by `options.attackingEnd`, the team's single end, which a one-half
+ * report has and a two-half one does not.
+ *
+ * With the end unknown a pass is left off the map, and there is no default
+ * direction: a guessed one draws a left back in midfield. It still counts as
+ * the player's pass and joins its line, and `undirected` says how many.
  *
  * Returns nodes with a position and counts, edges with a count per direction,
  * and — just as importantly — what it had to leave out.
@@ -64,7 +72,7 @@ export function passingNetwork(events, options = {}) {
     const {
         byTrack = new Map(),
         team = null,
-        attackingEnd = 'right',
+        attackingEnd = null,
         pitchLengthM = 105,
         pitchWidthM = 68,
     } = options;
@@ -73,6 +81,7 @@ export function passingNetwork(events, options = {}) {
     const edges = new Map();
     let unmapped = 0;
     let unplaced = 0;
+    let undirected = 0;
     let incomplete = 0;
 
     const nodeFor = (playerId) => {
@@ -103,11 +112,16 @@ export function passingNetwork(events, options = {}) {
         // stand. Kept apart from `unmapped` because the fixes differ — one
         // wants a coach at the picker, the other wants a calibration.
         const at = event.startM;
-        if (Array.isArray(at) && at.length === 2) {
-            node.xs.push(at[0]);
-            node.ys.push(at[1]);
-        } else {
+        const facing = 'attackingEnd' in event ? event.attackingEnd : attackingEnd;
+        if (!Array.isArray(at) || at.length !== 2) {
             unplaced += 1;
+        } else if (facing !== 'left' && facing !== 'right') {
+            // Where it was, but not which way the team was going: placing it
+            // would be a guess, so it is left off the map and counted.
+            undirected += 1;
+        } else {
+            node.xs.push(facing === 'left' ? pitchLengthM - at[0] : at[0]);
+            node.ys.push(facing === 'left' ? pitchWidthM - at[1] : at[1]);
         }
 
         if (event.outcome !== COMPLETED) {
@@ -136,14 +150,12 @@ export function passingNetwork(events, options = {}) {
     const placed = [];
     for (const node of nodes.values()) {
         const { xs, ys, ...rest } = node;
-        // Mirrored here rather than by the renderer, so no drawing code can
-        // forget and put a second-half network at the wrong end.
-        const x = xs.length ? mean(xs) : null;
-        const y = ys.length ? mean(ys) : null;
+        // Each position was turned as it was collected, by its own half's end,
+        // so no drawing code can forget and put a second-half pass at the wrong end.
         placed.push({
             ...rest,
-            x: x == null ? null : (attackingEnd === 'left' ? pitchLengthM - x : x),
-            y: y == null ? null : (attackingEnd === 'left' ? pitchWidthM - y : y),
+            x: xs.length ? mean(xs) : null,
+            y: ys.length ? mean(ys) : null,
         });
     }
 
@@ -151,7 +163,7 @@ export function passingNetwork(events, options = {}) {
     placed.sort((a, b) => b.passes - a.passes || String(a.playerId).localeCompare(b.playerId));
     const list = [...edges.values()].sort((a, b) => b.count - a.count);
 
-    return { nodes: placed, edges: list, unmapped, unplaced, incomplete };
+    return { nodes: placed, edges: list, unmapped, unplaced, undirected, incomplete };
 }
 
 /**
@@ -201,7 +213,9 @@ export function strongestLink(folded, nameOf, floor = 5) {
  */
 export function networkNote(network, options = {}) {
     const { truncated = false } = options;
-    const { nodes = [], unmapped = 0, unplaced = 0, incomplete = 0 } = network || {};
+    const {
+        nodes = [], unmapped = 0, unplaced = 0, undirected = 0, incomplete = 0,
+    } = network || {};
     const parts = [];
 
     const drawn = nodes.filter((n) => n.x != null).length;
@@ -216,6 +230,10 @@ export function networkNote(network, options = {}) {
     if (unplaced) {
         parts.push(`${unplaced} had no position — this run has no pitch`
             + ' calibration, so they count but cannot be drawn.');
+    }
+    if (undirected) {
+        parts.push(`${undirected} had a position but the report does not say which way`
+            + ' the team was attacking, so they are left off the map rather than guessed.');
     }
     if (incomplete) {
         parts.push(`${incomplete} did not find anyone. They are in each player's`

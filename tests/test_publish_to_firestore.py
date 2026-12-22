@@ -298,7 +298,26 @@ class TestEvents:
             'xgHeader',
             'receiverTrackId',
             'startM',
+            'attackingEnd',
         }
+
+    def test_each_event_says_which_way_its_team_was_attacking(self):
+        """A two-half report stamps the end on each event, since a team changes ends at
+        half time and the network turns every pass by its own half's end."""
+        first = {**an_event(0), 'attacking_end': 'left'}
+        second = {**an_event(1), 'attacking_end': 'right'}
+        lost = {**an_event(2), 'attacking_end': None}
+        doc = events_payload({'events': [first, second, lost]})
+        assert [e['attackingEnd'] for e in doc['events']] == ['left', 'right', None]
+
+    def test_a_one_half_report_takes_the_end_from_the_team(self):
+        report = {'events': [an_event()], 'teams': {'team_a': {'attacking_end': 'left'}}}
+        assert events_payload(report)['events'][0]['attackingEnd'] == 'left'
+
+    def test_an_unknown_end_is_null_not_a_default(self):
+        report = {'events': [an_event()], 'teams': {'team_a': {'attacking_end': None}}}
+        assert events_payload(report)['events'][0]['attackingEnd'] is None
+        assert events_payload({'events': [an_event()]})['events'][0]['attackingEnd'] is None
 
     def test_where_the_event_happened_travels(self):
         """The passing network is drawn from these, so a pass with no position
@@ -528,6 +547,7 @@ class TestOnePlayerSeveralFigures:
         report = a_report(
             tracks=self.two_fragments(),
             clusters=[{'cluster_id': 0, 'track_ids': [1]}, {'cluster_id': 1, 'track_ids': [2]}],
+            teams={'team_a': {'passes_attempted': 12, 'attacking_end': 'right'}},
         )
         written = publish(
             report,
@@ -583,6 +603,33 @@ class TestOnePlayerSeveralFigures:
     def test_the_heatmap_covers_both_halves_of_their_match(self):
         _, fields = self.published()
         assert fields[f'{CV_FIELD_PREFIX}Heatmap']['values'] == [1.0, 3.0, 1.0, 2.0]
+
+    def test_two_halves_are_turned_to_one_direction_before_they_are_added(self):
+        """A left back 30 m from his own goal in both halves. The first half his team
+        attacks left, the second right, so in the pitch's own frame he stood at the
+        right end and then the left. Added as they came, the heat map says midfield."""
+        first, second = self.two_fragments()
+        first['attacking_end'], second['attacking_end'] = 'left', 'right'
+        first['heatmap'] = [[0.0, 0.0], [0.0, 1.0]]  # the far corner: the right end
+        second['heatmap'] = [[1.0, 0.0], [0.0, 0.0]]  # the near corner: the left end
+        merged = merge_track_stats([first, second])
+        assert merged['heatmap'] == [[2.0, 0.0], [0.0, 0.0]]
+        assert merged['attacking_end'] == 'right'
+
+    def test_a_half_whose_end_is_unknown_is_left_out(self):
+        first, second = self.two_fragments()
+        first['attacking_end'], second['attacking_end'] = None, 'right'
+        merged = merge_track_stats([first, second])
+        assert merged['heatmap'] == second['heatmap']
+        first['attacking_end'] = None
+        second['attacking_end'] = None
+        merged = merge_track_stats([first, second])
+        assert merged['heatmap'] is None
+        assert merged['attacking_end'] is None
+
+    def test_a_published_player_says_which_way_a_combined_heatmap_faces(self):
+        _, fields = self.published()
+        assert fields[f'{CV_FIELD_PREFIX}AttackingEnd'] == 'right'
 
     def test_a_question_no_fragment_answered_stays_unanswered(self):
         """None is not zero. A fragment too short to measure a burst contributes

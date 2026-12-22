@@ -420,6 +420,16 @@ class TestPositionalFieldsReachTheJson:
         report.attacking_ends = {TEAM_A: 'right', TEAM_B: 'left'}
         return report
 
+    def test_each_track_row_says_which_way_its_team_was_attacking(self):
+        """A heat map is in the pitch's own frame, and the end is what says which way it
+        faces; a match put together from two halves has one end per half."""
+        row = self.a_positional_report().to_json()['tracks'][0]
+        assert row['attacking_end'] == 'right'
+
+    def test_a_track_row_with_no_known_end_says_none_not_a_direction(self):
+        row = a_report(calibrated=True).to_json()['tracks'][0]
+        assert row['attacking_end'] is None
+
     def test_without_a_pitch_the_positional_fields_are_null(self):
         team = a_report(calibrated=True).to_json()['teams'][TEAM_A]
         assert team['ppda'] is None

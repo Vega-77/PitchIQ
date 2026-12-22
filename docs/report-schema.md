@@ -22,7 +22,7 @@ Rules that hold across all of it:
 
 - **Keys are never renamed.** Fields can be added. A change of meaning bumps
   `SCHEMA_VERSION` in `pitchiq/report_export.py`, whose comment block lists every
-  version and why it changed. The current version is 19.
+  version and why it changed. The current version is 20.
 - **Absent is not zero.** A figure nothing could measure is `null`, never `0`.
   Every page renders `null` as a dash. A key that is spelt wrong also reads as
   `undefined`, which is why the seam tests below exist.
@@ -101,6 +101,25 @@ a shot, struck at 3 player heights a second or more, from no more than 35 m out.
 shot followed within 2.5 s by a teammate's shot is kept once. A team's
 `goals_shot_unseen` counts its goals with no shot found, whose xG is in no `xg`; the
 coach page's goals-against-chances read (`cvReads`) says nothing while it is above 0.
+
+Version 20 (stats audit F1) says which way each half went, for a match put together
+from two. The teams change ends at half time, so a merged report's team `attacking_end`
+stays null unless the halves agree (`pitchiq/map_stats.py` does the same), and what
+turns a half's figures to one direction rides on the figures instead. Each track and
+each event of a merged report carries `attacking_end`, `'left'` or `'right'`: the end
+its team attacked in the half it came from, null when that half did not know. Nothing is
+defaulted. Published, the events carry it as `attackingEnd` (a one-half report has no
+per-event stamp, so it comes from the team), and the identity document's tracks keep
+`attacking_end`. A player's heat map put together from several tracks has each one turned
+half way round (both axes) when its end is `'left'`, tracks with no end left out, and is
+published with `cvAttackingEnd` `'right'`: it is already turned, so the field means "this
+grid attacks right". A single track's grid goes out as it is, with its own end.
+The pages turn each pass in the passing network by its own `attackingEnd`, and each
+cluster's heat map in "Where each player played" by its `attacking_end`; a pass or cluster
+with no end is left out, and a player page draws the heat map only when `cvAttackingEnd`
+is `'left'` or `'right'`. A report published before version 20 has neither stamp and a
+null team end for two halves, so those blocks draw nothing for it until it is rebuilt and
+published again.
 
 `tests/test_quality_seam.py`, `test_teams_seam.py`, `test_keepers_seam.py`,
 `test_events_seam.py`, `test_identity_seam.py` and `test_reconcile_seam.py` each

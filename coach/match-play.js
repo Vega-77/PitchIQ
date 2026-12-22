@@ -3,32 +3,32 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvStatsByPlayer } from '../shared/db.js?v=160';
+import { cvStatsByPlayer } from '../shared/db.js?v=161';
 import {
     samplePassEvents, samplePassMapping, samplePositionMapping, sampleShapeGrids, sampleSubRoster,
     sampleSubEvents, sampleSubClock,
-} from '../shared/sample-report.js?v=160';
+} from '../shared/sample-report.js?v=161';
 import {
     playersByTrack, passingNetwork, foldEdges, strongestLink, networkNote,
-} from '../shared/passing.js?v=160';
-import { renderPassMap } from '../shared/pass-map.js?v=160';
+} from '../shared/passing.js?v=161';
+import { renderPassMap } from '../shared/pass-map.js?v=161';
 import {
-    mergeHeatmaps, orientedCentroid, renderTeamHeatmap, SEEN_OK,
-} from '../shared/heatmap.js?v=160';
+    mergeOrientedHeatmaps, orientedCentroid, renderTeamHeatmap, SEEN_OK,
+} from '../shared/heatmap.js?v=161';
 import {
     NOT_A_PLAYER, pressingTrend, pressingNote, pressingRead, substitutionWindows,
     substitutionRead, substitutionNote, CHANGE_REASONS, matchClockMap, groupByPosition,
     positionalPlay, MAX_BAND_M, trackedCoverage, clockFromMatch, TRACKED_SHARE_FLOOR,
-} from '../shared/report.js?v=160';
-import { isHidden } from '../shared/report-bar.js?v=160';
-import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=160';
+} from '../shared/report.js?v=161';
+import { isHidden } from '../shared/report-bar.js?v=161';
+import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=161';
 import {
     busiestRole, hasPositions, minutesText, positionHolders, positionLayout, positionName,
     roleStatRows,
-} from '../shared/positions.js?v=160';
-import { byId, setText, clockText, plural } from '../shared/ui.js?v=160';
-import { activeCv, state, teamLabels } from './shell.js?v=160';
-import { clockMap } from './review.js?v=160';
+} from '../shared/positions.js?v=161';
+import { byId, setText, clockText, plural } from '../shared/ui.js?v=161';
+import { activeCv, state, teamLabels } from './shell.js?v=161';
+import { clockMap } from './review.js?v=161';
 
 /**
  * Whether the run's bar hid this stat on the match (session step 4.6,
@@ -100,7 +100,9 @@ function shapeSource() {
     const stats = cvStatsByPlayer(match.cv?.identity?.tracks, match.cvMapping, {
         clusters: match.cv?.identity?.clusters,
     });
-    const attackingEnd = match.cv?.teams?.team_a?.attacking_end;
+    // The one end of a one-half report. A two-half report has none, and each
+    // cluster carries its own half's end instead.
+    const teamEnd = match.cv?.teams?.team_a?.attacking_end ?? null;
     // The same join `renderPlayerTable` makes, and for the reason spelled out
     // there: a position is a fact about the squad, not about this match. The
     // match roster is a snapshot taken when the lineup was set, and it has
@@ -121,8 +123,10 @@ function shapeSource() {
         const share = trackedCoverage(stats[player.id]?.minutes_tracked, player.stints, context)
             .share;
         if (share == null || share < TRACKED_SHARE_FLOOR) return null;
+        // Every half's grid is turned to attack right before they are added, and
+        // a half whose end is unknown is left out (docs/report-schema.md).
         const middle = orientedCentroid(
-            mergeHeatmaps(stats[player.id]?.heatmaps), attackingEnd,
+            mergeOrientedHeatmaps(stats[player.id]?.heatmaps, teamEnd), 'right',
         );
         if (!middle) return null;
         return {
@@ -581,7 +585,9 @@ export function renderPassing() {
         team: 'team_a',
         // The same flip the shot maps do, so our side always plays left to
         // right and two matches can be compared without re-reading which end.
-        attackingEnd: cv?.teams?.team_a?.attacking_end || 'right',
+        // No 'right' fallback: with the end unknown the pass is left off the
+        // map, and a two-half report puts each event's own end on it.
+        attackingEnd: cv?.teams?.team_a?.attacking_end ?? null,
     });
 
     const drawn = renderPassMap(byId('cv-passing'), network, {

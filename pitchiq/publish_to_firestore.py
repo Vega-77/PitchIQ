@@ -251,6 +251,16 @@ def _round_pair(point) -> list[float] | None:
     return [round(float(point[0]), 1), round(float(point[1]), 1)]
 
 
+def _event_end(event: dict, report_json: dict) -> str | None:
+    """'left' or 'right': the way the event's team was attacking when it happened, or None."""
+    if 'attacking_end' in event:
+        end = event['attacking_end']
+    else:
+        team = (report_json.get('teams') or {}).get(event.get('team')) or {}
+        end = team.get('attacking_end')
+    return end if end in ('left', 'right') else None
+
+
 def events_payload(report_json: dict, limit: int = MAX_EVENTS) -> dict:
     """The individual events, for a human to check one at a time.
 
@@ -316,6 +326,11 @@ def events_payload(report_json: dict, limit: int = MAX_EVENTS) -> dict:
                 'startM': _round_pair(
                     drawn(event['start_m'], pitch) if event.get('start_m') else None
                 ),
+                # The end the event's team attacked in, in the half it happened in, so a
+                # page can turn each position to one direction. A merged report stamps
+                # it on each event; a one-half report has it on the team. Null when
+                # unknown, and absent from events published before this field.
+                'attackingEnd': _event_end(event, report_json),
             }
             for event in events
         ],
@@ -650,9 +665,28 @@ def merge_track_stats(tracks: list[dict]) -> dict:
     merged['touch_times_s'] = sorted(touches)
     merged['shot_map'] = sorted(shots, key=lambda s: s.get('video_s') or 0)
 
-    merged['heatmap'] = _sum_occupancy_grids([t.get('heatmap') for t in ordered])
+    # Each fragment's grid is in the pitch's own frame, and a player's two halves face
+    # opposite ways in it. So every grid is turned to attack right by its own end before
+    # they are added, and a fragment whose end is unknown is left out rather than guessed.
+    merged['heatmap'] = _sum_occupancy_grids(
+        [_attack_right(t.get('heatmap'), t.get('attacking_end')) for t in ordered]
+    )
+    merged['attacking_end'] = 'right' if merged['heatmap'] else None
     merged['cluster_ids'] = sorted(t.get('cluster_id') for t in ordered)
     return merged
+
+
+def _attack_right(grid, attacking_end):
+    """The grid as seen by a side attacking right: as it is, or turned half way round.
+
+    Half way round is both axes, the same mirror `report_export.shot_marks` makes; flipping
+    only the length would put a left winger on the right. None for an end that is not
+    'left' or 'right', so the caller leaves that grid out."""
+    if not grid or attacking_end not in ('left', 'right'):
+        return None
+    if attacking_end == 'right':
+        return grid
+    return [list(reversed(column)) for column in reversed(grid)]
 
 
 def _sum_occupancy_grids(grids) -> list[list[float]] | None:
@@ -663,6 +697,8 @@ def _sum_occupancy_grids(grids) -> list[list[float]] | None:
     stood after. Grids of different shapes are a bug rather than a case to
     handle: every one comes from the same `Pitch`, so a mismatch means two runs
     got mixed and the honest answer is no heatmap at all.
+
+    The caller turns them to one direction first (`_attack_right`).
     """
     present = [g for g in grids if g]
     if not present:
@@ -779,6 +815,11 @@ def publish(
         if track is None:
             written['skipped'].append(f'cluster {cluster_id}: no stats for it')
             continue
+        # Which way the figure's team attacked, in the half it was tracked in. A merged
+        # report has said so on each track; a one-half report says it on the team.
+        if 'attacking_end' not in track:
+            team = (report_json.get('teams') or {}).get(track.get('team')) or {}
+            track = {**track, 'attacking_end': team.get('attacking_end')}
         tracks_for.setdefault(player_id, []).append(track)
 
     for player_id, player_tracks in tracks_for.items():
@@ -792,9 +833,10 @@ def publish(
             written['skipped'].append(f'player {player_id}: no published report to add CV stats to')
             continue
 
-        # The team's attacking end travels with the player, since it is what
-        # makes their heatmap readable and they never see the team document.
-        end = ((report_json.get('teams') or {}).get(track.get('team')) or {}).get('attacking_end')
+        # The attacking end travels with the player, since it is what makes their
+        # heatmap readable and they never see the team document. A heat map put
+        # together from two halves has been turned to attack right, and says so.
+        end = track.get('attacking_end')
         report_ref.update(
             player_report_fields(
                 track,

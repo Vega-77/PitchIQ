@@ -52,8 +52,11 @@ describe('passingNetwork', () => {
     const pass = (trackId, receiverTrackId, startM, outcome = 'completed') => ({
         type: 'pass', team: 'team_a', trackId, receiverTrackId, startM, outcome,
     });
+    // A one-half report: the team's single end is 'right' unless a test says so.
     const build = (events, options) =>
-        passing.passingNetwork(events, { byTrack, team: 'team_a', ...options });
+        passing.passingNetwork(events, {
+            byTrack, team: 'team_a', attackingEnd: 'right', ...options,
+        });
 
     test('a node sits at the mean of where that player passed from', () => {
         // Not their heatmap centroid. The edges are passes, so the positions
@@ -127,6 +130,42 @@ describe('passingNetwork', () => {
         const ada = net.nodes.find((n) => n.playerId === 'ada');
         assert.equal(ada.x, 105 - 20);
         assert.equal(ada.y, 68 - 30);
+    });
+
+    test('each pass is turned by the end its own half had', () => {
+        // A left back passing from 30 m out in both halves. The first half the
+        // team attacks left (x about 75), the second right (x about 30). Added
+        // raw they average to the middle; turned by their own ends they agree.
+        const first = { ...pass(1, 2, [75, 20]), attackingEnd: 'left' };
+        const second = { ...pass(1, 2, [30, 48]), attackingEnd: 'right' };
+        const net = build([first, second], { attackingEnd: null });
+        const ada = net.nodes.find((n) => n.playerId === 'ada');
+        assert.equal(ada.x, 30);
+        assert.equal(ada.y, 48);
+        assert.equal(net.undirected, 0);
+    });
+
+    test('a pass whose half had no known end is left off the map, not guessed', () => {
+        const known = { ...pass(1, 2, [30, 48]), attackingEnd: 'right' };
+        const unknown = { ...pass(1, 2, [75, 20]), attackingEnd: null };
+        const net = build([known, unknown], { attackingEnd: null });
+        const ada = net.nodes.find((n) => n.playerId === 'ada');
+        assert.equal(ada.x, 30, 'only the pass with an end places the node');
+        assert.equal(ada.passes, 2, 'it is still their pass');
+        assert.equal(net.undirected, 1);
+        assert.match(passing.networkNote(net), /does not say which way/);
+    });
+
+    test('events published before the end was recorded draw nothing without a team end', () => {
+        // Nothing in the report says which way anyone attacked: no default.
+        const net = build([pass(1, 2, [20, 30]), pass(2, 1, [40, 30])], { attackingEnd: null });
+        assert.ok(net.nodes.every((n) => n.x == null && n.y == null));
+        assert.equal(net.undirected, 2);
+    });
+
+    test('events with no end of their own take the one team end', () => {
+        const net = build([pass(1, 2, [20, 30])], { attackingEnd: 'left' });
+        assert.equal(net.nodes.find((n) => n.playerId === 'ada').x, 85);
     });
 
     test('edges are directed and counted', () => {
@@ -263,7 +302,8 @@ describe('the sample passing network', () => {
     const built = () => {
         const { byTrack } = sample.samplePassMapping();
         return passing.passingNetwork(sample.samplePassEvents(), {
-            byTrack, team: 'team_a',
+            // The sample report's team_a end (shared/sample-report.js).
+            byTrack, team: 'team_a', attackingEnd: 'right',
         });
     };
 

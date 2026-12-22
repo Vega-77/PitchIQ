@@ -170,6 +170,18 @@ describe('cvStatsByPlayer', () => {
         assert.deepEqual(out[ME].touchTimes, [100, 300, 500, 900]);
     });
 
+    test('each figure keeps the end its half attacked in, for the heat map', () => {
+        const grid = { cols: 1, rows: 1, values: [1] };
+        const out = report.cvStatsByPlayer(
+            [track(0, { heatmap: grid, attacking_end: 'left' }),
+             track(1, { heatmap: grid, attacking_end: 'right' }),
+             track(2, { heatmap: grid })],
+            { 0: ME, 1: ME, 2: ME },
+        );
+        assert.deepEqual(out[ME].heatmaps.map((h) => h.attackingEnd),
+            ['left', 'right', undefined]);
+    });
+
     test('an unmatched figure counts for nobody', () => {
         // The safe default. A figure nobody claimed is simply not counted,
         // rather than being attributed to a guess.

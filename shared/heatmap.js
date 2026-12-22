@@ -32,8 +32,8 @@
 
 import {
     PITCH_LENGTH_M, PITCH_WIDTH_M, PITCH_VIEWBOX, pitchMarkings,
-} from './pitch-backdrop.js?v=160';
-import { svgEl as el } from './svg.js?v=160';
+} from './pitch-backdrop.js?v=161';
+import { svgEl as el } from './svg.js?v=161';
 
 // Anything below this share of the busiest cell is left blank rather than drawn
 // at 2% opacity. A wash of near-invisible colour over the whole pitch reads as
@@ -98,6 +98,35 @@ export function mergeHeatmaps(entries) {
 
     if (total <= 0) return null;
     return { cols, rows, values: values.map((v) => v / total) };
+}
+
+/**
+ * Several clusters' grids as one, every one turned to attack right first.
+ *
+ * `entries` is `[{ grid, minutes, attackingEnd }]`. A player's two halves face
+ * opposite ways in the pitch's own frame, so adding them as they arrive puts a
+ * left back in midfield. Each grid is turned half way round (both axes, the same
+ * mirror `orientedCentroid` makes) when its end is 'left'. An entry with no
+ * `attackingEnd` property takes `fallbackEnd`, the one end a one-half report
+ * has; one whose end is unknown is left out rather than guessed, and null comes
+ * back when nothing is left.
+ */
+export function mergeOrientedHeatmaps(entries, fallbackEnd = null) {
+    const turned = [];
+    for (const entry of entries || []) {
+        if (!isGrid(entry?.grid)) continue;
+        const end = entry.attackingEnd === undefined ? fallbackEnd : entry.attackingEnd;
+        if (end === 'right') turned.push(entry);
+        else if (end === 'left') {
+            const { cols, rows, values } = entry.grid;
+            const flipped = new Array(values.length);
+            for (let i = 0; i < values.length; i += 1) {
+                flipped[values.length - 1 - i] = values[i];
+            }
+            turned.push({ ...entry, grid: { cols, rows, values: flipped } });
+        }
+    }
+    return mergeHeatmaps(turned);
 }
 
 /**

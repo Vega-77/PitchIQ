@@ -487,7 +487,7 @@ class TestEverythingPublishedIsRead:
         # The point of the file. `tests/smoke.test.js` ticks these off against
         # any object anywhere; here each one has to be read off an event.
         rows = [k for k, level in made.items() if level == 'each event']
-        assert len(rows) == 12
+        assert len(rows) == 13
         assert [k for k in rows if not readers(k, seen)] == []
 
 
@@ -533,7 +533,7 @@ class TestThePremiseHolds:
     def test_the_producer_parse_found_both_levels(self, made):
         levels = sorted(set(made.values()))
         assert levels == ['each event', 'the document'], levels
-        assert len(made) == 17, sorted(made)
+        assert len(made) == 18, sorted(made)
 
     def test_the_scan_found_the_files_that_read_the_list(self, seen):
         where = {place.split('::')[0] for places in seen.values() for place in places}
@@ -606,6 +606,7 @@ class TestTheScannerCannotPassVacuously:
             'xgHeader',
             'receiverTrackId',
             'startM',
+            'attackingEnd',
         ]
 
     def test_the_bag_is_load_bearing(self, seen):
@@ -651,6 +652,7 @@ class TestTheScannerCannotPassVacuously:
             'xgHeader',
             'receiverTrackId',
             'startM',
+            'attackingEnd',
         ]
         assert all(place.endswith('::<file>') for places in whole.values() for place in places)
 

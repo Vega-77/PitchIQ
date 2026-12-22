@@ -78,6 +78,45 @@ describe('mergeHeatmaps', () => {
     });
 });
 
+describe('mergeOrientedHeatmaps', () => {
+    // 3 along the pitch by 2 across it, column-major: index = x * rows + y.
+    const at = (x, y) => {
+        const values = new Array(6).fill(0);
+        values[x * 2 + y] = 1;
+        return { cols: 3, rows: 2, values };
+    };
+
+    test('a half attacking left is turned half way round before it is added', () => {
+        // Back at the left end in the first half (team attacks right); back at the
+        // right end in the second (team attacks left). Added raw they split the
+        // pitch; turned they are the same place.
+        const out = heatmap.mergeOrientedHeatmaps([
+            { grid: at(0, 0), minutes: 45, attackingEnd: 'right' },
+            { grid: at(2, 1), minutes: 45, attackingEnd: 'left' },
+        ]);
+        assert.deepEqual(out.values, [1, 0, 0, 0, 0, 0]);
+    });
+
+    test('a half whose end is unknown is left out, not assumed', () => {
+        const out = heatmap.mergeOrientedHeatmaps([
+            { grid: at(0, 0), minutes: 45, attackingEnd: 'right' },
+            { grid: at(2, 1), minutes: 45, attackingEnd: null },
+        ]);
+        assert.deepEqual(out.values, [1, 0, 0, 0, 0, 0]);
+        assert.equal(heatmap.mergeOrientedHeatmaps([
+            { grid: at(0, 0), minutes: 45, attackingEnd: null },
+        ]), null);
+    });
+
+    test('an entry with no end of its own takes the report\'s one end', () => {
+        const entries = [{ grid: at(2, 1), minutes: 45 }];
+        assert.deepEqual(heatmap.mergeOrientedHeatmaps(entries, 'left').values,
+            [1, 0, 0, 0, 0, 0]);
+        // A two-half report has no one end, so there is nothing to turn by.
+        assert.equal(heatmap.mergeOrientedHeatmaps(entries, null), null);
+    });
+});
+
 describe('cellAt and busiestCell', () => {
     // 3 along the pitch by 2 across it. Column-major, so index = x * rows + y.
     const grid = { cols: 3, rows: 2, values: [0, 0, 0, 0.7, 0.3, 0] };

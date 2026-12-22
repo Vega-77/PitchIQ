@@ -164,7 +164,16 @@ from .teams import TEAM_A, TEAM_B
 #     * Shot `outcome`: an untouched shot is `unknown` (not `goal`), and so is one a
 #       teammate or a far opponent touched (not `off_target`). A goal's shot becomes `goal`
 #       from the kick-off. `on_target` is true only for `goal` and `saved`.
-SCHEMA_VERSION = 19
+# 20: which way each half went, for a match put together from two (stats audit F1, 21 Dec
+#     2026). Additive. The teams change ends at half time, so a merged report's team
+#     `attacking_end` is null unless the halves agree, and a two-half report now says it
+#     where it is needed instead: `attacking_end` on every track and every event, the
+#     end that track's or event's team attacked in its own half (null when the half did not
+#     know). The published events carry it as `attackingEnd`; a player's report puts the
+#     heat map of two halves together turned to attack right, with `cvAttackingEnd`
+#     'right'. A page draws a block that needs a direction only when it has one, so a
+#     report from before this, which has none, draws nothing there.
+SCHEMA_VERSION = 20
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.
@@ -366,6 +375,10 @@ class TrackStats:
     touch_times_s: list[float] = field(default_factory=list)
 
     heatmap: list[list[float]] | None = None
+    # The end this cluster's team attacked in its half, which is what says which way the
+    # heat map above faces. None when the half did not know. A two-half report keeps one
+    # per cluster, since the team's own end changes at half time.
+    attacking_end: str | None = None
 
     # The team's rule, not a copy of it: a player's completed share is the same sum.
     pass_accuracy = TeamStats.pass_accuracy
@@ -402,6 +415,7 @@ class TrackStats:
             'shot_map': self.shot_map,
             'touch_times_s': [round_or_none(t, 2) for t in self.touch_times_s],
             'heatmap': self.heatmap,
+            'attacking_end': self.attacking_end,
         }
 
 
@@ -636,6 +650,7 @@ def track_stats(
             team=cluster.team,
             track_ids=sorted(cluster.track_ids),
             minutes_tracked=cluster.minutes_tracked,
+            attacking_end=attacking_ends.get(cluster.team),
         )
 
         for track_id in cluster.track_ids:
