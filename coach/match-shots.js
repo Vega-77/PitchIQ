@@ -3,19 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=163';
-import { SAMPLE_NOTICE, isSample } from '../shared/sample-report.js?v=163';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=164';
+import { SAMPLE_NOTICE, isSample } from '../shared/sample-report.js?v=164';
 import {
     xgTrust, SHOT_RESULTS, shotLedger, sumXgTallies, xgCalibration, calibrationNote,
     headerCorrection, headerNote, correctedShotMarks,
-} from '../shared/report.js?v=163';
-import { byId, setText, plural } from '../shared/ui.js?v=163';
-import { statState, isHidden, HIDDEN, FLOOR } from '../shared/report-bar.js?v=163';
-import { activeCv, matchXgTally, state } from './shell.js?v=163';
-import { clockAt, queueReviewSave, toMatchClock } from './review.js?v=163';
-import { seekMatchVideo } from './footage.js?v=163';
-import { redrawCvNote, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=163';
-import { renderPassing } from './match-play.js?v=163';
+} from '../shared/report.js?v=164';
+import { byId, setText, plural } from '../shared/ui.js?v=164';
+import {
+    statState, isHidden, HIDDEN, FLOOR, videoResultsShown,
+} from '../shared/report-bar.js?v=164';
+import { activeCv, matchXgTally, state } from './shell.js?v=164';
+import { clockAt, queueReviewSave, toMatchClock } from './review.js?v=164';
+import { seekMatchVideo } from './footage.js?v=164';
+import { redrawCvNote, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=164';
+import { renderPassing } from './match-play.js?v=164';
 
 /**
  * Both sides' shots, side by side.
@@ -148,10 +150,14 @@ function renderShotLog() {
     const truncated = state.match?.cvEvents?.truncated;
     setText('cv-shotlog-note',
         `${marked} of ${plural(live.length, 'shot')} marked. `
-        + 'What the video made of each one is printed beside it and is not an '
-        + 'answer to this — it is read off a ball the pipeline only sees in '
-        + 'some frames, and grading the model against another guess measures '
-        + 'nothing. '
+        + (videoResultsShown(state.match?.cv?.statBar)
+            ? 'What the video made of each one is printed beside it and is not an '
+              + 'answer to this — it is read off a ball the pipeline only sees in '
+              + 'some frames, and grading the model against another guess measures '
+              + 'nothing. '
+            : 'What the video made of each one is not shown: it is read off a ball '
+              + 'the pipeline only sees in some frames, so what each shot did is '
+              + 'yours to say. ')
         // The other half of the row, and the one that changes a published
         // figure rather than adding to it. The instruction to tap it is in the
         // markup instead: it is false on paper, and setText writes textContent,
@@ -211,7 +217,7 @@ function shotLogRow(row) {
     item.querySelector('.shot-xg').textContent =
         (trust === 'shot' && row.xg != null) ? `${row.xg.toFixed(2)} xG` : '';
     item.querySelector('.shot-guess').textContent = row.counted
-        ? shotAside(row)
+        ? shotAside(row, videoResultsShown(state.match?.cv?.statBar))
         : 'not a shot, per the review below';
 
     item.querySelector('.shot-seek')
@@ -244,7 +250,7 @@ function shotLogRow(row) {
  * model sees the game; one who just sees 0.43 has watched a number change for
  * no stated reason.
  */
-function shotAside(row) {
+function shotAside(row, resultShown = true) {
     if (row.header) {
         if (row.xgHeader == null) {
             // Deliberately dropped rather than scored as a foot shot. Doing
@@ -255,7 +261,10 @@ function shotAside(row) {
         const was = row.xgFoot == null ? null : row.xgFoot.toFixed(2);
         return `scored as a header${was ? ` — ${was} off the foot` : ''}`;
     }
-    return row.guessed ? `video read it as ${row.guessed.replace(/_/g, ' ')}` : '';
+    // Not while the bar hides what the video made of a shot (B3): the shot is
+    // listed to be marked, and the video's own answer is not printed beside it.
+    return row.guessed && resultShown
+        ? `video read it as ${row.guessed.replace(/_/g, ' ')}` : '';
 }
 
 /**

@@ -30,6 +30,34 @@ describe('a report published before the bar', () => {
     });
 });
 
+describe('the video\'s reading of a shot\'s result', () => {
+    // Owner decision B3: on target, goals and saves from the video stay hidden
+    // until checked. The shot log lists the shots for a coach to mark either way.
+    test('is shown on a report published before the bar', () => {
+        assert.equal(report.videoResultsShown(null), true);
+        assert.equal(report.videoResultsShown(bar({})), true);
+    });
+
+    test('goes when the bar hides on target, saves or goals', () => {
+        for (const key of ['on_target', 'saves', 'goals']) {
+            assert.equal(report.videoResultsShown(bar({ [key]: hide('unchecked') })), false, key);
+        }
+    });
+
+    test('stays when the bar hides only other things', () => {
+        assert.equal(report.videoResultsShown(bar({ xg: hide('x'), shots: hide('y') })), true);
+    });
+
+    test('the Woodbridge bar hides it, so its shot log does not print the video\'s reading', () => {
+        const wbt = bar({
+            on_target: hide('The video finds too few shots to say which were on target.'),
+            saves: hide('Saves wait on shots on target.'),
+            goals: { state: 'shown', text: '' },
+        });
+        assert.equal(report.videoResultsShown(wbt), false);
+    });
+});
+
 describe('barRows', () => {
     const rows = report.teamStatRows(sample.sampleCvSummary());
 

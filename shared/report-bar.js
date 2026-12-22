@@ -15,7 +15,7 @@
  * `MPM_MIN_MINUTES` tracked minutes.
  */
 
-import { TRACKED_SHARE_FLOOR } from './report-clock.js?v=163';
+import { TRACKED_SHARE_FLOOR } from './report-clock.js?v=164';
 
 const SHOWN = 'shown';
 export const FLOOR = 'floor';
@@ -33,6 +33,18 @@ export function statState(bar, key) {
 
 export function isHidden(bar, key) {
     return statState(bar, key).state === HIDDEN;
+}
+
+/**
+ * Whether the video's own reading of a shot's result may be printed.
+ *
+ * The owner's B3 hides shots on target, goals and saves from the video until
+ * they are checked. The shot log still lists every shot for a coach to mark, but
+ * "video read it as saved" is the same figure under another name, so it goes
+ * when any of the three is hidden. A report with no bar shows it, as it always did.
+ */
+export function videoResultsShown(bar) {
+    return !['on_target', 'saves', 'goals'].some((key) => isHidden(bar, key));
 }
 
 /**
