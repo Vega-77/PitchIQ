@@ -810,8 +810,8 @@ def model(**kw):
 
 def test_in_an_early_stage_the_reserve_is_what_the_next_half_hour_can_hold_less_what_is_held():
     m = model()
-    # cache: tcache, fits (7.5) and bridges (5.5) can start within 30 min, the 12.5 GB stage cannot
-    assert m.reserve(0.0, 3.0, 'cache') == pytest.approx(7.5 + 1.0 - 3.0)
+    # cache: tcache, fits (9.5) and bridges (9.0) can start within 30 min, the 12.5 GB stage cannot
+    assert m.reserve(0.0, 3.0, 'cache') == pytest.approx(9.5 + 1.0 - 3.0)
     assert m.reserve(10.0, 20.0, 'cache') == 0.0  # holding more than that: nothing left to keep
 
 
@@ -822,7 +822,7 @@ def test_the_reserve_rises_to_the_whole_peak_before_the_big_stage_can_start():
     m2.reserve(0.0, 1.0, 'cache')
     m2.reserve(5.0, 7.0, 'fits')  # seen to begin at 5
     assert m2.reserve(100.0, 7.0, 'fits') == pytest.approx(
-        8.5 - 7.0
+        10.5 - 7.0
     )  # 1.5 GB: nothing bigger in reach
     assert m2.reserve(900.0, 7.0, 'fits') == pytest.approx(
         12.5 - 7.0
@@ -856,8 +856,8 @@ def test_a_ball_that_holds_more_than_its_stage_should_makes_the_whole_peak_the_r
     notes = []
     m = mapsched.BallModel(12.5, note=notes.append)
     assert m.reserve(0.0, 6.0, 'cache') < 12.5 - 6.0  # 6 GB in cache: as assumed
-    # fits is assumed 7.5 GB; 8.8 GB is over the 10 % + 0.5 GB allowance
-    assert m.reserve(1.0, 8.8, 'fits') == pytest.approx(12.5 - 8.8)
+    # fits is assumed 9.5 GB; 11.5 GB is over the 10 % + 0.5 GB allowance
+    assert m.reserve(1.0, 11.5, 'fits') == pytest.approx(12.5 - 11.5)
     assert len(notes) == 1 and 'whole' in notes[0]
     assert m.reserve(2.0, 1.0, 'cache') == pytest.approx(11.5)  # stays distrusted
     assert len(notes) == 1  # said once
@@ -874,7 +874,7 @@ def test_the_balls_reserve_uses_the_model_only_when_it_is_given_one_and_the_stag
 
     clock, state = Clock(), [(True, 3.0, 'cache')]
     r = wholemap.ball_reserve(12.5, 0.0, read=lambda: state[0], clock=clock, model=model())
-    assert r() == pytest.approx(5.5) and r.last() == pytest.approx(5.5)
+    assert r() == pytest.approx(7.5) and r.last() == pytest.approx(7.5)
     state[0] = (True, 3.0)  # a reader that gives no stage: the whole peak
     clock.t = 20
     assert r() == pytest.approx(9.5)
@@ -1114,7 +1114,7 @@ def test_the_pools_reserve_follows_the_balls_stage_it_reads(dyn, wm, monkeypatch
 
     monkeypatch.setattr(ms, 'Scheduler', Spy)
     go(('zz1',), ball_peak_gb=12.5)
-    assert seen[0]() == pytest.approx(7.5 + 1.0 - 3.0)  # cache stage: less than the whole 9.5
+    assert seen[0]() == pytest.approx(9.5 + 1.0 - 3.0)  # cache stage: less than the whole 9.5
 
 
 def test_with_a_run_log_the_pool_writes_a_memory_trace_beside_it_and_without_none(

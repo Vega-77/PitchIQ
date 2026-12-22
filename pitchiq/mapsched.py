@@ -133,19 +133,27 @@ class Stage:
 
 
 # The ball step's stages, in the order ball17 runs them (docs/full-pipeline.md says how each is told apart).
-# MEASURED: the whole step's peak commit (12.5 GB wbt, 11.8 wbr, run.log; the step's `peak_gb`), which stage
-# it falls in (bridges + 3D side by side: the only one with two heavy children), and the stage seconds of
-# wbt marked [M] (ball17/wbt/log.txt). ASSUMED: every hold_gb that is not None (nobody logged commit by stage),
-# and the [E] length, bridges at 256 px = wbt's 384 px time x 0.486 (SPEED.md). The first real run's
-# memtrace.csv replaces the assumed holds; until then BallModel treats a stage that holds more than its
-# row says as "the table is wrong" and falls back to the whole peak (see BallModel.reserve).
+# MEASURED on wbt: the whole step's peak commit (12.5 GB wbt, 11.8 wbr, run.log; the step's `peak_gb`), which
+# stage it falls in (bridges + 3D side by side: the only one with two heavy children), and the stage seconds
+# marked [M] (ball17/wbt/log.txt). MEASURED on eb, 2026-12-22 (`ball17 eb eb1,eb2 --clicked-gaps`, traced every
+# 10 s, the tree's `vms` = private commit, 6 flight_scan workers): cache peak 2.7, tcache 3.0, fits 8.57 (median
+# 7.9), bridges 8.05 and bridges+3d 8.9, but those two for ~20 s (2 samples) because --clicked-gaps skips most
+# gaps, 3D 1.5 (6 workers; a normal run has 16). Holds are set above the measured peak where the measure was
+# too low (fits 7.5 -> 9.5, bridges 5.5 -> 9.0: the dangerous direction) and left where it was only too high
+# (cache, tcache, 3d: held at 6.0/6.0/9.0, only the speed of the map pool is lost). The 3D 1.5 GB is believed
+# right for 6 workers (psutil children, not detached; 7 small numpy processes at 1 BLAS thread), and the
+# ~1 GB free commit seen then came from other jobs (+15 GB of their commit at 04:39), yet it was not proven, so
+# 3d stays at 9.0. ESTIMATED: bridges' length (E: bridges at 256 px = wbt's 384 px time x 0.486, SPEED.md; not
+# measured at all gaps), the 3d length (wbt, 16 workers; eb took ~1700 s at 6), and bridges+3d's hold, which is
+# the whole peak. BallModel treats a stage that holds more than its row says as "the table is wrong" and falls
+# back to the whole peak (see BallModel.reserve).
 BALL_STAGES = (
-    Stage('cache', 6.0, 201),  # hold A, length M
-    Stage('tcache', 6.0, 246),  # hold A, length M
-    Stage('fits', 7.5, 2290),  # hold A (the ResNet fits, torch + CUDA), length M (3 rounds)
-    Stage('bridges', 5.5, 1981),  # hold A (TAPNext), length E
+    Stage('cache', 6.0, 201),  # hold A (eb M 2.7), length M
+    Stage('tcache', 6.0, 246),  # hold A (eb M 3.0), length M
+    Stage('fits', 9.5, 2290),  # hold M eb 8.57 + margin (ResNet fits, torch + CUDA), length M
+    Stage('bridges', 9.0, 1981),  # hold M eb 8.05 (20 s only) + margin (TAPNext), length E
     Stage('bridges+3d', None, 1001),  # hold M (the overall peak), length M (3D of half 1)
-    Stage('3d', 9.0, 822),  # hold A, length M (3D of half 2)
+    Stage('3d', 9.0, 822),  # hold A (eb M 1.5 at 6 workers), length M wbt (3D of half 2)
 )
 BALL_REF_FRAMES = 169_802  # wbt1 82 651 + wbt2 87 151: the frames BALL_STAGES' seconds belong to
 
