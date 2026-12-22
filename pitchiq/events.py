@@ -81,6 +81,7 @@ def known_rate(completed: int, attempted: int, unknown: int) -> float | None:
         return None
     return completed / known
 
+
 GOAL = 'goal'
 SAVED = 'saved'
 BLOCKED = 'blocked'
@@ -624,7 +625,14 @@ def derive_events(
             ordered[index + 1 :],
         )
         if shot is not None and _struck_again(
-            current, following, touches, table, pitch, attacking_end, keeper_tracks, ordered[index + 2 :]
+            current,
+            following,
+            touches,
+            table,
+            pitch,
+            attacking_end,
+            keeper_tracks,
+            ordered[index + 2 :],
         ):
             shot = None
         if shot is not None:
@@ -1086,7 +1094,14 @@ def _struck_again(
         return False
     return (
         _as_shot(
-            following, None, touches, table, pitch, attacking_end(following.team), keeper_tracks, later
+            following,
+            None,
+            touches,
+            table,
+            pitch,
+            attacking_end(following.team),
+            keeper_tracks,
+            later,
         )
         is not None
     )

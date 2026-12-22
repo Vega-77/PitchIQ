@@ -437,9 +437,7 @@ def team_stats(
     stats.passes_unknown = sum(1 for p in passes if p.outcome == UNKNOWN_OUTCOME)
     stats.touches = sum(1 for t in (log.touches or []) if t.team == team)
     # A carry needs metres to measure its length in; without them nobody counted.
-    stats.carries = (
-        sum(1 for e in log.by_type(CARRY) if e.team == team) if calibrated else None
-    )
+    stats.carries = sum(1 for e in log.by_type(CARRY) if e.team == team) if calibrated else None
 
     for name, kind in (
         ('tackles', TACKLE),
