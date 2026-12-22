@@ -238,6 +238,13 @@ def merge_tracks(
     `is_player` drops anyone `pitchiq/participants.py` decided is not playing, before
     they can become a cluster. A cluster is a question put to a coach — "who is
     this?" — and the referee is not one of the answers.
+
+    A cluster's team is not a plain vote of its fragments (`_majority_team`). When the team
+    with most fragments is also the one with most sightings, it is that team. When the two
+    differ, the cluster joined figures of both kits, and the team with most sightings takes
+    it only when it holds at least `CLEAR_SIGHTINGS_SHARE` (75%) of the known sightings;
+    otherwise the team is UNKNOWN. The 75% was fitted on Woodbridge games (four dev halves:
+    wbt1, wbt2, wb1, pi2) and has not been validated on other teams' games.
     """
     spans = track_spans(table, colours)
     if is_player is not None:
@@ -296,8 +303,10 @@ def merge_tracks(
             PlayerCluster(
                 cluster_id=cluster_id,
                 track_ids={s.track_id for s in group},
-                # Majority vote: a fragment mislabelled by one bad colour sample
-                # should not decide the whole player's team.
+                # Not a plain fragment vote: the fragments' majority, unless the sightings
+                # clearly (75%, CLEAR_SIGHTINGS_SHARE, fitted on Woodbridge games, not
+                # validated on other teams') say the other team, else UNKNOWN. A fragment mislabelled by one
+                # bad colour sample should not decide the whole player's team.
                 team=_majority_team(known),
                 first_seen_s=min(s.first_s for s in group),
                 last_seen_s=max(s.last_s for s in group),
