@@ -907,3 +907,62 @@ class TestTiming:
 
     def test_it_is_json_safe(self):
         json.dumps(self.timed(30.0, detect=25.0).to_json())
+
+
+class TestTopSpeedFullWindow:
+    """PIQ_TOP_FULL_WINDOW=1 gives every entry the people-entry rule, with or without the joiner."""
+
+    @staticmethod
+    def stats_for(movements, seen_s=None):
+        from pitchiq.report_export import track_stats
+
+        cluster = PlayerCluster(
+            cluster_id=0,
+            track_ids=set(movements),
+            team=TEAM_A,
+            first_seen_s=0.0,
+            last_seen_s=60.0,
+            sightings=100,
+            seen_s=seen_s,
+        )
+        players = {
+            tid: PlayerReport(track_id=tid, team=TEAM_A, movement=m, minutes_tracked=1.0)
+            for tid, m in movements.items()
+        }
+        return track_stats([cluster], EventLog(), players, calibrated=True, pitch=Pitch())[0]
+
+    @staticmethod
+    def move(tid, top_ms, seen=True):
+        return MovementStats(
+            track_id=tid, distance_m=100.0, top_speed_ms=top_ms, top_speed_seen=seen,
+            sprint_count=2, sprint_distance_m=20.0, minutes_tracked=1.0,
+        )  # fmt: skip
+
+    def test_off_nothing_changes_for_clusters(self, monkeypatch):
+        monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
+        s = self.stats_for({1: self.move(1, 11.5, seen=False)}, seen_s=None)
+        assert s.top_speed_kmh == pytest.approx(41.4) and not s.top_speed_flag
+
+    @pytest.mark.parametrize('seen_s', [None, 60.0])
+    def test_on_the_top_is_the_best_full_window_and_the_rest_is_untouched(
+        self, monkeypatch, seen_s
+    ):
+        monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', '1')
+        s = self.stats_for({1: self.move(1, 11.5, seen=False), 2: self.move(2, 7.0)}, seen_s=seen_s)
+        assert s.top_speed_kmh == pytest.approx(25.2) and not s.top_speed_flag
+        assert s.distance_m == 200.0 and s.sprint_count == 4 and s.sprint_distance_m == 40.0
+
+    @pytest.mark.parametrize('seen_s', [None, 60.0])
+    def test_on_no_full_window_is_none_never_zero(self, monkeypatch, seen_s):
+        monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', '1')
+        s = self.stats_for({1: self.move(1, 0.0, seen=False)}, seen_s=seen_s)
+        assert s.top_speed_kmh is None and not s.top_speed_flag
+        assert s.to_json()['top_speed_kmh'] is None
+        assert s.distance_m == 100.0
+
+    @pytest.mark.parametrize('seen_s', [None, 60.0])
+    def test_on_a_full_window_over_36_is_hidden_and_flagged(self, monkeypatch, seen_s):
+        monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', '1')
+        s = self.stats_for({1: self.move(1, 10.5)}, seen_s=seen_s)  # 37.8 km/h
+        assert s.top_speed_kmh is None and s.top_speed_flag is True
+        assert s.to_json()['top_speed_flag'] is True

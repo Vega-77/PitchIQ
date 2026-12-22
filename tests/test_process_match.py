@@ -143,3 +143,18 @@ def test_a_half_done_with_the_veto_off_is_counted_again_with_it_on_and_back(monk
         assert len(counted) == expected, value
     kfile = tmp_path / 'pipe_wbx1.key.json'
     assert json.loads(kfile.read_text()) == OLD_KEY  # as an old game's file reads
+
+
+def test_the_stats_key_has_the_full_window_switch_only_while_it_is_on(monkeypatch):
+    monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
+    for value in (None, '0', 'yes'):
+        if value is None:
+            monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
+        else:
+            monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', value)
+        key = pm.stats_key('lighter', 'left', None)
+        assert json.dumps(key) == json.dumps(OLD_KEY)
+    monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', '1')
+    key = pm.stats_key('lighter', 'left', None)
+    assert key == {**OLD_KEY, 'top_full_window': True}
+    assert key != OLD_KEY

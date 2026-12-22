@@ -607,3 +607,52 @@ class TestDriftNotes:
 
     def test_nothing_to_describe_is_an_empty_list_not_a_crash(self):
         assert drift_notes(None) == []
+
+
+class TestTopSpeedFullWindow:
+    """PIQ_TOP_FULL_WINDOW=1: a piece shorter than TOP_SPEED_WINDOW_S gives no top speed."""
+
+    @staticmethod
+    def fast_fragment_then_a_slow_stretch():
+        # 0.4 s at 11 m/s, a gap, then 3 s at 6 m/s: the fragment is the "top speed" today.
+        fast = [(i * 0.44, 10.0) for i in range(11)]
+        slow = [(50.0 + i * 0.24, 10.0) for i in range(76)]
+        pts = np.array(fast + slow)
+        times = np.concatenate([np.arange(11) / 25.0, 1.0 + np.arange(76) / 25.0])
+        return PositionSeries(1, times, pts)
+
+    def test_off_a_short_fragment_still_counts(self, monkeypatch):
+        monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
+        stats, _, _ = track_movement(
+            clean_track(self.fast_fragment_then_a_slow_stretch()), smooth=False
+        )
+        assert stats.top_speed_ms == pytest.approx(11.0, rel=0.01)
+        assert stats.top_speed_seen is True
+
+    def test_on_only_the_full_window_counts(self, monkeypatch):
+        monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', '1')
+        stats, _, _ = track_movement(
+            clean_track(self.fast_fragment_then_a_slow_stretch()), smooth=False
+        )
+        assert stats.top_speed_ms == pytest.approx(6.0, rel=0.02)
+        assert stats.top_speed_seen is True
+
+    def test_on_no_full_window_is_no_top_speed_and_nothing_else_changes(self, monkeypatch):
+        track = clean_track(series([(i * 0.44, 10.0) for i in range(11)]))
+        monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
+        off, _, _ = track_movement(track, smooth=False)
+        monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', '1')
+        on, _, _ = track_movement(track, smooth=False)
+        assert on.top_speed_seen is False and on.top_speed_ms == 0.0
+        assert off.top_speed_seen is True and off.top_speed_ms > 10.0
+        for field in ('distance_m', 'sprint_count', 'sprint_distance_m', 'minutes_tracked'):
+            assert getattr(on, field) == getattr(off, field), field
+
+    def test_only_a_one_is_on(self, monkeypatch):
+        from pitchiq.metrics import top_full_window_on
+
+        for value, want in (('1', True), ('0', False), ('', False), ('yes', False)):
+            monkeypatch.setenv('PIQ_TOP_FULL_WINDOW', value)
+            assert top_full_window_on() is want
+        monkeypatch.delenv('PIQ_TOP_FULL_WINDOW')
+        assert top_full_window_on() is False

@@ -58,6 +58,12 @@ Environment it reads:
 - `PIQ_LOOK_JOIN=1`: the people step (section 4b) and the stats and report built on its entries. Off by
   default; it also turns `PIQ_MAP_PIECES` on for the run. `PIQ_LOOK_MODEL`: the look model's weights
   (default `PitchIQ-data/models/own1.pt`, not in git, never copied by a run).
+- `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats
+  step; `metrics.track_movement`), an entry with none shows no top speed (`null`, never 0), and one
+  still above 36 km/h is withheld with `top_speed_flag`, the same rule the joiner's entries have.
+  Sprints, distance and everything else are unchanged. Off by default; on, the stats key gains
+  `top_full_window` and each half's report `top_full_window: true`, so a finished game's stats run
+  again (about 70 min) only when the switch is turned on. Works the same with `PIQ_LOOK_JOIN` on or off.
 - `PIQ_MAP_DYNAMIC=1`: one pool of map processes for both halves that follows free commit
   (section 4). Off by default.
 - `PIQ_BALL_PEAK_GB`: the ball step's peak commit the dynamic pool keeps free while it runs

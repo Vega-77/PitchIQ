@@ -48,7 +48,7 @@ from .events import (
     turnovers_by_third,
 )
 from .identity import PlayerCluster, fragmentation
-from .metrics import TOP_SPEED_WINDOW_S, phantom_m_per_minute
+from .metrics import TOP_SPEED_WINDOW_S, phantom_m_per_minute, top_full_window_on
 from .pitch import Pitch
 from .teams import TEAM_A, TEAM_B
 
@@ -220,7 +220,8 @@ def identity_mode_of(data) -> str:
 
 # A top speed above this, on an entry the people step made (PIQ_LOOK_JOIN), is a glitch or a wrong
 # join and is withheld, not shown (CUTSTATS: 43 km/h, the 12 m/s ceiling, tops out nearly every
-# half). Today's clusters are unchanged.
+# half). Today's clusters are unchanged unless PIQ_TOP_FULL_WINDOW=1, which gives every entry the
+# same rule (and no top speed at all when it has no full window).
 TOP_SPEED_FLAG_KMH = 36.0
 
 # More tracks than this for a match with ~22 players means identity broke up and
@@ -441,8 +442,9 @@ class TrackStats:
     # heat map above faces. None when the half did not know. A two-half report keeps one
     # per cluster, since the team's own end changes at half time.
     attacking_end: str | None = None
-    # A people entry (PIQ_LOOK_JOIN) whose fastest window was over TOP_SPEED_FLAG_KMH: the top
-    # speed is withheld (None) and this says why. Always False for today's clusters.
+    # An entry (people step, or any with PIQ_TOP_FULL_WINDOW=1) whose fastest window was over
+    # TOP_SPEED_FLAG_KMH: the top speed is withheld (None) and this says why. Always False for
+    # today's clusters unless PIQ_TOP_FULL_WINDOW=1.
     top_speed_flag: bool = False
 
     # The team's rule, not a copy of it: a player's completed share is the same sum.
@@ -769,6 +771,9 @@ def track_stats(
             # A people entry's top speed comes only from pieces long enough for one window
             # (TOP_SPEED_WINDOW_S); a shorter piece is measured over its own length.
             people_entry = cluster.seen_s is not None
+            # PIQ_TOP_FULL_WINDOW=1: every entry gets the people-entry rule, with the pieces
+            # themselves (`top_speed_seen`) deciding whether a full window was there.
+            full_window = top_full_window_on()
             top_seen = False
 
             # Bursts and noise are gathered separately, because a fragment can
@@ -787,7 +792,11 @@ def track_stats(
                     continue
                 seen = True
                 distance += player.movement.distance_m
-                if not people_entry:
+                if full_window:
+                    if player.movement.top_speed_seen:
+                        top = max(top, player.movement.top_speed_kmh)
+                        top_seen = True
+                elif not people_entry:
                     top = max(top, player.movement.top_speed_kmh)
                 elif player.movement.minutes_tracked * 60.0 >= TOP_SPEED_WINDOW_S - 1e-6:
                     top = max(top, player.movement.top_speed_kmh)
@@ -810,7 +819,7 @@ def track_stats(
             if seen:
                 stats.distance_m = distance
                 stats.top_speed_kmh = top
-                if people_entry:
+                if people_entry or full_window:
                     if not top_seen:
                         stats.top_speed_kmh = None
                     elif top > TOP_SPEED_FLAG_KMH:

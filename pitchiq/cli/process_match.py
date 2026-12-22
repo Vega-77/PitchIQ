@@ -104,6 +104,7 @@ from pathlib import Path
 
 from pitchiq import fast_cores
 from pitchiq.map_table import look_join_on, stats_map_path
+from pitchiq.metrics import top_full_window_on
 from pitchiq.publish_to_firestore import NAMES_REFUSED_RC
 from pitchiq.run_progress import Progress, pass_fraction, read_requests, step_of
 
@@ -1476,7 +1477,9 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
     `team_veto` is there only while PIQ_TEAM_VETO=1, so a half finished with the switch off
     keeps the key it always had, and turning the switch on (or off again) counts it again.
     `look_join` (PIQ_LOOK_JOIN=1 only; the hash of the halves' people-step keys) does the same:
-    stats made with other entries, other settings or another model are made again."""
+    stats made with other entries, other settings or another model are made again.
+    `top_full_window` (PIQ_TOP_FULL_WINDOW=1 only) likewise: a half's top speeds were made from
+    full-second windows only."""
     from pitchiq.identity import team_veto_sightings
 
     key = dict(ours=ours, attacks_first=side, tag_log=str(tag_log) if tag_log else None,
@@ -1486,6 +1489,8 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
         key['team_veto'] = veto
     if look_join:
         key['look_join'] = look_join
+    if top_full_window_on():  # PIQ_TOP_FULL_WINDOW=1 only: finished games keep the key they had
+        key['top_full_window'] = True
     return key
 
 

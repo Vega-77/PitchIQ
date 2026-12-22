@@ -15,6 +15,7 @@ fiction. `smooth_positions` and the speed ceiling below exist for that reason.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -39,6 +40,16 @@ MIN_SPRINT_DURATION_S = 0.5
 # every player seen five minutes or more topped out at 40-43 km/h, just under
 # the ceiling above, all of it one-frame steps beside a gap or a jump.
 TOP_SPEED_WINDOW_S = 1.0
+
+
+def top_full_window_on() -> bool:
+    """PIQ_TOP_FULL_WINDOW=1: top speed comes only from clean pieces of a full window or more.
+
+    Off by default. A piece shorter than TOP_SPEED_WINDOW_S is otherwise measured over its own
+    length, and those fragments (a jittery stretch cut at the 12 m/s ceiling) are 63 of the 74
+    top speeds above 36 km/h on the six development halves (s4-3 topspeed SPEED.md, F1)."""
+    return os.environ.get('PIQ_TOP_FULL_WINDOW', '0') == '1'
+
 
 # Two samples further apart than this many of the track's usual intervals are
 # a gap: the player was not seen in between. `clean_track` breaks the track
@@ -146,6 +157,9 @@ class MovementStats:
     # How much the raw position wobbled. None when nobody measured it.
     position_noise_m: float | None = None
     minutes_tracked: float = 0.0
+    # False only under PIQ_TOP_FULL_WINDOW=1 when no clean piece was a full window long: there
+    # is then no top speed to show (`top_speed_ms` stays 0.0 and means nothing).
+    top_speed_seen: bool = True
     # Spikes dropped, jumps broken at and steps over the ceiling left out. A
     # high count means the tracking struggled. `track_movement` sums it over a
     # track's pieces and the tests pin that jumps are dropped; no report shows it.
@@ -412,12 +426,19 @@ def track_movement(
     stats.distance_m = track.crossed_m
     stats.discarded_frames = track.spikes + track.jumps
     bursts, hardest = [], []
+    full_only = top_full_window_on()
+    if full_only:
+        stats.top_speed_seen = False
     for piece in pieces:
         if len(piece) < 2:
             continue
         one = movement_stats(piece, max_speed_ms=max_speed_ms, noise_m=noise_m)
         stats.distance_m += one.distance_m
-        stats.top_speed_ms = max(stats.top_speed_ms, one.top_speed_ms)
+        if not full_only:
+            stats.top_speed_ms = max(stats.top_speed_ms, one.top_speed_ms)
+        elif piece.timestamps_s[-1] - piece.timestamps_s[0] >= TOP_SPEED_WINDOW_S - 1e-9:
+            stats.top_speed_ms = max(stats.top_speed_ms, one.top_speed_ms)
+            stats.top_speed_seen = True
         stats.sprint_count += one.sprint_count
         stats.sprint_distance_m += one.sprint_distance_m
         stats.discarded_frames += one.discarded_frames
