@@ -927,14 +927,12 @@ def build_report_json(
     )
 
     warnings = list(report.warnings)
-    fragments = fragmentation(report.clusters)
     if len(report.players) > FRAGMENTATION_LIMIT:
         # Carried next to the per-track numbers rather than only in the summary,
         # because the summary is not what a frontend reads.
         warnings.append(
-            f'{len(report.players)} tracks merged into {len(report.clusters)} '
-            f'clusters ({fragments:.1f} tracks each) — per-player figures are '
-            'fragments until a human confirms the mapping'
+            'Some players show up as several figures in the list, so link every figure that '
+            'is the same player, or their minutes and distance will come out too low'
         )
 
     data = {

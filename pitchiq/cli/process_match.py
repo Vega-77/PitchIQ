@@ -178,7 +178,10 @@ class Stop(Exception):
 FAILED_TWICE = 'A step failed twice on the processing computer.'
 NAMES_REFUSED = (
     'A coach has already named players on this match, and this report would put those names '
-    'on the wrong players, so nothing was published or changed.'
+    'on the wrong players, so nothing was published or changed. To go on, ask whoever runs the '
+    'video processing to make the same kind of report as before and publish that. Or, if you '
+    'would rather name the players again, set every figure on the match back to "Not matched", '
+    'undo any review answers, and ask them to publish again.'
 )
 # The site has no published report to show which numbering the names belong to: unknown, not wrong.
 NAMES_COULD = (

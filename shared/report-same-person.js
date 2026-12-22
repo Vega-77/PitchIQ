@@ -45,7 +45,7 @@ import { NOT_A_PLAYER } from './report-player.js?v=168';
 
 // The longest gap `pitchiq/identity.py` will bridge, and so the largest overlap two
 // intervals can show while still being one person seen either side of it.
-const BRIDGE_S = 2.0;
+export const BRIDGE_S = 2.0;
 
 // Lab chroma distance beyond which two figures are wearing different shirts.
 // Mirrors MAX_CHROMA_DISTANCE in pitchiq/identity.py, which is the source of truth;
@@ -129,6 +129,8 @@ export function sameFigureCandidates(clusters, cluster, options = {}) {
                 cluster: other,
                 overlapS,
                 gapS,
+                // Which side of this figure the gap is on, so the page can say "earlier".
+                before: gapS > 0 && theirs.endS < mine.startS,
                 kitS,
                 sameTeam: known ? cluster.team === other.team : null,
                 takenBy,

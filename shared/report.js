@@ -33,7 +33,7 @@ export {
 } from './report-bar.js?v=168';
 
 export {
-    SAME_KIT_CHROMA, kitDistance, sameFigureCandidates,
+    SAME_KIT_CHROMA, BRIDGE_S, kitDistance, sameFigureCandidates,
 } from './report-same-person.js?v=168';
 
 export {

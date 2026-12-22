@@ -399,7 +399,11 @@ class TestQuality:
         report = a_report()
         report.players = [PlayerReport(track_id=i, team=TEAM_A) for i in range(60)]
         data = report.to_json()
-        assert any('fragments' in w for w in data['warnings'])
+        warning = next(w for w in data['warnings'] if 'several figures' in w)
+        # Said for a coach: nothing about tracks or clusters, and no count to disagree with
+        # the list the page shows (a whole-match report lists only the longer figures).
+        assert not any(word in warning for word in ('track', 'cluster', 'mapping'))
+        assert not any(ch.isdigit() for ch in warning)
         assert data['trustworthy'] is False
 
 

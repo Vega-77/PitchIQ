@@ -260,6 +260,36 @@ describe('cvStatsByPlayer', () => {
         assert.deepEqual(Object.keys(out), [ME]);
         assert.equal(out[ME].touches, 10);
     });
+
+    describe('two linked figures whose times overlap', () => {
+        const seen = (id, from, to) => ({ cluster_id: id, first_seen_s: from, last_seen_s: to });
+        const two = [track(0, { minutes_tracked: 10 }), track(1, { minutes_tracked: 10 })];
+        const both = { 0: ME, 1: ME };
+
+        test('their minutes cannot be more than the time the two cover', () => {
+            // 0-600 s and 300-900 s: 15 minutes of footage, though 10 + 10 were added.
+            const clusters = [seen(0, 0, 600), seen(1, 300, 900)];
+            const out = report.cvStatsByPlayer(two, both, { clusters });
+            assert.equal(out[ME].minutes_tracked, 15);
+            assert.equal(out[ME].touches, 20, 'the other counts still add');
+        });
+
+        test('figures that do not overlap add up as before', () => {
+            const clusters = [seen(0, 0, 600), seen(1, 600, 1200)];
+            assert.equal(report.cvStatsByPlayer(two, both, { clusters })[ME].minutes_tracked, 20);
+        });
+
+        test('seen less than the spans cover is not cut down', () => {
+            // Spans overlap by 100 s, but only 4 minutes were seen in each.
+            const little = [track(0, { minutes_tracked: 4 }), track(1, { minutes_tracked: 4 })];
+            const clusters = [seen(0, 0, 600), seen(1, 500, 1100)];
+            assert.equal(report.cvStatsByPlayer(little, both, { clusters })[ME].minutes_tracked, 8);
+        });
+
+        test('without the figures\' times the sum stands', () => {
+            assert.equal(report.cvStatsByPlayer(two, both)[ME].minutes_tracked, 20);
+        });
+    });
 });
 
 // ------------------------------------------------ who was on the pitch, when
@@ -383,6 +413,13 @@ describe('trackedCoverage', () => {
         assert.equal(cover.share, 1);
     });
 
+    test('a share is never above one', () => {
+        // Two linked entries that overlap added up to 100.3% of a half.
+        const cover = report.trackedCoverage(30.1, STINTS.starter, WHOLE);
+        assert.equal(cover.share, 1);
+        assert.equal(cover.trackedS, 30.1 * 60);
+    });
+
     test('fragmentation shows up as a share below one', () => {
         const cover = report.trackedCoverage(12, STINTS.starter, WHOLE);
         assert.equal(cover.share, 0.4);
@@ -438,11 +475,12 @@ describe('trackedCoverage', () => {
         assert.equal(cover.onPitchS, 1800);
     });
 
-    test('two clusters on screen at once push the share above one', () => {
-        // Which is the only symptom of a mapping that double-counts, so it has
-        // to survive rather than be clamped to a tidy 100%.
+    test('two clusters on screen at once show above one before the share is held at one', () => {
+        // The only symptom of a mapping that double-counts survives in `unclamped`, which is
+        // what `coverageNote` reads; the share itself never goes above 100%.
         const cover = report.trackedCoverage(45, STINTS.starter, WHOLE);
-        assert.ok(cover.share > 1.15);
+        assert.equal(cover.share, 1);
+        assert.ok(cover.unclamped > 1.15);
     });
 });
 
@@ -658,6 +696,15 @@ describe('the other figures that could be the same person', () => {
     test('the nearest fragment in time leads', () => {
         assert.equal(of(0)[0].cluster.cluster_id, 1);
         assert.equal(of(0)[0].gapS, 20);
+    });
+
+    test('a gap is said to be before or after the figure', () => {
+        // Figure 1 starts after figure 0 ends; figure 0, seen from figure 1, came first.
+        assert.equal(of(0).find((c) => c.cluster.cluster_id === 1).before, false);
+        const back = of(1).find((c) => c.cluster.cluster_id === 0);
+        assert.equal(back.gapS, 20);
+        assert.equal(back.before, true);
+        assert.equal(of(0).find((c) => c.cluster.cluster_id === 2).before, false);
     });
 
     test('a figure on screen at the same time is ruled out', () => {

@@ -508,8 +508,12 @@ export function trackedCoverage(minutesTracked, stints, context = {}) {
 
     // `watchedS` of zero is falsy on purpose. A player who was not on the pitch
     // for any of the processed footage has no share — not a share of nothing.
-    const share = trackedS != null && watchedS ? trackedS / watchedS : null;
-    return { trackedS, onPitchS, watchedS, share };
+    // Never above one: time two linked entries share is not time the player was filmed twice.
+    // `unclamped` keeps the symptom `coverageNote` reads, which is far enough above one to be
+    // more than overlap at a seam.
+    const unclamped = trackedS != null && watchedS ? trackedS / watchedS : null;
+    const share = unclamped == null ? null : Math.min(1, unclamped);
+    return { trackedS, onPitchS, watchedS, share, unclamped };
 }
 
 // Metres a minute only from at least this many tracked minutes (the owner's B6,
@@ -550,7 +554,7 @@ export function metresPerMinute(distanceM, minutesTracked) {
  */
 export function coverageNote(coverage, options = {}) {
     const { second = false } = options;
-    const { trackedS, onPitchS, watchedS, share } = coverage || {};
+    const { trackedS, onPitchS, watchedS, share, unclamped = share } = coverage || {};
     if (share == null || trackedS == null) return null;
 
     const they = second ? 'you' : 'they';
@@ -558,9 +562,9 @@ export function coverageNote(coverage, options = {}) {
 
     // Above one means two figures mapped to this player were on screen at once,
     // which one player cannot be — so it is evidence the mapping double-counts,
-    // and every total resting on it is inflated. Said outright rather than
-    // clamped to a tidy 100%, which would hide the only symptom.
-    if (share > 1.15) {
+    // and every total resting on it is inflated. Said outright, from the share before
+    // it is held at 100%, so the only symptom is not hidden.
+    if (unclamped > 1.15) {
         return `Two of the tracked figures matched to ${second ? 'you' : 'this player'}`
             + ' were on screen at the same time, so these totals count part of'
             + ' the match twice.';

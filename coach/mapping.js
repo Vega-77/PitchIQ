@@ -5,7 +5,7 @@
 
 import { clearThumbs, saveCvMapping } from '../shared/db.js?v=168';
 import {
-    NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, roughDuration,
+    NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers,
 } from '../shared/report.js?v=168';
 import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=168';
@@ -192,10 +192,40 @@ function clusterRow(cluster, mapping) {
 
     row.classList.toggle('unmatched', !select.value);
 
+    const clash = overlapNote(cluster, mapping);
+    if (clash) row.append(clash);
+
     const strip = sameAsStrip(cluster, mapping);
     if (strip) row.append(strip);
 
     return row;
+}
+
+/**
+ * Said under a figure whose player already has another figure on screen at the same time.
+ *
+ * Only said, never refused: a figure's first and last times can overlap another's while
+ * the player is seen in just one of them, so the coach can still keep both. The minutes
+ * they add up to count that time once.
+ */
+function overlapNote(cluster, mapping) {
+    const player = mapping[String(cluster.cluster_id)];
+    if (!player || player === NOT_A_PLAYER) return null;
+
+    const clash = sameFigureCandidates(state.match?.cv?.identity?.clusters || [], cluster, {
+        mapping,
+        player,
+    }).filter((r) => !r.takenBy && mapping[String(r.cluster.cluster_id)] === player
+        && r.overlapS > BRIDGE_S)
+        .sort((a, b) => b.overlapS - a.overlapS)[0];
+    if (!clash) return null;
+
+    const note = document.createElement('p');
+    note.className = 'same-as-note';
+    note.textContent = `Figure ${clash.cluster.cluster_id + 1} is also ${nameOf(player)} and was `
+        + `on screen at the same time for ${roughDuration(clash.overlapS)}, so one of them may `
+        + 'be somebody else. You can keep both; that time is only counted once.';
+    return note;
 }
 
 /**
@@ -284,7 +314,7 @@ function sameAsWhy(row, clock) {
     const bits = [];
     const at = clock.toClock(row.cluster.first_seen_s ?? 0).clockS;
     bits.push(row.gapS > 0
-        ? `${roughDuration(row.gapS)} later, from ${clockText(Math.max(0, at))}`
+        ? `${roughDuration(row.gapS)} ${row.before ? 'earlier' : 'later'}, from ${clockText(Math.max(0, at))}`
         : `from ${clockText(Math.max(0, at))}`);
     if (row.kitS != null && row.kitS > SAME_KIT_CHROMA) bits.push('a different shirt');
     // Zero is the case worth naming: the player this would join was on the

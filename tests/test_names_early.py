@@ -167,7 +167,13 @@ class TestCards:
 
     def test_the_words(self):
         assert 'could put' in pm.NAMES_COULD and 'would put' in pm.NAMES_REFUSED
-        assert pm.NAMES_COULD.replace('could', 'would') == pm.NAMES_REFUSED
+        assert pm.NAMES_REFUSED.startswith(pm.NAMES_COULD.replace('could', 'would'))
+
+    def test_the_refusal_says_what_to_do_next_and_who_does_it(self):
+        words = pm.NAMES_REFUSED
+        assert 'ask whoever runs the video processing' in words
+        assert 'same kind of report as before' in words
+        assert '"Not matched"' in words and 'publish again' in words
 
     @staticmethod
     def a_run(tmp_path, monkeypatch, results, texts):

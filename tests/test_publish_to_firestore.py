@@ -579,6 +579,38 @@ class TestOnePlayerSeveralFigures:
         assert fields[f'{CV_FIELD_PREFIX}MinutesTracked'] == 49.0
         assert fields[f'{CV_FIELD_PREFIX}Shots'] == 3
 
+    def overlapping(self, second_from_s):
+        client = GuardedClient()
+        report = a_report(
+            tracks=self.two_fragments(),
+            clusters=[
+                {'cluster_id': 0, 'track_ids': [1], 'first_seen_s': 0.0, 'last_seen_s': 1680.0},
+                {
+                    'cluster_id': 1,
+                    'track_ids': [2],
+                    'first_seen_s': second_from_s,
+                    'last_seen_s': second_from_s + 1260.0,
+                },
+            ],
+            teams={'team_a': {'passes_attempted': 12, 'attacking_end': 'right'}},
+        )
+        publish(report, 'team1', 'match1', {'0': 'playerA', '1': 'playerA'}, client=client)
+        return client.store['teams/team1/matches/match1/playerReports/playerA']
+
+    def test_time_two_figures_share_is_not_counted_twice(self):
+        """28 + 21 minutes, but the two figures' times cover only 41 (0-2460 s).
+
+        The same rule as `cvStatsByPlayer`, so the player's page agrees with the coach's.
+        The other totals still add: nothing says which part of them was seen twice.
+        """
+        fields = self.overlapping(1200.0)
+        assert fields[f'{CV_FIELD_PREFIX}MinutesTracked'] == pytest.approx(41.0)
+        assert fields[f'{CV_FIELD_PREFIX}DistanceM'] == 7300.0
+
+    def test_figures_that_do_not_overlap_keep_their_sum(self):
+        fields = self.overlapping(1800.0)
+        assert fields[f'{CV_FIELD_PREFIX}MinutesTracked'] == 49.0
+
     def test_top_speed_is_the_fastest_they_ran_not_the_last(self):
         _, fields = self.published()
         assert fields[f'{CV_FIELD_PREFIX}TopSpeedKmh'] == 29.5
