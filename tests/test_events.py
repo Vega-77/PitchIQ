@@ -220,7 +220,6 @@ class TestGaps:
         )
         assert log.passes()[0].outcome == COMPLETED
 
-
     def test_a_run_of_touches_is_not_a_carry_across_an_unseen_span(self):
         """Two touches by one player, 90 s apart, the ball unseen in between and 10 m apart,
         used to be a 10 m carry. Nobody saw him keep it."""
