@@ -571,6 +571,8 @@ class Half:
         sv=7.0,
         num_veto=None,
         reid_cut=None,
+        start=None,
+        place_s=None,
     ):
         """Greedy average-linkage joining of fragments seen >= `min_s` into people: same team,
         never two places at once (> `overlap` frames), cost = look / median + place / median
@@ -592,9 +594,19 @@ class Half:
         team's certain strangers (pieces on screen together) come closer than. The 'reid' cue is
         then w_reid * distance / that cut, and looks further apart than the cut never join. It
         needs no names, and it puts kits the model tells apart easily and kits it does not on
-        one scale."""
+        one scale.
+
+        `start` (opt-in, idloc.py) = group per fragment, -1 none: joins already made, kept as the
+        starting people; `min_s` then counts a whole group. `place_s` (opt-in) = seconds: places
+        are compared between fragments close in time (weight exp(-seconds apart / place_s))
+        instead of as one average over the half."""
         F = self.F
-        ids = [int(i) for i in self.ids if F['n_seen'][i] >= min_s * self.fps]
+        seen = F['n_seen'].astype(np.float64)
+        if start is not None:
+            tot = np.bincount(start[self.ids] + 1, weights=seen[self.ids])
+            tot[0] = 0
+            seen[self.ids] = np.maximum(seen[self.ids], tot[start[self.ids] + 1])
+        ids = [int(i) for i in self.ids if seen[i] >= min_s * self.fps]
         G = {}
         for i in ids:
             wt = float(F['n_seen'][i])
@@ -620,6 +632,9 @@ class Half:
                 members=[i],
                 ends=[(int(F['first'][i]), self.start_p[i], int(F['last'][i]), self.end_p[i])],
                 kend=int(self.kend[i]),
+                pt=np.array([[*self.place[i], wt, (F['first'][i] + F['last'][i]) / 2]])
+                if ok
+                else np.zeros((0, 4)),
             )
 
         def apart(a, b):
@@ -638,7 +653,13 @@ class Half:
             A, B = G[a], G[b]
             fa, fb = A['feat'] / np.linalg.norm(A['feat']), B['feat'] / np.linalg.norm(B['feat'])
             out = {'feat': 1 - fa @ fb}
-            if A['pw'] > 0 and B['pw'] > 0:
+            if A['pw'] > 0 and B['pw'] > 0 and place_s:
+                pa, pb = A['pt'], B['pt']
+                k = np.exp(-np.abs(pa[:, None, 3] - pb[None, :, 3]) / (place_s * self.fps)) + 1e-6
+                k *= pa[:, None, 2] * pb[None, :, 2]
+                d = k.sum(1) @ pa[:, :2] - k.sum(0) @ pb[:, :2]
+                out['place'] = np.linalg.norm(d) / k.sum()
+            elif A['pw'] > 0 and B['pw'] > 0:
                 out['place'] = np.linalg.norm(A['place'] / A['pw'] - B['place'] / B['pw'])
             else:
                 out['place'] = np.nan
@@ -659,7 +680,9 @@ class Half:
             return out
 
         keys = sorted(G)
-        by_team = {t: [g for g in keys if G[g]['team'] == t] for t in (0, 1)}
+        # scales come from the fragments long enough on their own, with or without `start`
+        long = [i for i in keys if F['n_seen'][i] >= min_s * self.fps]
+        by_team = {t: [g for g in long if G[g]['team'] == t] for t in (0, 1)}
         # look and place medians over random same-team pairs put them on one scale
         rng = np.random.default_rng(0)
         smp = []
@@ -711,6 +734,33 @@ class Half:
 
         import heapq
 
+        def merged(A, B):
+            return dict(
+                team=A['team'],
+                spans=sorted(A['spans'] + B['spans']),
+                feat=A['feat'] + B['feat'],
+                place=A['place'] + B['place'],
+                pw=A['pw'] + B['pw'],
+                num=A['num'] + B['num'],
+                nw=A['nw'] + B['nw'],
+                pp=A['pp'] + B['pp'],
+                pn=A['pn'] + B['pn'],
+                re=A['re'] + B['re'],
+                rw=A['rw'] + B['rw'],
+                members=A['members'] + B['members'],
+                ends=sorted(A['ends'] + B['ends'], key=lambda e: e[0]),
+                kend=A['kend'],
+                pt=np.concatenate([A['pt'], B['pt']]),
+            )
+
+        if start is not None:
+            head = {}
+            for i in keys:
+                h = head.setdefault(int(start[i]), i) if start[i] >= 0 else i
+                if h != i:
+                    G[h] = merged(G[h], G.pop(i))
+            keys = sorted(G)
+        by_team = {t: [g for g in keys if G[g]['team'] == t] for t in (0, 1)}
         heap, alive = [], set(keys)
         for gs in by_team.values():
             for i, a in enumerate(gs):
@@ -728,22 +778,7 @@ class Half:
             if a not in alive or b not in alive:
                 continue
             A, B = G[a], G[b]
-            G[nxt_id] = dict(
-                team=A['team'],
-                spans=sorted(A['spans'] + B['spans']),
-                feat=A['feat'] + B['feat'],
-                place=A['place'] + B['place'],
-                pw=A['pw'] + B['pw'],
-                num=A['num'] + B['num'],
-                nw=A['nw'] + B['nw'],
-                pp=A['pp'] + B['pp'],
-                pn=A['pn'] + B['pn'],
-                re=A['re'] + B['re'],
-                rw=A['rw'] + B['rw'],
-                members=A['members'] + B['members'],
-                ends=sorted(A['ends'] + B['ends'], key=lambda e: e[0]),
-                kend=A['kend'],
-            )
+            G[nxt_id] = merged(A, B)
             alive -= {a, b}
             for o in list(alive):
                 if G[o]['team'] == A['team'] and G[o]['kend'] == A['kend'] and apart(nxt_id, o):
