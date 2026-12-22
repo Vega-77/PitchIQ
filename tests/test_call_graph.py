@@ -127,11 +127,14 @@ PENDING_BY_DESIGN = {
     'the only place it makes sense to call it — the '
     'measurement is the deliverable, and it is '
     'pinned in the roadmap.',
-    # --- the player joiner (experiments/idlink.py), built behind PIQ_MAP_PIECES
-    'dot_pieces': 'The piece id of every dot of a map, read from its pieces '
-    'file. Finished and tested; the step that cuts a track where the '
-    'person changes (trackcut) has not been built yet, and it is '
-    'what calls this.',
+    # --- the people step (people.py), first part: built, nothing in a run calls it
+    'entries_rg': 'Rule R-g: one entry id per stretch of a cut track. Finished '
+    'and tested on the saved dev halves; the step that connects the '
+    'people to the stats (it has the 2 s clusters to give it) is '
+    'not built yet, and it is what calls this.',
+    'count_cuts': 'How many cuts an entry assignment makes along the map '
+    'tracks. Used by the checks that compare the cuts with the saved '
+    'numbers; the connecting step will log it.',
 }
 
 
