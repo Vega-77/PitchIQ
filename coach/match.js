@@ -6,26 +6,26 @@
 
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
-    readCvReview, readCvViewer,
-} from '../shared/db.js?v=168';
-import { taggedCount, printStamp } from '../shared/report.js?v=168';
-import { byId, setText, toast, plural } from '../shared/ui.js?v=168';
-import { activeCv, download, show, state } from './shell.js?v=168';
-import { renderReview } from './review.js?v=168';
+    readCvReview, readCvViewer, readCvOurs,
+} from '../shared/db.js?v=169';
+import { taggedCount, printStamp } from '../shared/report.js?v=169';
+import { byId, setText, toast, plural } from '../shared/ui.js?v=169';
+import { activeCv, download, show, state } from './shell.js?v=169';
+import { renderReview } from './review.js?v=169';
 import {
     renderMatchVideoBlock, updateVideoHint, renderClockMap, renderTimeline,
-} from './footage.js?v=168';
+} from './footage.js?v=169';
 import {
     renderTeamStats, matchRail, renderMatchRail, redrawCvNote, renderPlayerTable, mergeCvPlayers,
-} from './match-overview.js?v=168';
+} from './match-overview.js?v=169';
 import {
     renderShape, renderTeamMap, renderPositions, renderPassing, renderPressing, renderSubs,
-} from './match-play.js?v=168';
-import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=168';
-import { renderClusterMapping, closeSameAs } from './mapping.js?v=168';
-import { renderExcluded } from './excluded.js?v=168';
-import { renderRun } from './run.js?v=168';
-import { renderViewerBlock } from './viewer.js?v=168';
+} from './match-play.js?v=169';
+import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=169';
+import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=169';
+import { renderExcluded } from './excluded.js?v=169';
+import { renderRun } from './run.js?v=169';
+import { renderViewerBlock } from './viewer.js?v=169';
 
 // ---------------------------------------------------------------- one match
 
@@ -33,12 +33,12 @@ export async function openMatch(matchId) {
     byId('loading').classList.remove('hidden');
 
     try {
-        const [match, roster, log, cv, cvMapping, cvEvents, cvReview, cvViewer] =
+        const [match, roster, log, cv, cvMapping, cvEvents, cvReview, cvViewer, cvOurs] =
             await readMatchDocs(matchId);
 
         const stats = aggregateMatch(log, roster);
         state.match = {
-            ...match, stats, log, roster, cv, cvMapping, cvEvents, cvReview, cvViewer,
+            ...match, stats, log, roster, cv, cvMapping, cvEvents, cvReview, cvViewer, cvOurs,
         };
         // Off on every open. A preview that survived navigating to another match
         // would show one match's invented numbers under another match's title.
@@ -48,6 +48,7 @@ export async function openMatch(matchId) {
         matchRail?.reset();
         // Likewise: figure 3 of this match is not figure 3 of the last one.
         closeSameAs();
+        closeOwnTeam();
 
         // Merge the video's per-player figures onto the tagged ones, so the
         // table can be one table. Only for figures a coach has matched to a
@@ -85,6 +86,8 @@ function readMatchDocs(matchId) {
         // The match viewer's index, a few KB. The map itself is read only when a coach
         // starts the viewer (coach/viewer.js).
         readCvViewer(state.team.id, matchId).catch(() => null),
+        // Which shirts the coach said are theirs; null until they have said.
+        readCvOurs(state.team.id, matchId).catch(() => null),
     ]);
 }
 

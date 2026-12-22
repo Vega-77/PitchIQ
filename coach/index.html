@@ -10,9 +10,9 @@
     <link rel="icon" href="../shared/icon-32.png" sizes="32x32" type="image/png">
     <link rel="apple-touch-icon" href="../shared/apple-touch-icon.png">
     <title>PitchIQ — Coach</title>
-    <link rel="stylesheet" href="../shared/app.css?v=168">
-    <script src="../shared/kit-boot.js?v=168"></script>
-    <link rel="stylesheet" href="coach.css?v=168">
+    <link rel="stylesheet" href="../shared/app.css?v=169">
+    <script src="../shared/kit-boot.js?v=169"></script>
+    <link rel="stylesheet" href="coach.css?v=169">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to the main content</a>
@@ -698,7 +698,13 @@
                  removes it. Above the list rather than buried under it: it is a
                  statement about their data, not a footnote to a feature. -->
             <div id="cv-thumb-control" class="thumb-control"></div>
+            <!-- Which shirts are the coach's: the question when nobody has said,
+                 and the line that changes the answer after. Empty for a report
+                 that does not tell the two teams apart. -->
+            <div id="cv-own-team" class="own-team"></div>
             <div id="cv-clusters" class="list"></div>
+            <!-- The other team's figures and the unclear ones, behind one line. -->
+            <div id="cv-clusters-others" class="cluster-others"></div>
         </section>
 
         <!-- The match itself, with the goals, cards and subs marked on it. -->
@@ -875,7 +881,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script type="module" src="coach.js?v=168"></script>
+<script type="module" src="coach.js?v=169"></script>
 <footer class="site-foot">
     <nav aria-label="Site">
         <a href="../">Home</a>

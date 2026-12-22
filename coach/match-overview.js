@@ -3,21 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=168';
-import { isSample } from '../shared/sample-report.js?v=168';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=169';
+import { isSample } from '../shared/sample-report.js?v=169';
 import {
     cvQualityNotes, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
-    minutesNote, FROM_LAST_TAG, matchBrief, cvReads,
-} from '../shared/report.js?v=168';
-import { CARD_COLOURS } from '../shared/events.js?v=168';
-import { barRows } from '../shared/report-bar.js?v=168';
-import { mountRail } from '../shared/rail.js?v=168';
+    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFiguresOf,
+} from '../shared/report.js?v=169';
+import { CARD_COLOURS } from '../shared/events.js?v=169';
+import { barRows } from '../shared/report-bar.js?v=169';
+import { mountRail } from '../shared/rail.js?v=169';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=168';
-import { activeCv, state, teamLabels } from './shell.js?v=168';
+} from '../shared/ui.js?v=169';
+import { activeCv, state, teamLabels } from './shell.js?v=169';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.
@@ -224,12 +224,18 @@ function railCounts() {
     // Figures still waiting for a name. The count that actually decides whether
     // the video columns in the table mean anything, and it lives eight screens
     // down the page.
-    const clusters = state.match?.cv?.identity?.clusters || [];
+    // Counted over the figures the page lists (the coach's own shirts and anything already
+    // matched), not the other team's; with the question unanswered, that is the question.
+    const { own, view } = ownFiguresOf(
+        state.match?.cv?.identity, state.match?.cvMapping, state.match?.cvOurs,
+    );
     const answered = currentAnswers(
-        clusters.map((cluster) => cluster.cluster_id), state.match?.cvMapping,
+        view.main.map((row) => row.cluster.cluster_id), state.match?.cvMapping,
     ).filter(Boolean).length;
-    const unnamed = clusters.length - answered;
-    if (unnamed > 0) {
+    const unnamed = view.main.length - answered;
+    if (own.canSplit && !own.team) {
+        counts['cv-clusters-block'] = { n: 1, title: 'Say which shirts are yours' };
+    } else if (unnamed > 0) {
         counts['cv-clusters-block'] = {
             n: unnamed,
             title: `${plural(unnamed, 'tracked figure')} still unmatched`,

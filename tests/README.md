@@ -26,7 +26,7 @@ clip made of rectangles; `test_xg_pipeline` runs a shot through to an xG number.
 
 The JS unit suites (`npm run test:unit`) import `shared/report.js` and the
 other pure modules directly: `players`, `season`, `review`, `shots`, `passing`,
-`pitch-maps`, `match-stats`, `match-brief`, `tagged-log`, `video`, `cv-notes`,
+`pitch-maps`, `match-stats`, `match-brief`, `tagged-log`, `video`, `cv-notes`, `own-team`,
 `sample-report`, `kit`. `npm run test:pages` loads every page in a small DOM
 (`dom-shim.js`, `fake-firebase.js`, `fixtures.js`): `smoke`, `sheets`.
 `rules`, `flow` and `onboarding` run against the Firestore emulator.

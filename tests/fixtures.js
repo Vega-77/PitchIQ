@@ -333,3 +333,73 @@ export function fixture() {
         }),
     ]);
 }
+
+// ------------------------------------------------- the two kinds of video report
+//
+// A report's "entries" are stretches of one tracked figure. Today's method lists a few
+// hundred for both teams; the people step lists far fewer. The counts here are the ones
+// one half of the Woodbridge game gave (375 = 174 + 182 + 19, and 86 = 44 + 42), so a page
+// test that counts rows is counting what a coach would face.
+
+export const REPORT_KINDS = {
+    today: { team_a: 174, team_b: 182, unknown: 19, start: 12, decay: 0.993, floor: 1 },
+    joined: { team_a: 44, team_b: 42, unknown: 0, start: 40, decay: 0.94, floor: 1 },
+};
+
+/**
+ * `{ clusters, tracks }` for one of `REPORT_KINDS`, longest first within each team.
+ *
+ * Ids run team_a, team_b, then unknown, so the id order is not the length order across
+ * teams. A figure's track carries the minutes, as the published `identity` does.
+ */
+export function figuresOf(kind) {
+    const shape = REPORT_KINDS[kind];
+    const clusters = [];
+    const tracks = [];
+    for (const team of ['team_a', 'team_b', 'unknown']) {
+        for (let i = 0; i < shape[team]; i += 1) {
+            const minutes = Math.max(shape.floor, Number((shape.start * shape.decay ** i).toFixed(2)));
+            const id = clusters.length;
+            const firstS = (id * 37) % 1800;
+            clusters.push({
+                cluster_id: id,
+                track_ids: [1000 + id],
+                team,
+                first_seen_s: firstS,
+                last_seen_s: firstS + Math.round(minutes * 60),
+                minutes_tracked: minutes,
+                sightings: Math.round(minutes * 120),
+                colour: team === 'team_a' ? [0.1, 0.3, 0.8]
+                    : team === 'team_b' ? [0.9, 0.2, 0.2] : null,
+                heatmap: null,
+                thumb: null,
+                thumb_height_px: null,
+            });
+            tracks.push({
+                cluster_id: id, team, track_ids: [1000 + id], minutes_tracked: minutes,
+            });
+        }
+    }
+    return { clusters, tracks };
+}
+
+/**
+ * `documents` (from `filmed()`) with the video's figures, the coach's links and, when given,
+ * the shirts the coach said are theirs replaced. `ours` of `undefined` writes no answer.
+ */
+export function withFigures(documents, { clusters, tracks, mapping = {}, ours }) {
+    const base = `teams/${TEAM_ID}/matches/${MATCH_ID}`;
+    const out = { ...documents };
+    out[`${base}/cvStats/identity`] = {
+        ...documents[`${base}/cvStats/identity`],
+        clusters,
+        tracks,
+        heatmapDocs: [],
+    };
+    delete out[`${base}/cvStats/heatmaps-fixture-0`];
+    out[`${base}/cvMapping/players`] = { byCluster: mapping, updatedBy: COACH.uid };
+    if (ours) {
+        out[`${base}/cvMapping/ours`] = { byCluster: { team: ours }, updatedBy: COACH.uid };
+    }
+    return out;
+}

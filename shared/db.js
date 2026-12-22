@@ -7,14 +7,14 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=168';
-import { EVENT_TYPES } from './events.js?v=168';
+import { db } from './firebase-init.js?v=169';
+import { EVENT_TYPES } from './events.js?v=169';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
-} from './report.js?v=168';
+} from './report.js?v=169';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -1177,6 +1177,29 @@ export function saveCvMapping(user, teamId, matchId, byCluster) {
     return setDoc(
         doc(db, 'teams', teamId, 'matches', matchId, 'cvMapping', 'players'),
         { byCluster: cleaned, updatedAt: serverTimestamp(), updatedBy: user.uid },
+    );
+}
+
+/**
+ * Which team's shirts are the coach's, as the coach said: 'team_a', 'team_b' or null.
+ *
+ * Kept in its own document beside `cvMapping/players`, in the one shape the existing
+ * `cvMapping/{doc}` rule admits (`byCluster` is a map), so no rules change is needed and
+ * nothing that reads `cvMapping/players` sees it. Not stored in `players` itself: the
+ * publisher counts every entry there as a named figure.
+ */
+export async function readCvOurs(teamId, matchId) {
+    const snap = await getDoc(
+        doc(db, 'teams', teamId, 'matches', matchId, 'cvMapping', 'ours')
+    ).catch(() => null);
+    const team = snap?.exists() ? snap.data().byCluster?.team : null;
+    return team === 'team_a' || team === 'team_b' ? team : null;
+}
+
+export function saveCvOurs(user, teamId, matchId, team) {
+    return setDoc(
+        doc(db, 'teams', teamId, 'matches', matchId, 'cvMapping', 'ours'),
+        { byCluster: { team }, updatedAt: serverTimestamp(), updatedBy: user.uid },
     );
 }
 

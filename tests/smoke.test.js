@@ -28,7 +28,9 @@ import {
     reset, seed, signInAs, snapshotOf, pathsUnder,
     goOffline, goOnline, queuedWrites, refuseWrites, acceptWrites,
 } from './fake-firebase.js';
-import { fixture, filmed, COACH, STUDENT, TEAM_ID, MATCH_ID } from './fixtures.js';
+import {
+    fixture, filmed, figuresOf, withFigures, COACH, STUDENT, TEAM_ID, MATCH_ID,
+} from './fixtures.js';
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -1922,4 +1924,244 @@ test('the sample preview shows a whole team of bars, not two', async () => {
     el('btn-cv-sample').click();
     await settle();
     assert.ok(!shown('cv-shape-block'), 'the bars stayed up after the sample was hidden');
+});
+
+// ------------------------------------------------ the figures list is the coach's own team
+//
+// What a coach sees on "Who the video tracked": only their own shirts, a question when
+// nobody has said which those are, the other team behind one line, and how much of their
+// team is matched. The counts are one half of a real game's, for both kinds of report.
+
+const MAPPING_PATH = `teams/${TEAM_ID}/matches/${MATCH_ID}/cvMapping/players`;
+const OURS_PATH = `teams/${TEAM_ID}/matches/${MATCH_ID}/cvMapping/ours`;
+
+/** Open the filmed match with these figures, the way a coach opens it. */
+async function openFigures(kind, options = {}, variant = 'figures') {
+    const figures = typeof kind === 'string' ? figuresOf(kind) : kind;
+    await openPage({
+        html: 'coach/index.html',
+        entry: 'coach/coach.js',
+        url: `http://localhost:5000/coach/?team=${TEAM_ID}`,
+        variant: `${variant}-${Math.random().toString(36).slice(2)}`,
+        documents: withFigures(await filmed(), { ...figures, ...options }),
+    });
+    live.document.querySelectorAll('.title')
+        .find((t) => t.textContent.includes('Northgate'))
+        ?.closest('div')
+        ?.click();
+    await settle();
+    return figures;
+}
+
+const listedRows = () => el('cv-clusters').querySelectorAll('.cluster-row');
+const rowTitles = () => listedRows().map((r) => r.querySelector('.title').textContent);
+const othersToggle = () => el('cv-clusters-others').querySelector('.others-toggle');
+// The two choices come in the order team a, team b.
+const choiceFor = (team) => el('cv-own-team').querySelectorAll('.own-team-choice')[team === 'team_a' ? 0 : 1];
+
+test('nobody has said which shirts are theirs: the page asks first and lists no one', async () => {
+    const { clusters } = await openFigures('today');
+
+    assert.equal(clusters.length, 375);
+    assert.match(text('cv-own-team'), /Which shirts are yours\?/);
+    assert.ok(choiceFor('team_a') && choiceFor('team_b'), 'a side has no button');
+    assert.match(choiceFor('team_a').textContent, /These are my shirts/);
+    assert.match(choiceFor('team_a').textContent, /174 figures like this/);
+    assert.match(choiceFor('team_b').textContent, /182 figures like this/);
+    assert.equal(listedRows().length, 0, 'both teams were listed before the question was answered');
+    assert.equal(listedRows().length + el('cv-clusters-others').querySelectorAll('.cluster-row').length, 0);
+    assert.match(text('cv-clusters-note'), /Say which shirts are yours first/);
+});
+
+test('the answer shows only that team, is saved beside the matches, and survives a reload', async () => {
+    const figures = await openFigures('today');
+    const before = snapshotOf(MAPPING_PATH);
+
+    choiceFor('team_b').click();
+    await settle();
+
+    // Before: all 375 rows. After: this team's 182, longest first.
+    assert.equal(listedRows().length, 182);
+    assert.equal(rowTitles()[0], `Figure ${figures.clusters.find((c) => c.team === 'team_b').cluster_id + 1}`);
+    assert.match(text('cv-own-team'), /^Showing your shirts only: 182 figures\./);
+    assert.ok(!/worked this out/.test(text('cv-own-team')));
+    assert.ok(listedRows().every((r) => /your shirts/.test(r.querySelector('.sub').textContent)));
+    assert.equal(text('cv-save-state'), 'Saved');
+
+    // Saved where the rules already allow, and the matches themselves untouched.
+    assert.equal(snapshotOf(OURS_PATH).byCluster.team, 'team_b');
+    assert.deepEqual(snapshotOf(MAPPING_PATH), before);
+
+    // The other team and the unclear figures: one line, how many, and why.
+    assert.equal(othersToggle().textContent, 'Show 193 figures not in your shirts');
+    assert.equal(othersToggle().getAttribute('aria-expanded'), 'false');
+    assert.match(text('cv-clusters-others'), /174 figures in the other team’s shirts and 19 figures the video could not place\./);
+    assert.match(text('cv-clusters-others'), /look here if one of your players seems to be missing/);
+    assert.equal(el('cv-clusters-others').querySelectorAll('.cluster-row').length, 0);
+
+    othersToggle().click();
+    await settle();
+    assert.equal(el('cv-clusters-others').querySelectorAll('.cluster-row').length, 193);
+    assert.equal(othersToggle().textContent, 'Hide 193 figures not in your shirts');
+    assert.ok(el('cv-clusters-others').querySelectorAll('.cluster-row')
+        .every((r) => !/your shirts/.test(r.querySelector('.sub').textContent)
+            || /other team’s shirts/.test(r.querySelector('.sub').textContent)));
+
+    // A reload: the page opens again from what was saved, and does not ask.
+    await openFigures(figuresOf('today'), { ours: snapshotOf(OURS_PATH).byCluster.team }, 'reload');
+    assert.equal(el('cv-own-team').querySelector('.own-team-choice'), null, 'it asked a second time');
+    assert.equal(listedRows().length, 182);
+});
+
+test('the people step\'s report: 42 of 86 listed, none unclear', async () => {
+    await openFigures('joined', { ours: 'team_a' });
+
+    assert.equal(listedRows().length, 44);
+    assert.equal(othersToggle().textContent, 'Show 42 figures not in your shirts');
+    assert.match(text('cv-clusters-others'), /^Show 42 figures not in your shirts42 figures in the other team’s shirts\./);
+    assert.ok(!/could not place/.test(text('cv-clusters-others')), 'said there were unclear ones');
+});
+
+test('matches that agree say which shirts are yours, and the coach can still change it', async () => {
+    const { clusters } = figuresOf('joined');
+    const own = clusters.filter((c) => c.team === 'team_b').slice(0, 4);
+    const mapping = Object.fromEntries(own.map((c) => [String(c.cluster_id), 'p-rae']));
+    await openFigures('joined', { mapping });
+
+    assert.equal(el('cv-own-team').querySelector('.own-team-choice'), null, 'asked when it could tell');
+    assert.match(text('cv-own-team'), /We worked this out from the players you have matched\./);
+    assert.equal(listedRows().length, 42);
+    assert.equal(snapshotOf(OURS_PATH), null, 'an inferred answer was written down');
+
+    // Wrong? One tap opens the question again, with the current answer marked.
+    el('cv-own-team').querySelector('.own-team-change').click();
+    await settle();
+    assert.match(text('cv-own-team'), /Which shirts are yours\?/);
+    assert.match(choiceFor('team_b').textContent, /chosen now/);
+    assert.equal(listedRows().length, 42, 'the list went away while the answer was being changed');
+
+    choiceFor('team_a').click();
+    await settle();
+    assert.equal(listedRows().length, 44 + own.length, 'the matched figures of the other shirts were hidden');
+    assert.equal(snapshotOf(OURS_PATH).byCluster.team, 'team_a');
+});
+
+test('a figure already matched stays on the list even in the other team\'s shirts', async () => {
+    const { clusters } = figuresOf('today');
+    const theirs = clusters.filter((c) => c.team === 'team_b').slice(0, 2);
+    const unclear = clusters.find((c) => c.team === 'unknown');
+    const mapping = {
+        [String(theirs[0].cluster_id)]: 'p-rae',
+        [String(theirs[1].cluster_id)]: 'p-amir',
+        [String(unclear.cluster_id)]: 'p-sam',
+    };
+    await openFigures('today', { ours: 'team_a', mapping });
+
+    assert.equal(listedRows().length, 174 + 3);
+    const titles = rowTitles();
+    for (const c of [...theirs, unclear]) assert.ok(titles.includes(`Figure ${c.cluster_id + 1}`));
+    assert.equal(othersToggle().textContent, 'Show 198 figures not in your shirts');
+    const words = listedRows()
+        .filter((r) => !/your shirts/.test(r.querySelector('.sub').textContent))
+        .map((r) => r.querySelector('.sub').textContent.split(' · ')[0]);
+    assert.deepEqual(words.sort(), ['kit unclear', 'other team’s shirts', 'other team’s shirts']);
+});
+
+test('a report with no team information lists everyone and asks nothing', async () => {
+    const figures = figuresOf('joined');
+    const noTeam = {
+        clusters: figures.clusters.map(({ team, ...rest }) => rest),
+        tracks: figures.tracks.map(({ team, ...rest }) => rest),
+    };
+    await openFigures(noTeam, {}, 'noteam');
+    assert.equal(listedRows().length, 86);
+    assert.equal(text('cv-own-team'), '');
+    assert.equal(el('cv-clusters-others').children.length, 0);
+    assert.match(text('cv-clusters-note'), /^The video tracked 86 figures and cannot tell who is who/);
+    assert.ok(listedRows().every((r) => /kit unclear/.test(r.querySelector('.sub').textContent)));
+
+    // Unclear for every figure is the same: nothing to tell apart.
+    const unknown = {
+        clusters: figures.clusters.map((c) => ({ ...c, team: 'unknown' })),
+        tracks: figures.tracks,
+    };
+    await openFigures(unknown, { ours: 'team_a' }, 'unknown');
+    assert.equal(listedRows().length, 86, 'a saved answer hid figures of a report with no teams');
+    assert.equal(text('cv-own-team'), '');
+});
+
+test('the progress says how much of your team is matched, and that the short ones are optional', async () => {
+    const figures = figuresOf('joined');
+    const ownLongest = figures.clusters.filter((c) => c.team === 'team_a');
+    const five = Object.fromEntries(ownLongest.slice(0, 5).map((c) => [String(c.cluster_id), 'p-rae']));
+    await openFigures(figures, { ours: 'team_a', mapping: five }, 'progress-few');
+
+    const share = (count) => Math.round(
+        100 * ownLongest.slice(0, count).reduce((s, c) => s + c.minutes_tracked, 0)
+        / ownLongest.reduce((s, c) => s + c.minutes_tracked, 0));
+    assert.equal(text('cv-clusters-note'),
+        `5 of your 44 tracked figures matched, covering ${share(5)}% of your team’s tracked time. `
+        + 'About 80% is enough, and the short ones at the end are optional. '
+        + 'Publish the reports again to send these numbers to the players.');
+
+    // The line the list draws where 80% of the team's time is reached.
+    const rows = [...el('cv-clusters').children];
+    const at = rows.findIndex((n) => n.classList.contains('cluster-enough'));
+    assert.ok(at > 15 && at < 30, `the "optional" line is at row ${at}`);
+    assert.equal(rows.slice(0, at).filter((n) => n.classList.contains('cluster-row')).length, at);
+    assert.match(rows[at].textContent,
+        new RegExp(`^The ${at} figures above are \\d\\d% of your team’s tracked time\\. `
+            + `The ${44 - at} shorter figures below are optional`));
+
+    // Past it, the page says so.
+    const enough = Object.fromEntries(ownLongest.slice(0, at).map((c) => [String(c.cluster_id), 'p-rae']));
+    await openFigures(figures, { ours: 'team_a', mapping: enough }, 'progress-enough');
+    assert.match(text('cv-clusters-note'),
+        new RegExp(`^${at} of your 44 tracked figures matched, covering \\d\\d% of your team’s `
+            + 'tracked time\\. That is plenty: the short ones further down are optional\\.'));
+});
+
+test('suggestions of the same player come only from the figures on the list', async () => {
+    const figures = figuresOf('joined');
+    const own = figures.clusters.filter((c) => c.team === 'team_a');
+    const mapping = { [String(own[0].cluster_id)]: 'p-rae' };
+    await openFigures(figures, { ours: 'team_a', mapping }, 'same');
+
+    const toggle = el('cv-clusters').querySelector('.same-as-toggle');
+    assert.ok(toggle, 'a matched figure offered no suggestions');
+    // Every figure here is on screen at once, so none can be the same player; they are
+    // still shown, greyed, and the question is which ones are shown at all.
+    assert.match(toggle.textContent, /could also be Rae Nkemelu$/);
+    toggle.click();
+    await settle();
+
+    const offered = el('cv-clusters').querySelectorAll('.same-as-card')
+        .map((c) => Number(/Figure (\d+)/.exec(c.querySelector('strong').textContent)[1]) - 1);
+    assert.equal(offered.length, 43, 'the other team\'s figures were offered');
+    const teamOf = new Map(figures.clusters.map((c) => [c.cluster_id, c.team]));
+    assert.ok(offered.every((id) => teamOf.get(id) === 'team_a'), 'a figure from the hidden list was offered');
+
+    // Matching a figure from the hidden list brings it onto the list, and into the suggestions.
+    othersToggle().click();
+    await settle();
+    const stray = figures.clusters.find((c) => c.team === 'team_b');
+    const row = el('cv-clusters-others').querySelectorAll('.cluster-row')
+        .find((r) => r.querySelector('.title').textContent === `Figure ${stray.cluster_id + 1}`);
+    const pick = row.querySelector('select');
+    pick.value = 'p-rae';
+    pick.dispatchEvent(new Event('change'));
+    await settle();
+    assert.ok(rowTitles().includes(`Figure ${stray.cluster_id + 1}`), 'the matched figure was not listed');
+});
+
+test('an answer the server refuses still works for now, and says it was not kept', async () => {
+    await openFigures('joined');
+    refuseWrites('no');
+    choiceFor('team_a').click();
+    await settle();
+    acceptWrites();
+
+    assert.equal(listedRows().length, 44, 'a refused save left the page without a list');
+    assert.equal(text('cv-save-state'), '');
+    assert.equal(snapshotOf(OURS_PATH), null);
 });

@@ -912,6 +912,27 @@ describe('cvStats', () => {
     ));
   });
 
+  it('a coach can say which shirts are theirs, in a document beside the mapping', async () => {
+    // `cvMapping/ours` (shared/db.js saveCvOurs) uses the shape the `cvMapping/{doc}` rule
+    // already admits, so saying which shirts are ours needs no rules change. It is a
+    // separate document so the publisher, which counts every entry of `players` as a named
+    // figure, never sees it.
+    const ours = (as_, uid) => setDoc(
+      doc(as_, 'teams', TEAM, 'matches', MATCH, 'cvMapping', 'ours'),
+      { byCluster: { team: 'team_b' }, updatedAt: serverTimestamp(), updatedBy: uid },
+    );
+    await assertSucceeds(ours(as(COACH), COACH.uid));
+    await assertSucceeds(getDoc(doc(as(COACH), 'teams', TEAM, 'matches', MATCH, 'cvMapping', 'ours')));
+    await assertFails(ours(as(STRANGER), STRANGER.uid));
+    await assertFails(ours(as(PLAYER), PLAYER.uid));
+    // Attributed to someone else, or with a stray field: refused like the mapping itself.
+    await assertFails(ours(as(COACH), PLAYER.uid));
+    await assertFails(setDoc(
+      doc(as(COACH), 'teams', TEAM, 'matches', MATCH, 'cvMapping', 'ours'),
+      { byCluster: { team: 'team_a' }, team: 'team_a', updatedAt: serverTimestamp(), updatedBy: COACH.uid },
+    ));
+  });
+
   it('a player cannot decide who the video was tracking', async () => {
     await assertFails(setDoc(
       doc(as(PLAYER), 'teams', TEAM, 'matches', MATCH, 'cvMapping', 'players'),

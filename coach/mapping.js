@@ -3,16 +3,16 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping } from '../shared/db.js?v=168';
+import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=169';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
-    currentAnswers,
-} from '../shared/report.js?v=168';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=168';
-import { state } from './shell.js?v=168';
-import { clockMap } from './review.js?v=168';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=168';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=168';
+    currentAnswers, TEAM_A, TEAM_B, ENOUGH_SHARE, ownFiguresOf, figureShown,
+} from '../shared/report.js?v=169';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=169';
+import { state } from './shell.js?v=169';
+import { clockMap } from './review.js?v=169';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=169';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=169';
 
 // ---------------------------------------------------------------- who is who
 
@@ -46,19 +46,195 @@ export function renderClusterMapping() {
     if (section) section.classList.remove('hidden');
 
     const mapping = state.match.cvMapping || {};
+    const { own, view } = currentOwn();
     // Biggest first — a figure tracked through most of the match is both the
     // easiest to recognise and the one worth the coach's attention. The tail
     // of two-second fragments can be left unassigned without losing much.
-    const ordered = [...clusters].sort((a, b) => (b.sightings || 0) - (a.sightings || 0));
+    // With the coach's shirts known, only those are listed (and anything
+    // already matched); the rest sit behind one line below the list.
+    const asking = own.canSplit && (!own.team || changingTeam);
+    drawnOurs = own.team;
 
     host.innerHTML = '';
+    byId('cv-clusters-others').innerHTML = '';
     updateMappingNote();
     renderThumbControl();
+    renderOwnTeam(own, asking, view);
 
-    for (const cluster of ordered) {
+    // Nothing is listed until the coach has said which shirts are theirs: the
+    // whole list is both teams, and it is the thing this question exists to cut.
+    if (own.canSplit && !own.team) return;
+
+    view.main.forEach(({ cluster }, index) => {
         host.append(clusterRow(cluster, mapping));
-    }
+        if (own.team && index + 1 === view.enoughCount && index + 1 < view.main.length) {
+            host.append(enoughLine(view));
+        }
+    });
+    renderOthers(view, mapping);
     restoreFocus();
+}
+
+// ------------------------------------------------------ which shirts are ours
+//
+// A coach links figures so their own players are tied to their profiles. The
+// other team's figures are not worth a link, and a half lists hundreds of each.
+// So the page lists only the coach's shirts, asks once which they are when it
+// cannot tell, and keeps the rest behind one line.
+
+/** Whether the "which shirts" question is open to change an answer already given. */
+let changingTeam = false;
+/** Whether the other team's and unclear figures are showing. */
+let othersOpen = false;
+/** The team the list was last drawn for, so the suggestions follow the same rule. */
+let drawnOurs = null;
+
+/** For opening another match. */
+export function closeOwnTeam() {
+    changingTeam = false;
+    othersOpen = false;
+    drawnOurs = null;
+}
+
+function currentOwn() {
+    return ownFiguresOf(state.match?.cv?.identity, state.match?.cvMapping, state.match?.cvOurs);
+}
+
+/** The figure to show for a team: the clearest picture it has, else its longest. */
+function faceOfTeam(team) {
+    const cv = state.match?.cv;
+    const mine = (cv?.identity?.clusters || []).filter((c) => c.team === team);
+    const tall = (c) => (c.thumb ? c.thumb_height_px ?? 0 : -1);
+    return [...mine].sort((a, b) => tall(b) - tall(a) || (b.sightings || 0) - (a.sightings || 0))[0];
+}
+
+function renderOwnTeam(own, asking, view) {
+    const host = byId('cv-own-team');
+    host.innerHTML = '';
+    if (!own.canSplit) return;
+
+    if (asking) {
+        const title = document.createElement('p');
+        title.className = 'own-team-ask';
+        title.textContent = 'Which shirts are yours?';
+        const help = document.createElement('p');
+        help.className = 'muted';
+        help.textContent = 'The video cannot tell your team from the other one. Pick the side '
+            + 'your players are on. You say this once for this match and can change it any time.';
+        const choices = document.createElement('div');
+        choices.className = 'own-team-choices';
+        for (const team of [TEAM_A, TEAM_B]) {
+            choices.append(teamChoice(team, own.team === team));
+        }
+        host.append(title, help, choices);
+        if (own.team) {
+            const keep = document.createElement('button');
+            keep.type = 'button';
+            keep.className = 'btn small';
+            keep.textContent = 'Keep it as it is';
+            keep.addEventListener('click', () => { changingTeam = false; renderClusterMapping(); });
+            host.append(keep);
+        }
+        return;
+    }
+
+    const line = document.createElement('p');
+    line.className = 'own-team-line muted';
+    line.textContent = `Showing your shirts only: ${plural(view.main.length, 'figure')}. `
+        + (own.source === 'links'
+            ? 'We worked this out from the players you have matched. '
+            : '');
+    const change = document.createElement('button');
+    change.type = 'button';
+    change.className = 'same-as-toggle own-team-change';
+    change.textContent = 'Change which shirts are yours';
+    change.addEventListener('click', () => { changingTeam = true; renderClusterMapping(); });
+    line.append(change);
+    host.append(line);
+}
+
+function teamChoice(team, current) {
+    const rep = faceOfTeam(team);
+    const count = (state.match?.cv?.identity?.clusters || []).filter((c) => c.team === team).length;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'own-team-choice';
+    button.classList.toggle('current', current);
+    if (rep) button.append(clusterFace(rep));
+    // A solid patch of the shirt colour as well: with no clear picture of either side, the
+    // two buttons would otherwise differ only by a count.
+    if (rep?.colour) {
+        const swatch = document.createElement('span');
+        swatch.className = 'own-swatch';
+        swatch.style.background = labToCss(rep.colour);
+        button.append(swatch);
+    }
+    const text = document.createElement('span');
+    text.className = 'same-as-text';
+    const title = document.createElement('strong');
+    title.textContent = 'These are my shirts';
+    const small = document.createElement('small');
+    small.textContent = `${plural(count, 'figure')} like this${current ? ' · chosen now' : ''}`;
+    text.append(title, small);
+    button.append(text);
+    button.addEventListener('click', () => chooseOwnTeam(team));
+    return button;
+}
+
+async function chooseOwnTeam(team) {
+    state.match.cvOurs = team;
+    changingTeam = false;
+    renderClusterMapping();
+    const badge = byId('cv-save-state');
+    try {
+        if (badge) badge.textContent = 'Saving…';
+        await saveCvOurs(state.user, state.team.id, state.match.id, team);
+        if (badge) badge.textContent = 'Saved';
+    } catch (err) {
+        if (badge) badge.textContent = '';
+        toast('Could not save which shirts are yours, so this page will ask again '
+            + 'next time. ' + (err.message || ''), true);
+    }
+}
+
+/** The line under the longest figures that together cover most of the team's time. */
+function enoughLine(view) {
+    const line = document.createElement('p');
+    line.className = 'cluster-enough';
+    const left = view.main.length - view.enoughCount;
+    line.textContent = `The ${view.enoughCount} figures above are ${Math.round(view.enoughShare * 100)}% `
+        + `of your team’s tracked time. The ${plural(left, 'shorter figure')} below are `
+        + 'optional: match them if you like.';
+    return line;
+}
+
+/** The other team's figures and the unclear ones, behind one line that says how many. */
+function renderOthers(view, mapping) {
+    const host = byId('cv-clusters-others');
+    if (!view.others.length) return;
+
+    const parts = [];
+    if (view.otherTeam) parts.push(`${plural(view.otherTeam, 'figure')} in the other team’s shirts`);
+    if (view.unclear) parts.push(`${plural(view.unclear, 'figure')} the video could not place`);
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'same-as-toggle others-toggle';
+    toggle.setAttribute('aria-expanded', String(othersOpen));
+    toggle.textContent = `${othersOpen ? 'Hide' : 'Show'} ${view.others.length} figures not in your shirts`;
+    toggle.addEventListener('click', () => { othersOpen = !othersOpen; renderClusterMapping(); });
+
+    const why = document.createElement('p');
+    why.className = 'muted others-why';
+    why.textContent = `${parts.join(' and ')}. A few of a team’s minutes can end up under the wrong `
+        + 'shirts, so look here if one of your players seems to be missing above.';
+
+    host.append(toggle, why);
+    if (!othersOpen) return;
+    const list = document.createElement('div');
+    list.className = 'list';
+    for (const { cluster } of view.others) list.append(clusterRow(cluster, mapping));
+    host.append(list);
 }
 
 /**
@@ -76,7 +252,7 @@ function restoreFocus() {
     if (!pendingFocus) return;
     const { clusterId, control } = pendingFocus;
     pendingFocus = null;
-    byId('cv-clusters')
+    byId('cv-clusters-block')
         ?.querySelector(`[data-cluster="${clusterId}"] ${control}`)
         ?.focus();
 }
@@ -133,6 +309,13 @@ function clusterFace(cluster) {
     return face;
 }
 
+/** Which shirts a figure wore, in words: yours once the coach has said which are, else team a or b. */
+function teamWords(team) {
+    if (team !== TEAM_A && team !== TEAM_B) return 'kit unclear';
+    if (!drawnOurs) return team.replace('_', ' ');
+    return team === drawnOurs ? 'your shirts' : 'other team’s shirts';
+}
+
 function clusterRow(cluster, mapping) {
     const row = document.createElement('div');
     row.className = 'list-item cluster-row';
@@ -155,7 +338,7 @@ function clusterRow(cluster, mapping) {
 
     row.querySelector('.title').textContent = `Figure ${cluster.cluster_id + 1}`;
     row.querySelector('.sub').textContent = [
-        cluster.team === 'unknown' ? 'kit unclear' : cluster.team.replace('_', ' '),
+        teamWords(cluster.team),
         plural(cluster.track_ids?.length || 1, 'fragment'),
         // On the match clock, not the video's, so it can be read against the
         // substitutions below it.
@@ -399,13 +582,16 @@ function sameAsStrip(cluster, mapping) {
     if (!player || player === NOT_A_PLAYER) return null;
 
     const clusters = state.match?.cv?.identity?.clusters || [];
+    // Only the figures on the list: ours, and any already matched. The other
+    // team's and the unclear ones are behind the "show" line, so they are not
+    // offered here either.
     const rows = sameFigureCandidates(clusters, cluster, {
         mapping,
         player,
         roster: state.match.roster || [],
         clock: clockMap(),
         matchEndS: state.match.stats?.matchEndS ?? 0,
-    });
+    }).filter((r) => figureShown(r.cluster, drawnOurs, mapping));
     if (!rows.length) return null;
 
     const playerName = nameOf(player);
@@ -463,6 +649,31 @@ function updateMappingNote() {
     const tail = ruledOut ? ` ${plural(ruledOut, 'figure')} ruled out.` : '';
 
     renderMatchRail();
+
+    const { own, view } = currentOwn();
+    if (own.canSplit && !own.team) {
+        setText('cv-clusters-note', `The video tracked ${clusters.length} figures from two teams. `
+            + 'Say which shirts are yours first, and only your team’s figures are listed.');
+        return;
+    }
+    if (own.team) {
+        const pct = Math.round(view.share * 100);
+        const enough = view.share >= ENOUGH_SHARE;
+        setText('cv-clusters-note', matched
+            ? `${matched} of your ${view.main.length} tracked figures matched, covering ${pct}% of `
+              + `your team’s tracked time.${tail} `
+              + (enough
+                  ? 'That is plenty: the short ones further down are optional. '
+                  : `About ${Math.round(ENOUGH_SHARE * 100)}% is enough, and the short ones at the `
+                    + 'end are optional. ')
+              + 'Publish the reports again to send these numbers to the players.'
+            : `The video tracked ${view.main.length} figures in your shirts and cannot tell who is `
+              + 'who — shirt numbers are a few pixels tall at this distance. Match the big ones to a '
+              + `player and their stats appear. About ${Math.round(ENOUGH_SHARE * 100)}% of your `
+              + 'team’s tracked time is enough: the short ones at the end are optional. A figure '
+              + 'left unmatched is simply not counted.');
+        return;
+    }
 
     setText('cv-clusters-note', matched
         ? `${matched} of ${clusters.length} tracked figures matched.${tail} `
