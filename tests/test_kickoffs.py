@@ -168,7 +168,8 @@ class TestGoalsFromKickoffs:
     def test_the_halfs_own_kickoff_where_one_has_been_found_is_dropped_quietly(self):
         """Woodbridge's found ones are 8 s and 139 s into the half: no warning for them,
         or every report would be untrustworthy (`trustworthy` is `not warnings`)."""
-        for into in (8.0, 139.0, OWN_KICKOFF_LATEST_S):
+        # 170 s: a half placed the full 2.6 min (156 s) early, its own kick-off a few seconds on.
+        for into in (8.0, 139.0, 170.0, OWN_KICKOFF_LATEST_S):
             goals, warnings = goals_from_kickoffs(
                 [Kickoff(1000.0 + into, 1005.0 + into, TEAM_B)], half_start_s=1000.0
             )

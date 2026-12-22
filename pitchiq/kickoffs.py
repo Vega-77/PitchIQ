@@ -66,12 +66,13 @@ MERGE_S = 60.0
 # The half's own kick-off is the first one within this of the half's first frame.
 PERIOD_START_S = 300.0
 # A half's own kick-off has never been found later than this after its first frame: the
-# half's start is placed within 2.6 min of the whistle (`experiments/halves.py`, 7 games),
-# and Woodbridge's found ones are 8 s and 139 s in (wbr, wbt; no goal on any game with a
-# found kick-off is earlier than 1265 s into its half). A kick-off found between this and
-# PERIOD_START_S is still taken for the half's own, so the goal count does not move, but
-# it may have followed a goal, and `goals_from_kickoffs` says so.
-OWN_KICKOFF_LATEST_S = 160.0
+# half's start is placed within 2.6 min (156 s) of the whistle (`experiments/halves.py`,
+# 7 games), so a genuine own kick-off found a few seconds after that is still genuine, and
+# Woodbridge's found ones are 8 s and 139 s in (wbr, wbt). The earliest goal on Woodbridge
+# is 356 s into its half (wb2), so no restart there lands this early. A kick-off found
+# between this and PERIOD_START_S is still taken for the half's own, so the goal count does
+# not move, but it may have followed a goal, and `goals_from_kickoffs` says so.
+OWN_KICKOFF_LATEST_S = 180.0
 # How long before its kick-off a goal's shot can be. Woodbridge's kick-offs came 16-33 s
 # after the scoreboard changed.
 GOAL_LOOKBACK_S = 60.0

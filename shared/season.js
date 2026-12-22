@@ -26,14 +26,15 @@
 //     does not push it either way.
 //   * A **ratio of two counts from the same span** — pass accuracy — is the
 //     safest of all. Both halves are missing the same minutes.
-//   * A **maximum** — top speed — is biased *down*, and unlike the others it
-//     does not average out. The fastest thing a player did is likelier to have
-//     happened in the minutes nobody was watching the more minutes nobody was
-//     watching. A season best from thin coverage is a floor, not a figure.
+//   * A **maximum** — top speed — reads *high*, and unlike the others it does
+//     not average out. The tracker's own steps beside a gap or a jump make
+//     36-42 km/h readings that no high school player runs (docs/stat-dictionary.md,
+//     "Top speed km/h"), and the maximum picks exactly those. A season best is
+//     a ceiling the tracker may have made, not a figure.
 //
 // That last one is the reason `biased` exists on a measure at all, and why the
-// note under the chart says it in words. A downward bias plotted beside three
-// unbiased traces reads as a player who is slowing down.
+// note under the chart says it in words. An upward bias plotted beside three
+// unbiased traces reads as a player who is speeding up.
 
 import { passRate } from './report-format.js?v=164';
 import { MPM_MIN_MINUTES } from './report-clock.js?v=164';
@@ -114,7 +115,7 @@ const FORM_MEASURES = [
         weight: (r) => num(r?.cvMinutesTracked),
         floor: MIN_POINT_MINUTES,
         format: (v) => `${v.toFixed(1)} km/h`,
-        biased: 'low',
+        biased: 'high',
     },
 ];
 
@@ -243,11 +244,11 @@ export function formNote(forms, options = {}) {
     }
 
     // Named once, from the measures that actually carry it.
-    if ((forms || []).some((f) => f.biased === 'low')) {
-        parts.push('Top speed is the one figure here that partial coverage bends '
-            + 'in a direction: the fastest thing a player did is likelier to have '
-            + 'happened in minutes nobody was watching, so a season best from thin '
-            + 'coverage is a floor rather than a figure.');
+    if ((forms || []).some((f) => f.biased === 'high')) {
+        parts.push('Top speed is the one figure here that reads high: the video '
+            + 'sometimes jumps a player a few metres in a second, and the fastest '
+            + 'second is the one that jump lands in, so a season best is a ceiling '
+            + 'rather than a figure.');
     }
 
     return parts.join(' ');

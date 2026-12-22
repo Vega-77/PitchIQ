@@ -18,7 +18,7 @@ import {
     FROM_VIDEO, HALF_TIME, NOT_A_PLAYER, REJECTED_STATUS, clockFromMatch,
     currentAnswers,
     hasVerdict, keeperOfTrack, orderCaveat, orderFeed, reviewFeed,
-    reviewLabels, reviewScore,
+    reviewLabels, reviewScore, shownOutcome,
 } from '../shared/report.js?v=164';
 import { renderStrip, timelineEnd } from '../shared/timeline.js?v=164';
 import {
@@ -415,12 +415,16 @@ function renderReviewList() {
     // that found nothing look busy.
     const marks = items
         .filter((item) => item.source === FROM_VIDEO)
-        .map(({ event }) => ({
-            id: event.id,
-            clockS: toMatchClock(event.timestampS),
-            type: event.type,
-            label: `${event.type}${event.outcome ? ` (${event.outcome})` : ''}`,
-        }));
+        .map(({ event }) => {
+            // A shot's result is hidden by the stat bar, here as in the shot log.
+            const outcome = shownOutcome(event.type, event.outcome, state.match?.cv?.statBar);
+            return {
+                id: event.id,
+                clockS: toMatchClock(event.timestampS),
+                type: event.type,
+                label: `${event.type}${outcome ? ` (${outcome})` : ''}`,
+            };
+        });
 
     reviewState.strip = renderStrip(byId('cv-review-scrubber'), {
         marks,

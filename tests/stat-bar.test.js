@@ -7,6 +7,8 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import * as report from '../shared/report.js';
 import * as sample from '../shared/sample-report.js';
@@ -55,6 +57,32 @@ describe('the video\'s reading of a shot\'s result', () => {
             goals: { state: 'shown', text: '' },
         });
         assert.equal(report.videoResultsShown(wbt), false);
+    });
+
+    const hidden = bar({ on_target: hide('unchecked') });
+
+    test('shownOutcome drops a shot\'s result under a bar that hides it, and only a shot\'s', () => {
+        assert.equal(report.shownOutcome('shot', 'saved', hidden), null);
+        assert.equal(report.shownOutcome('shot', 'saved', null), 'saved');
+        assert.equal(report.shownOutcome('shot', undefined, null), null);
+        assert.equal(report.shownOutcome('pass', 'completed', hidden), 'completed');
+    });
+
+    // The pages cannot be loaded in Node, so this reads their source: each page that prints
+    // an event's result must ask the bar, not only have a check that works.
+    const source = (path) => readFileSync(
+        fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
+
+    test('the review strip and the viewer ask the bar before they print a shot\'s result', () => {
+        assert.match(source('coach/review.js'), /shownOutcome\(event\.type, event\.outcome,[^)]*statBar\)/);
+        assert.match(source('coach/viewer.js'), /showShotResults: videoResultsShown\(/);
+        assert.match(source('coach/match-shots.js'), /videoResultsShown\(/);
+        // And the viewer's list goes through the one function that honours the flag.
+        const viewer = source('shared/match-viewer.js');
+        assert.match(viewer, /momentOutcome\(m, showShotResults\)/);
+        assert.match(viewer, /whyText\(m, nameOf, showShotResults\)/);
+        assert.doesNotMatch(viewer, /\$\{m\.out\}/);
+        assert.doesNotMatch(source('coach/review.js'), /\$\{event\.outcome\}/);
     });
 });
 

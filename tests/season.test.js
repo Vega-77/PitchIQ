@@ -89,6 +89,18 @@ describe('seasonGroups', () => {
         }
     });
 
+    test('a group\'s note counts the matches that had its figures, not every filmed one', () => {
+        // Three filmed matches, all with distance, one with tackles: "Tackles won 2" is
+        // the figure of one match and must not read as an estimate from three.
+        const groups = report.seasonGroups([], totals({
+            cvMatches: 3, cvDistanceM: 21000, cvTackles: 2,
+            matchesWith: { ...Object.fromEntries(HAVE.map((key) => [key, 0])), distance: 3, tackles: 1 },
+        }));
+        const note = (id) => groups.find((g) => g.id === id).note;
+        assert.match(note('running'), /3 filmed matches/);
+        assert.match(note('defending'), /1 filmed match\b(?!es)/);
+    });
+
     test('"Tackles won" is not printed as 0 when no match had tackles', () => {
         // Hidden is not zero. The bar hides tackles on most matches; a filmed
         // season whose tackles were all hidden has no tackle total to print.
@@ -520,13 +532,13 @@ describe('seasonForm', () => {
         assert.equal(form.pooled, 15 / 20);
     });
 
-    test('top speed pools as a maximum and is marked as bent downward', () => {
+    test('top speed pools as a maximum and is marked as reading high', () => {
         const form = season.seasonForm([
             { opponentName: 'b', cvMinutesTracked: 60, cvTopSpeedKmh: 26.0 },
             { opponentName: 'a', cvMinutesTracked: 60, cvTopSpeedKmh: 28.5 },
         ], 'topSpeed');
         assert.equal(form.pooled, 28.5);
-        assert.equal(form.biased, 'low');
+        assert.equal(form.biased, 'high');
     });
 
     test('a season with nothing filmed produces no charts at all', () => {
@@ -549,14 +561,15 @@ describe('formNote', () => {
         assert.doesNotMatch(note, /more (was|were) filmed/);
     });
 
-    test('the downward bias on top speed is named once', () => {
+    test('the upward bias on top speed is named once', () => {
         const reports = [
             { opponentName: 'b', cvMinutesTracked: 60, cvTopSpeedKmh: 26, cvDistanceM: 5800 },
             { opponentName: 'a', cvMinutesTracked: 60, cvTopSpeedKmh: 27, cvDistanceM: 5900 },
         ];
         const note = season.formNote(season.seasonForms(reports));
         assert.equal(note.match(/Top speed/g).length, 1);
-        assert.match(note, /floor rather than a figure/);
+        assert.match(note, /reads high/);
+        assert.doesNotMatch(note, /floor rather than a figure|nobody was watching/);
     });
 });
 

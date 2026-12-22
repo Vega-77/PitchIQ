@@ -206,6 +206,17 @@ const KIND_WORDS = {
     tackle: 'Tackle', recovery: 'Recovery', duel: 'Duel', goal: 'Goal',
 };
 
+/**
+ * What a moment's result reads as in the list, or null: nothing for an unknown one, and
+ * nothing for a shot when the stat bar hides the video's shot results (`showShotResults`
+ * is `videoResultsShown(statBar)`; a viewer opened with no bar shows them).
+ */
+export function momentOutcome(m, showShotResults = true) {
+    if (!m.out || m.out === 'unknown') return null;
+    if (m.type === 'shot' && !showShotResults) return null;
+    return m.out;
+}
+
 /** A moment's kind as a word. */
 export function kindWord(type) {
     return KIND_WORDS[type] || type.charAt(0).toUpperCase() + type.slice(1);
@@ -220,12 +231,13 @@ const metres = (d) => `${d < 10 ? d.toFixed(1) : Math.round(d)} m`;
  * otherwise "one of ours" or "one of theirs". Whatever the why is missing (no dot on the frame,
  * no other player near) is left out rather than guessed at.
  */
-export function whyText(m, nameOf) {
+export function whyText(m, nameOf, showShotResults = true) {
     const who = nameOf(m.id, m.team);
     const w = m.why || {};
     const lines = [];
     let first = `${kindWord(m.type)} by ${who}`;
-    if (m.out && m.out !== 'unknown') first += `, ${m.out}`;
+    const out = momentOutcome(m, showShotResults);
+    if (out) first += `, ${out}`;
     if (m.type === 'pass' && m.len) first += `, ${metres(m.len)}`;
     lines.push(`${first}.`);
     if (w.d !== undefined) {

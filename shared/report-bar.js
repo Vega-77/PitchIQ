@@ -48,6 +48,18 @@ export function videoResultsShown(bar) {
 }
 
 /**
+ * The video's reading of an event's result ("saved", "goal"), or null where the bar hides it.
+ * A pass's "completed" is not a shot result and is always passed through; a shot's is the
+ * same figure the hidden rows would have shown, so every page that prints an event's outcome
+ * (the review strip, the viewer's moment list) asks here rather than printing `outcome`.
+ */
+export function shownOutcome(type, outcome, bar) {
+    if (!outcome) return null;
+    if (type === 'shot' && !videoResultsShown(bar)) return null;
+    return outcome;
+}
+
+/**
  * Team rows (`teamStatRows`, each carrying its `bar` key) under the bar.
  *
  * A hidden row loses its figures and keeps its reason as `hidden`, which

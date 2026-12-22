@@ -29,7 +29,7 @@ export {
 
 export {
     FLOOR, HIDDEN, statState, isHidden, barRows, hiddenLines, floorLines, barPlayerFields,
-    distanceShown, videoResultsShown,
+    distanceShown, videoResultsShown, shownOutcome,
 } from './report-bar.js?v=164';
 
 export {

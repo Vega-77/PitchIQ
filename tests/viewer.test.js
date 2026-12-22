@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    decodeChunk, frameAt, halfAt, prepareIndex, recentMoments, samplePosition, soFar, whyText,
+    decodeChunk, frameAt, halfAt, momentOutcome, prepareIndex, recentMoments, samplePosition, soFar, whyText,
     NO_ID, NO_XY, clock,
 } from '../shared/viewer-data.js';
 
@@ -118,6 +118,17 @@ test('possession so far adds whole buckets and a share of the current one', () =
     const half = soFar(ix, 25).possession; // + half the second: 250 to 150
     assert.ok(Math.abs(half.a - 250 / 400) < 1e-9);
     assert.ok(Math.abs(soFar(ix, 99).possession.a - 300 / 500) < 1e-9);
+});
+
+test('a shot\'s result is left out when the stat bar hides it', () => {
+    const name = (id) => `#${id}`;
+    const shot = { type: 'shot', id: 3, team: 'a', out: 'saved' };
+    assert.equal(momentOutcome(shot), 'saved');
+    assert.equal(momentOutcome(shot, false), null);
+    assert.equal(momentOutcome({ type: 'pass', out: 'completed' }, false), 'completed');
+    assert.equal(momentOutcome({ type: 'shot', out: 'unknown' }), null);
+    assert.equal(whyText(shot, name)[0], 'Shot by #3, saved.');
+    assert.equal(whyText(shot, name, false)[0], 'Shot by #3.');
 });
 
 test('recent moments are newest first', () => {

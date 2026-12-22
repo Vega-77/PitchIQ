@@ -18,7 +18,7 @@ import { readCvViewerDoc } from '../shared/db.js?v=164';
 import { mount, mountLocalFile, videoKind } from '../shared/video.js?v=164';
 import { mountViewer } from '../shared/match-viewer.js?v=164';
 import { playersByTrack } from '../shared/passing.js?v=164';
-import { NOT_A_PLAYER } from '../shared/report.js?v=164';
+import { NOT_A_PLAYER, videoResultsShown } from '../shared/report.js?v=164';
 import { byId, setText, plural } from '../shared/ui.js?v=164';
 import { state, teamLabels } from './shell.js?v=164';
 
@@ -105,6 +105,7 @@ async function start(mountVideo) {
         mountVideo,
         nameOf: namer(),
         teamNames: { a: usName, b: themName },
+        showShotResults: videoResultsShown(state.match?.cv?.statBar),
     });
     // From kick-off: the recording usually starts well before it.
     const first = (index.halves || [])[0];

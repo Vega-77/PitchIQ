@@ -114,10 +114,19 @@ export function seasonGroups(reports, totals, options = {}) {
 
     if (!t.cvMatches) return groups;
 
-    const over = `Estimated from ${count(t.cvMatches, 'filmed match', 'filmed matches')}`;
-    const seen = (value, label) => ({
-        value, label, tone: 'is-muted', confidence: 'medium',
-    });
+    // Each tile says which figure it stands on (`matchesWith`'s key), and a group's note counts
+    // the matches that had one of its tiles' figures, not every filmed match: a group whose
+    // only tile was measured in one of three matches is not "estimated from 3".
+    const keys = new Map();
+    const seen = (value, label, key) => {
+        const row = { value, label, tone: 'is-muted', confidence: 'medium' };
+        keys.set(row, key);
+        return row;
+    };
+    const over = (rows) => {
+        const n = Math.max(0, ...rows.map((row) => t.matchesWith?.[keys.get(row)] || 0));
+        return `Estimated from ${count(n, 'filmed match', 'filmed matches')}`;
+    };
 
     // Each figure is drawn only when some match had it. A total of the matches that did
     // not (hidden by the bar, or never measured) is unknown, and printing it as 0 says the
@@ -125,48 +134,48 @@ export function seasonGroups(reports, totals, options = {}) {
     const have = (key) => (t.matchesWith?.[key] || 0) > 0;
 
     const ball = [];
-    if (have('touches')) ball.push(seen(t.cvTouches ?? 0, 'Touches'));
+    if (have('touches')) ball.push(seen(t.cvTouches ?? 0, 'Touches', 'touches'));
     // Out of the passes whose result was seen (the owner's D1), and absent
     // when more than half of them were not.
     const rate = passRate(t.cvPassesCompleted, t.cvPassesAttempted, t.cvPassesUnknown);
-    if (rate != null) ball.push(seen(`${Math.round(rate * 100)}%`, 'Pass accuracy'));
-    if (t.cvPassesAttempted) ball.push(seen(t.cvPassesCompleted, 'Passes completed'));
-    if (t.cvCarries) ball.push(seen(t.cvCarries, 'Carries'));
-    if (t.cvShots) ball.push(seen(t.cvShots, 'Shots'));
+    if (rate != null) ball.push(seen(`${Math.round(rate * 100)}%`, 'Pass accuracy', 'passes'));
+    if (t.cvPassesAttempted) ball.push(seen(t.cvPassesCompleted, 'Passes completed', 'passes'));
+    if (t.cvCarries) ball.push(seen(t.cvCarries, 'Carries', 'carries'));
+    if (t.cvShots) ball.push(seen(t.cvShots, 'Shots', 'shots'));
 
     const running = [];
     if (t.cvDistanceM) {
-        running.push(seen((t.cvDistanceM / 1000).toFixed(1), 'km covered'));
+        running.push(seen((t.cvDistanceM / 1000).toFixed(1), 'km covered', 'distance'));
     }
     if (t.cvTopSpeedKmh) {
-        running.push(seen(t.cvTopSpeedKmh.toFixed(1), 'Top speed km/h'));
+        running.push(seen(t.cvTopSpeedKmh.toFixed(1), 'Top speed km/h', 'topSpeed'));
     }
-    if (t.cvSprintCount) running.push(seen(t.cvSprintCount, 'Sprints'));
-    if (t.cvAccelerations) running.push(seen(t.cvAccelerations, 'Bursts'));
+    if (t.cvSprintCount) running.push(seen(t.cvSprintCount, 'Sprints', 'sprints'));
+    if (t.cvAccelerations) running.push(seen(t.cvAccelerations, 'Bursts', 'accelerations'));
     if (t.cvTopAcceleration) {
-        running.push(seen(t.cvTopAcceleration.toFixed(1), 'Hardest burst m/s²'));
+        running.push(seen(t.cvTopAcceleration.toFixed(1), 'Hardest burst m/s²', 'topAcceleration'));
     }
 
     const defending = [];
-    if (have('tackles')) defending.push(seen(t.cvTackles ?? 0, 'Tackles won'));
-    if (t.cvInterceptions) defending.push(seen(t.cvInterceptions, 'Interceptions'));
-    if (t.cvRecoveries) defending.push(seen(t.cvRecoveries, 'Recoveries'));
+    if (have('tackles')) defending.push(seen(t.cvTackles ?? 0, 'Tackles won', 'tackles'));
+    if (t.cvInterceptions) defending.push(seen(t.cvInterceptions, 'Interceptions', 'interceptions'));
+    if (t.cvRecoveries) defending.push(seen(t.cvRecoveries, 'Recoveries', 'recoveries'));
 
     groups.push(
         {
             id: 'ball',
             title: 'On the ball',
-            note: `${over}. Passing is what the pipeline sees most of, because a `
+            note: `${over(ball)}. Passing is what the pipeline sees most of, because a `
                 + 'pass is two touches with a ball between them.',
             rows: ball,
         },
         {
             id: 'running',
             title: 'Running',
-            note: `${over}, over the minutes the tracker actually held on to ${them}.`,
+            note: `${over(running)}, over the minutes the tracker actually held on to ${them}.`,
             rows: running,
         },
-        { id: 'defending', title: 'Defending', note: `${over}.`, rows: defending },
+        { id: 'defending', title: 'Defending', note: `${over(defending)}.`, rows: defending },
     );
 
     return groups.filter((group) => group.rows.length);

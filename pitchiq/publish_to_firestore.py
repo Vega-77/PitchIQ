@@ -253,9 +253,10 @@ def _round_pair(point) -> list[float] | None:
 
 def _event_end(event: dict, report_json: dict) -> str | None:
     """'left' or 'right': the way the event's team was attacking when it happened, or None."""
-    if 'attacking_end' in event:
-        end = event['attacking_end']
-    else:
+    end = event.get('attacking_end')
+    if end not in ('left', 'right'):
+        # A one-half report says it on the team; a merged one has the team's null, so a
+        # figure whose own half is unknown stays unknown there.
         team = (report_json.get('teams') or {}).get(event.get('team')) or {}
         end = team.get('attacking_end')
     return end if end in ('left', 'right') else None
@@ -817,7 +818,9 @@ def publish(
             continue
         # Which way the figure's team attacked, in the half it was tracked in. A merged
         # report has said so on each track; a one-half report says it on the team.
-        if 'attacking_end' not in track:
+        # A track that has the key with no value (a report passed through `map_report --into`
+        # with no orientation pass) takes the team's end as well, where the team has one.
+        if track.get('attacking_end') not in ('left', 'right'):
             team = (report_json.get('teams') or {}).get(track.get('team')) or {}
             track = {**track, 'attacking_end': team.get('attacking_end')}
         tracks_for.setdefault(player_id, []).append(track)

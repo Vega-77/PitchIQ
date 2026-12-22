@@ -314,6 +314,11 @@ class TestEvents:
         report = {'events': [an_event()], 'teams': {'team_a': {'attacking_end': 'left'}}}
         assert events_payload(report)['events'][0]['attackingEnd'] == 'left'
 
+    def test_an_event_with_no_end_of_its_own_takes_the_teams(self):
+        event = {**an_event(), 'attacking_end': None}
+        report = {'events': [event], 'teams': {'team_a': {'attacking_end': 'right'}}}
+        assert events_payload(report)['events'][0]['attackingEnd'] == 'right'
+
     def test_an_unknown_end_is_null_not_a_default(self):
         report = {'events': [an_event()], 'teams': {'team_a': {'attacking_end': None}}}
         assert events_payload(report)['events'][0]['attackingEnd'] is None
@@ -626,6 +631,32 @@ class TestOnePlayerSeveralFigures:
         merged = merge_track_stats([first, second])
         assert merged['heatmap'] is None
         assert merged['attacking_end'] is None
+
+    def test_a_one_half_report_whose_track_has_no_end_takes_the_teams(self):
+        """The key is there with nothing in it, so a test for the key alone left the
+        player's heat map with no end to be drawn by while the team had one."""
+        client = GuardedClient()
+        track = {**self.two_fragments()[0], 'attacking_end': None}
+        report = a_report(
+            tracks=[track],
+            clusters=[{'cluster_id': 0, 'track_ids': [1]}],
+            teams={'team_a': {'passes_attempted': 12, 'attacking_end': 'left'}},
+        )
+        publish(report, 'team1', 'match1', {'0': 'playerA'}, client=client)
+        fields = client.store['teams/team1/matches/match1/playerReports/playerA']
+        assert fields[f'{CV_FIELD_PREFIX}AttackingEnd'] == 'left'
+
+    def test_a_merged_report_with_no_team_end_stays_unknown(self):
+        client = GuardedClient()
+        track = {**self.two_fragments()[0], 'attacking_end': None}
+        report = a_report(
+            tracks=[track],
+            clusters=[{'cluster_id': 0, 'track_ids': [1]}],
+            teams={'team_a': {'passes_attempted': 12, 'attacking_end': None}},
+        )
+        publish(report, 'team1', 'match1', {'0': 'playerA'}, client=client)
+        fields = client.store['teams/team1/matches/match1/playerReports/playerA']
+        assert fields[f'{CV_FIELD_PREFIX}AttackingEnd'] is None
 
     def test_a_published_player_says_which_way_a_combined_heatmap_faces(self):
         _, fields = self.published()

@@ -20,7 +20,7 @@
 // for it. Guessed dots (the map's, not seen on that frame) are faded by how sure the map is.
 
 import {
-    clock, decodeChunk, frameAt, halfAt, kindWord, prepareIndex, recentMoments,
+    clock, decodeChunk, frameAt, halfAt, kindWord, momentOutcome, prepareIndex, recentMoments,
     samplePosition, soFar, whyText, COUNTED, SEEN,
 } from './viewer-data.js?v=164';
 import { MARKINGS_M } from './pitch-backdrop.js?v=164';
@@ -82,6 +82,10 @@ function defaultName(id, team) {
 export function mountViewer(host, options) {
     const index = prepareIndex(options.index);
     const nameOf = options.nameOf || defaultName;
+    // False when the stat bar hides the video's shot results (`videoResultsShown`); the coach
+    // page says so, since this module does not know the report it was opened from.
+    const showShotResults = options.showShotResults !== false;
+    const outcomeOf = (m) => momentOutcome(m, showShotResults);
     const kits = { a: index.kits.team_a, b: index.kits.team_b };
     const names = options.teamNames || { a: 'Us', b: 'Them' };
     const L = index.pitch.length_m;
@@ -212,7 +216,7 @@ export function mountViewer(host, options) {
             const b = el('button', { class: 'viewer-moment' },
                 el('span', { class: 'viewer-moment-time', text: clock(m.t) }),
                 el('i', { class: 'viewer-swatch', style: `background:${kits[m.team] || '#888'}` }),
-                el('span', { text: `${kindWord(m.type)}${m.out && m.out !== 'unknown' ? `, ${m.out}` : ''}` }));
+                el('span', { text: `${kindWord(m.type)}${outcomeOf(m) ? `, ${outcomeOf(m)}` : ''}` }));
             b.addEventListener('click', () => pick(m));
             recent.append(el('li', {}, b));
         }
@@ -222,7 +226,7 @@ export function mountViewer(host, options) {
     function showWhy(m) {
         why.innerHTML = '';
         why.append(el('h4', { text: `Why: ${kindWord(m.type)} at ${clock(m.t)}` }));
-        for (const line of whyText(m, nameOf)) why.append(el('p', { text: line }));
+        for (const line of whyText(m, nameOf, showShotResults)) why.append(el('p', { text: line }));
     }
 
     // ---------------------------------------------------------------- so far
