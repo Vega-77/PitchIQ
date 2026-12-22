@@ -401,6 +401,32 @@ describe('teamStatRows', () => {
         assert.ok(ids.indexOf('position') > ids.indexOf('shape'));
     });
 
+    test('two halves\' shape is graded by the worse half, and xG is graded as before', () => {
+        // A match put together from two halves has no one calibration error
+        // (`calibrationErrorM` is null) and says the worse half's as
+        // `shapeCalibrationErrorM`. The shape rows read that; xG keeps reading the null,
+        // so what it shows does not move.
+        const team = { xg: 1.44, shape: { width_m: 41.2, depth_m: 33.8, compactness_m: 14.6 } };
+        const rows = (extra) => labelled(report.teamStatRows(cv(team, extra)));
+        const before = rows({ calibrationErrorM: null });
+        const merged = rows({ calibrationErrorM: null, shapeCalibrationErrorM: 0.14 });
+        assert.equal(before['Average width'].confidence, 'low');
+        assert.equal(merged['Average width'].confidence, 'high');
+        assert.equal(rows({ calibrationErrorM: null, shapeCalibrationErrorM: 2.4 })['Average width']
+            .confidence, 'low');
+        // The xG row is the same row, whatever the shape was graded by.
+        assert.deepEqual(merged['Expected goals'], before['Expected goals']);
+        assert.equal(report.xgTrust(null), 'total');
+    });
+
+    test('shapeError: the shape field when the report has it, the run\'s own when not', () => {
+        assert.equal(report.shapeError({ calibrationErrorM: 0.4 }), 0.4);
+        assert.equal(report.shapeError({ calibrationErrorM: null, shapeCalibrationErrorM: 0.9 }), 0.9);
+        // The field present and null is a half nobody measured: unknown, not the run's.
+        assert.equal(report.shapeError({ calibrationErrorM: 0.4, shapeCalibrationErrorM: null }), null);
+        assert.equal(report.shapeError(null), undefined);
+    });
+
     test('expected goals is withheld, not zeroed, past the trust band', () => {
         const shown = labelled(report.teamStatRows(
             cv({ xg: 1.44 }, { calibrationErrorM: 0.4 }),

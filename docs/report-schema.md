@@ -22,7 +22,7 @@ Rules that hold across all of it:
 
 - **Keys are never renamed.** Fields can be added. A change of meaning bumps
   `SCHEMA_VERSION` in `pitchiq/report_export.py`, whose comment block lists every
-  version and why it changed. The current version is 21.
+  version and why it changed. The current version is 22.
 - **Absent is not zero.** A figure nothing could measure is `null`, never `0`.
   Every page renders `null` as a dash. A key that is spelt wrong also reads as
   `undefined`, which is why the seam tests below exist.
@@ -51,7 +51,8 @@ Top level, from `report_export.build_report_json` (written by
 | `duration_s` | float | footage seconds covered |
 | `period`, `period_source` | str | which half, and whether a tag or the clock said so |
 | `calibrated` | bool | false: nothing in metres was computed, and those keys are null |
-| `calibration_error_m` | float or null | landmark residual of the calibration |
+| `calibration_error_m` | float or null | landmark residual of the calibration. Null on a report put together from two halves, which has no one fit; xG's gate (`xgTrust`) reads this and nothing else |
+| `shape_calibration_error_m` | float or null | version 22, merged reports only: the worse half's `calibration_error_m`, null when either half has none. Published as `shapeCalibrationErrorM`; the shape, position and keeper-shape confidence marks read it (`shapeError`), falling back to `calibrationErrorM` where the key is absent |
 | `pitch` | dict or null | `length_m`, `width_m` of the measured pitch (null uncalibrated) |
 | `trustworthy` | bool | false when `warnings` says a number should not be shown as fact |
 | `warnings` | list of str | plain-language reasons, shown to the coach as written |
@@ -133,7 +134,7 @@ paths (`_check_path` refuses anything else) and never creates a player report.
 
 | document | built by | holds |
 |---|---|---|
-| `cvStats/summary` | `summary_payload` | `schemaVersion`, `source`, `window`, `durationS`, `calibrated`, `period`, `periodSource`, `calibrationErrorM`, `quality`, `warnings`, `trustworthy`, `teams`, `keepers`, `participants` (capped notes), `reconciliation`, `statBar` (the report's `stat_bar`, worked out at publish from its self-checks when a report has none). Not events, touches or timing. |
+| `cvStats/summary` | `summary_payload` | `schemaVersion`, `source`, `window`, `durationS`, `calibrated`, `period`, `periodSource`, `calibrationErrorM`, `shapeCalibrationErrorM` (merged reports), `quality`, `warnings`, `trustworthy`, `teams`, `keepers`, `participants` (capped notes), `reconciliation`, `statBar` (the report's `stat_bar`, worked out at publish from its self-checks when a report has none). Not events, touches or timing. |
 | `cvStats/events` | `events_payload` | up to `MAX_EVENTS` (1500) events, trimmed to what the review tool and passing network need (`startM` drawn on 105 x 68), plus `truncated`, `droppedBelowConfidence`, `counts` |
 | `cvStats/identity` | `identity_payload` | `clusters`, `tracks`, `playerByCluster` (the reviewer's mapping) |
 | `cvStats/thumbs` | `thumbs_payload` | `byCluster`: the cropped pictures, apart so a coach can delete them alone |

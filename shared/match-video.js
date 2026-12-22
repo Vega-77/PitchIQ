@@ -16,9 +16,9 @@
 // dropping it silently would lose the coach's footage rather than declining to
 // frame it.
 
-import { mount, videoKind } from './video.js?v=164';
-import { renderStrip, renderMomentList, timelineEnd } from './timeline.js?v=164';
-import { matchClockMap } from './report.js?v=164';
+import { mount, videoKind } from './video.js?v=165';
+import { renderStrip, renderMomentList, timelineEnd } from './timeline.js?v=165';
+import { matchClockMap } from './report.js?v=165';
 
 /**
  * What we can do with a link: 'embed', 'link' or 'none'.

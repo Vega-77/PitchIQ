@@ -694,6 +694,17 @@ class TestPayloads:
     def test_the_mapping_starts_empty(self):
         assert identity_payload(a_report())['playerByCluster'] == {}
 
+    def test_the_shapes_fit_travels_when_the_report_has_one(self):
+        merged = summary_payload(a_report(shape_calibration_error_m=0.41))
+        assert merged['shapeCalibrationErrorM'] == 0.41
+        assert merged['calibrationErrorM'] is None
+        # None is a half with no fit: published as null, not left out for the pages to
+        # fill from `calibrationErrorM`.
+        unknown = summary_payload(a_report(shape_calibration_error_m=None))
+        assert 'shapeCalibrationErrorM' in unknown and unknown['shapeCalibrationErrorM'] is None
+        # A report from before the field says nothing, and the pages fall back.
+        assert 'shapeCalibrationErrorM' not in summary_payload(a_report())
+
     def test_summary_keeps_the_schema_version(self):
         """There is no build step, so a reader cannot be updated in lockstep."""
         assert summary_payload(a_report())['schemaVersion'] == 1

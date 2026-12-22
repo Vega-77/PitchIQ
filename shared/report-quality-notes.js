@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count } from './report-format.js?v=164';
+import { count } from './report-format.js?v=165';
 
 // ------------------------------------------------- what the figures rest on
 //
@@ -84,6 +84,18 @@ export function roughDuration(seconds) {
     const mins = Math.floor(total / 60);
     const rest = total % 60;
     return rest ? `${mins}m ${rest}s` : `${mins}m`;
+}
+
+/**
+ * The calibration error the shape figures are graded by: the worse half's for a match put
+ * together from two (`shapeCalibrationErrorM`), else the run's own. A report that carries
+ * the field with nothing in it has no measured fit (unknown, graded low); a report from
+ * before it has only `calibrationErrorM`. xG is not graded by this: `xgTrust` keeps reading
+ * `calibrationErrorM`, which a merged report leaves null.
+ */
+export function shapeError(cv) {
+    if (cv && cv.shapeCalibrationErrorM !== undefined) return cv.shapeCalibrationErrorM;
+    return cv?.calibrationErrorM;
 }
 
 /**

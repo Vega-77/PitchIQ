@@ -75,6 +75,24 @@ def test_a_half_that_did_not_know_stamps_nothing_rather_than_a_guess():
     assert [e['attacking_end'] for e in merged['events']][3] is None
 
 
+def test_the_shape_is_graded_by_the_worse_half_and_xg_is_left_alone():
+    first, second = two_halves()
+    first['calibration_error_m'], second['calibration_error_m'] = 0.13, 0.41
+    merged = merge([first, second])
+    assert merged['shape_calibration_error_m'] == 0.41
+    # `calibration_error_m` is what gates xG; a number nobody measured over the match
+    # does not take its place.
+    assert merged['calibration_error_m'] is None
+
+
+def test_a_half_with_no_fit_makes_the_shapes_fit_unknown_not_the_other_halfs():
+    first, second = two_halves()
+    first['calibration_error_m'], second['calibration_error_m'] = 0.13, None
+    assert merge([first, second])['shape_calibration_error_m'] is None
+    first['calibration_error_m'] = None
+    assert merge([first, second])['shape_calibration_error_m'] is None
+
+
 def test_a_half_with_no_possession_figure_does_not_pull_the_match_down():
     """Possession is a share of live time. A half nobody held the ball in has none to give,
     so the match figure is the other half's, not a mean with a 0%."""

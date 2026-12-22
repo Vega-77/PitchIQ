@@ -4,8 +4,8 @@
 
 import {
     num, passRate, passResultsSeen, share, SHOT_RESULTS_SHOWN,
-} from './report-format.js?v=164';
-import { possessionIsInPlay, shapeConfidence, xgTrust } from './report-quality-notes.js?v=164';
+} from './report-format.js?v=165';
+import { possessionIsInPlay, shapeConfidence, shapeError, xgTrust } from './report-quality-notes.js?v=165';
 
 // ------------------------------------------------- comparing the two sides
 //
@@ -514,12 +514,11 @@ export function teamStatRows(cv, confidence = {}) {
         row('defending', 'Lost in own third', COUNT,
             (t) => t.turnovers_by_third?.defensive, { better: 'low' }),
 
-        ...shapeStatRows(ours.shape, theirs?.shape, cv.calibrationErrorM),
-        ...positionStatRows(ours.field_position, theirs?.field_position,
-            cv.calibrationErrorM),
+        ...shapeStatRows(ours.shape, theirs?.shape, shapeError(cv)),
+        ...positionStatRows(ours.field_position, theirs?.field_position, shapeError(cv)),
 
         ...keeperStatRows(cv.keepers, {
-            events, shape: shapeConfidence(cv.calibrationErrorM), shotResults,
+            events, shape: shapeConfidence(shapeError(cv)), shotResults,
         }),
     ]);
 }

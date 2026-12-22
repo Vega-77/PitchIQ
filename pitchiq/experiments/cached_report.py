@@ -287,6 +287,14 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
     out['period'] = None
     out['period_source'] = None
     out['calibration_error_m'] = None
+    # What the shape figures are graded by (`shapeConfidence`): the worse half's fit, since the
+    # figures are both halves' positions through their own calibrations. Null when either half
+    # has none -- unknown, not the other half's. `calibration_error_m` stays null: it gates xG
+    # (`xgTrust`), and a number nobody measured over the match must not move that.
+    errors = [h.get('calibration_error_m') for h in halves]
+    out['shape_calibration_error_m'] = (
+        round(max(errors), 3) if all(e is not None for e in errors) else None
+    )
     # Shares and rates weighted by length; counts summed.
     quality = _wmean([h.get('quality') for h in halves], durations) or {}
     for key in QUALITY_COUNTS:

@@ -180,6 +180,15 @@ def summary_payload(report_json: dict) -> dict:
         'period': report_json.get('period'),
         'periodSource': report_json.get('period_source'),
         'calibrationErrorM': report_json.get('calibration_error_m'),
+        # What the team-shape figures are graded by. A match put together from two halves has no
+        # one fit (`calibrationErrorM` is null, which is also what keeps xG as it was) and says
+        # the worse half's here. A report without the key was graded by `calibrationErrorM`,
+        # which the pages fall back to when this is absent.
+        **(
+            {'shapeCalibrationErrorM': report_json['shape_calibration_error_m']}
+            if 'shape_calibration_error_m' in report_json
+            else {}
+        ),
         'quality': report_json.get('quality') or {},
         'warnings': report_json.get('warnings') or [],
         'trustworthy': report_json.get('trustworthy', False),

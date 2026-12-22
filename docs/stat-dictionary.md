@@ -138,6 +138,8 @@ From `pitchiq/map_stats.py` and `pitchiq/metrics.py` (`shape_samples`, line
 721). The map is sampled every half second, with keepers, referees and grey
 figures left out.
 
+The confidence mark on these rows (and on the position and keeper-shape rows) is `shapeConfidence` of the calibration error: 0.5 m or less is high, 1.5 m or less medium, else low, and no error at all is low. A match put together from two halves has no one error, so it carries the worse half's as `shape_calibration_error_m` (schema 22; null when either half has none) and the pages grade the shape by that. xG is graded by `calibration_error_m` only, which a merged report leaves null, so merging changes nothing about xG or the shot sizes.
+
 | Stat | Our rule | Standard | Verdict |
 |---|---|---|---|
 | **Average width**, **Average depth** | Range across or along the pitch (outermost outfielder minus innermost), averaged. **Null on map runs on purpose** (`map_stats.py` line 431). One stray ring sets a max-minus-min on its own, and the figure leans 3–5 m on where the map guesses unseen players. | Not defined by event providers; it's a tracking-data measure. | **Ours.** Not shown for map runs. |

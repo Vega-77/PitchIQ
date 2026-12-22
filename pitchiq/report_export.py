@@ -177,7 +177,13 @@ from .teams import TEAM_A, TEAM_B
 #     null when no goal end was known): what each accuracy and mean length is made from, so
 #     a page can put a team's two half-keepers together by summing counts (stats audit F2).
 #     Additive.
-SCHEMA_VERSION = 21
+# 22: `shape_calibration_error_m` on a report put together from two halves: the worse half's
+#     calibration error (null when either has none), which the pages grade the team-shape and
+#     position figures by (`shapeConfidence`, published as `shapeCalibrationErrorM`). A merged
+#     report's `calibration_error_m` stays null and so does everything that reads it: xG's gate
+#     and shot sizes are exactly as before. Additive; a report without it is graded by
+#     `calibration_error_m`, as it always was.
+SCHEMA_VERSION = 22
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.
