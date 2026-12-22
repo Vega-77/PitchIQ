@@ -104,6 +104,7 @@ from pathlib import Path
 
 from pitchiq import fast_cores
 from pitchiq.map_table import look_join_on, stats_map_path
+from pitchiq.publish_to_firestore import NAMES_REFUSED_RC
 from pitchiq.run_progress import Progress, pass_fraction, read_requests, step_of
 
 REPO = Path(__file__).resolve().parents[2]
@@ -174,6 +175,10 @@ class Stop(Exception):
 
 
 FAILED_TWICE = 'A step failed twice on the processing computer.'
+NAMES_REFUSED = (
+    'A coach has already named players on this match, and this report would put those names '
+    'on the wrong players, so nothing was published or changed.'
+)
 
 
 # ---------------------------------------------------------------- small pieces
@@ -331,7 +336,7 @@ class Run:
 
         notify.send(self.out, f'PitchIQ {self.g}: {what}', text[:NOTE_CHARS], priority)
 
-    def py(self, name: str, *args, check=True, fewer=None, first=None) -> int:
+    def py(self, name: str, *args, check=True, fewer=None, first=None, no_retry=None) -> int:
         """Run `python -m <module> args` from the repo root, its output to logs/<name>.log.
         While it runs, the coach page's progress bar is kept up to date.
 
@@ -339,6 +344,8 @@ class Run:
         log says it ran out of memory, the second try runs `fewer(args)` (fewer processes).
         Steps resume from what they finished, so a retry redoes only the unfinished part.
         `first` is the exit code of a first try that already ran (a pass started early).
+        `no_retry` is {exit code: text for the coach's card}: a step that ends with one of those
+        has refused for a reason a second try cannot change, so the run stops at once.
         """
         from pitchiq.cli import preflight
 
@@ -346,6 +353,12 @@ class Run:
         if rc and check:
             log = self.logs / f'{name}.log'
             tail = '\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-60:])
+            if no_retry and rc in no_retry:
+                raise Stop(
+                    f'{name} refused (rc {rc}), so it was not tried again. The end of {log}:\n  '
+                    + '\n  '.join(tail.splitlines()[-15:]),
+                    coach=no_retry[rc],
+                )
             oom = preflight.out_of_memory(tail)
             again = tuple(fewer(args)) if oom and fewer else args
             how = f' with {" ".join(map(str, again[1:]))}' if again != args else ''
@@ -1602,7 +1615,17 @@ def step_publish(r: Run) -> None:
     if r.a.no_publish:
         r.say(f'report written, not published: {full}')
         return
-    r.py('publish', 'pitchiq', 'publish_report', full, '--team', r.a.team, '--match', r.a.match)
+    r.py(
+        'publish',
+        'pitchiq',
+        'publish_report',
+        full,
+        '--team',
+        r.a.team,
+        '--match',
+        r.a.match,
+        no_retry={NAMES_REFUSED_RC: NAMES_REFUSED},
+    )
     r.say(f'published {full.name} to match {r.a.match}')
     publish_viewer(r, full)
 

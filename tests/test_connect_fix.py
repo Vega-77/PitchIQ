@@ -98,6 +98,7 @@ class Site:
 
 NAMED = {f'{BASE}/cvMapping/players': {'byCluster': {'3': 'p1', '4': 'p2'}}}
 DECIDED = {f'{BASE}/cvReview/decisions': {'byEvent': {'e1': {'verdict': 'yes'}}, 'missed': []}}
+MISSED = {f'{BASE}/cvReview/decisions': {'byEvent': {}, 'missed': [{'t': 12.0}]}}
 ID = f'{BASE}/cvStats/identity'
 
 
@@ -114,7 +115,7 @@ def a_report(mode=None):
         'tracks': [{'cluster_id': 0, 'team': 'team_a', 'minutes_tracked': 2.0}],
         'events': [],
     }
-    if mode:
+    if mode is not None:
         r['identity_mode'] = mode
     return r
 
@@ -206,19 +207,47 @@ class TestPublishGuard:
             r.endswith('/cvStats/identity') for r in site.reads
         )
 
-    @pytest.mark.parametrize('names', [NAMED, DECIDED])
+    @pytest.mark.parametrize('names', [NAMED, DECIDED, MISSED])
     def test_old_style_over_people_with_names_is_refused_and_writes_nothing(self, names):
         site = Site({**names, ID: {'clusters': [], 'identity_mode': 'people'}})
-        with pytest.raises(pub.PublishError, match='"people" report published'):
+        with pytest.raises(pub.NamesRefused, match='is the newer kind'):
             publish(site)
         assert nothing_written(site)
 
-    @pytest.mark.parametrize('names', [NAMED, DECIDED])
+    @pytest.mark.parametrize('names', [NAMED, DECIDED, MISSED])
     def test_people_over_old_style_with_names_is_refused(self, names):
         site = Site({**names, ID: {'clusters': []}})
-        with pytest.raises(pub.PublishError, match='saved name would sit on another player'):
+        with pytest.raises(pub.NamesRefused, match='saved name would end up'):
             publish(site, 'people')
         assert nothing_written(site)
+
+    def test_decisions_with_only_missed_events_count_as_work_to_protect(self):
+        # a guard that read only `byEvent` let these through
+        site = Site({**MISSED, ID: {'clusters': [], 'identity_mode': 'people'}})
+        with pytest.raises(pub.NamesRefused, match='1 missed event'):
+            publish(site)
+        assert nothing_written(site)
+
+    def test_an_empty_string_mark_is_the_older_kind_not_a_third_kind(self):
+        # a guard that took '' as a mark of its own refused the old game below, or let
+        # an '' report through over people names
+        assert identity_mode_of({'identity_mode': ''}) == 'clusters'
+        site = Site({**NAMED, ID: {'clusters': [], 'identity_mode': ''}})
+        publish(site)  # '' on the site is the older kind: same kind, goes
+        site = Site({**NAMED, ID: {'clusters': [], 'identity_mode': 'people'}})
+        with pytest.raises(pub.NamesRefused):
+            publish(site, '')  # an '' report is the older kind: over people names, refused
+        assert nothing_written(site)
+
+    def test_the_refusal_is_in_plain_words(self):
+        site = Site({**NAMED, ID: {'clusters': [], 'identity_mode': 'people'}})
+        with pytest.raises(pub.NamesRefused) as e:
+            publish(site)
+        text = str(e.value)
+        assert 'Nothing was changed on the site' in text
+        assert 'Choices: (1) make the same kind of report as before' in text
+        assert text.index('(1)') < text.index('clear the names')  # deleting is not the first choice
+        assert not any(w in text for w in ('cvMapping', 'cvReview', 'byCluster', 'identity_mode'))
 
     def test_people_over_people_with_names_works(self):
         site = Site({**NAMED, ID: {'clusters': [], 'identity_mode': 'people'}})
@@ -232,13 +261,20 @@ class TestPublishGuard:
                 publish(site, mode)
                 assert site.writes
 
-    def test_no_report_yet_old_style_goes_as_today_but_people_cannot_be_shown_to_match(self):
-        site = Site(dict(NAMED))
-        publish(site)  # as today
-        site = Site(dict(NAMED))
-        with pytest.raises(pub.PublishError, match='no report published yet'):
-            publish(site, 'people')
+    @pytest.mark.parametrize('names', [NAMED, DECIDED, MISSED])
+    @pytest.mark.parametrize('mode', [None, 'people'])
+    def test_names_but_no_published_report_is_refused_whichever_kind(self, names, mode):
+        # an ordinary game cannot get here (a coach names only figures the published identity
+        # lists, and the site cannot delete it), so nothing shows which kind the names are on
+        site = Site(dict(names))
+        with pytest.raises(pub.NamesRefused, match='no published report for this match'):
+            publish(site, mode)
         assert nothing_written(site)
+
+    def test_no_names_and_no_published_report_is_a_first_publish(self):
+        site = Site()
+        publish(site)
+        assert site.writes
 
     @pytest.mark.parametrize('mode', [None, 'people'])
     @pytest.mark.parametrize('failing', ['cvMapping', 'cvReview', 'cvStats/identity'])
@@ -294,7 +330,7 @@ class TestViewerGuard:
     def test_viewer_over_names_of_the_other_kind_is_refused(self):
         site = Site({**NAMED, ID: {'clusters': [], 'identity_mode': 'people'}})
         idx, chunks = self.index()
-        with pytest.raises(pub.PublishError):
+        with pytest.raises(pub.NamesRefused):
             pub.publish_viewer(idx, chunks, 'T', 'M', client=site)
         assert nothing_written(site)
 

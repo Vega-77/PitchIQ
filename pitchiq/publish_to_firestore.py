@@ -97,6 +97,16 @@ class PublishError(RuntimeError):
     """Publishing could not start: no project, no key, or a refused write."""
 
 
+class NamesRefused(PublishError):
+    """A coach's names would land on the wrong players, so nothing was written. Trying again
+    cannot change that, which is why callers tell it apart from other refusals."""
+
+
+# `publish_report` and `publish_viewer` exit with this when they raise NamesRefused (other
+# refusals exit 1), so `process_match` can stop at once instead of retrying.
+NAMES_REFUSED_RC = 3
+
+
 def _check_key(path: str | None) -> Path:
     """Where the service-account key is, or a refusal explaining why not."""
     if not path:
@@ -766,15 +776,46 @@ def _read_names(match_ref) -> list[str]:
     snap = match_ref.collection('cvMapping').document('players').get()
     named = ((snap.to_dict() or {}).get('byCluster') or {}) if snap.exists else {}
     if named:
-        found.append(f'{len(named)} figure(s) named in cvMapping/players')
+        found.append(f'{len(named)} figure(s) named')
     snap = match_ref.collection('cvReview').document('decisions').get()
     review = (snap.to_dict() or {}) if snap.exists else {}
     if review.get('byEvent') or review.get('missed'):
         found.append(
-            f'{len(review.get("byEvent") or {})} event verdict(s) and '
-            f'{len(review.get("missed") or [])} missed event(s) in cvReview/decisions'
+            f'{len(review.get("byEvent") or {})} event(s) judged and '
+            f'{len(review.get("missed") or [])} missed event(s) added'
         )
     return found
+
+
+_KIND_WORDS = {MODE_CLUSTERS: 'older', MODE_PEOPLE: 'newer'}
+
+
+def _names_refusal(found: list[str], published: str | None, new_mode: str) -> str:
+    """The refusal in plain words: what was protected, that the site is unchanged, the choices."""
+    new = _KIND_WORDS[new_mode]
+    other = _KIND_WORDS[MODE_PEOPLE if new_mode == MODE_CLUSTERS else MODE_CLUSTERS]
+    what = (
+        f'A coach has already worked on this match ({"; ".join(found)}). Those names and '
+        'judgements belong to the way the figures were numbered in the report on the site. '
+    )
+    if published is None:
+        return (
+            what + 'The site has no published report for this match any more, so there is '
+            'nothing to show which numbering they belong to, and putting this report there '
+            'could put every name on the wrong player. Nothing was changed on the site. '
+            'Choices: (1) ask whoever looks after the site why the report is missing, and '
+            'have it put back, then publish again; (2) if the coach agrees to name the '
+            'players again, they can clear the names and judgements on the site, and then '
+            'this report can be published.'
+        )
+    return (
+        what + f'The report on the site is the {other} kind and this new one is the {new} kind, '
+        'which number the figures differently, so every saved name would end up on a different '
+        'player. Nothing was changed on the site. Choices: (1) make the same kind of report as '
+        f'before (the {other} kind; "newer" is the one switched on with PIQ_LOOK_JOIN=1) and '
+        'publish that; (2) if the coach agrees to name the players again, they can clear the '
+        'names and judgements on the site, and then this report can be published.'
+    )
 
 
 def check_names_match_mode(match_ref, new_mode: str) -> None:
@@ -787,8 +828,11 @@ def check_names_match_mode(match_ref, new_mode: str) -> None:
 
     - no names and no decisions on the match: nothing to protect, publish.
     - names, and the published identity document has the same mode as the new report: publish.
-    - names and no identity document yet: only a 'clusters' report may go (today's behaviour;
-      names that old can only be on clusters); a 'people' report cannot be shown to match.
+    - names and no identity document: refuse, whatever the new mode. Nothing shows which kind
+      the names belong to, and an ordinary game cannot get there: a coach can only name figures
+      the published identity document lists, the site cannot delete that document (the rules
+      allow only the thumbs to go), and no code here removes it. Only an administrator's delete
+      leaves names without it.
     - names and another mode: refuse.
     - a read that fails: refuse (nothing is known, so nothing is overwritten)."""
     if new_mode not in (MODE_CLUSTERS, MODE_PEOPLE):
@@ -807,16 +851,9 @@ def check_names_match_mode(match_ref, new_mode: str) -> None:
             f'could not read what a coach has named on this match ({type(e).__name__}); '
             'nothing was written, because names might be overwritten'
         ) from e
-    if published == new_mode or (published is None and new_mode == MODE_CLUSTERS):
+    if published == new_mode:
         return
-    was = 'no report published yet' if published is None else f'a "{published}" report published'
-    raise PublishError(
-        f'a coach has already worked on this match ({"; ".join(found)}), which has {was}, and '
-        f'this report is "{new_mode}" (PIQ_LOOK_JOIN=1 makes "people", unset makes "clusters"): '
-        'the figure numbers differ, so every saved name would sit on another player. Nothing was '
-        'written. Publish the same kind as before, or clear the names and decisions on the site '
-        'first if the coach agrees to name the figures again.'
-    )
+    raise NamesRefused(_names_refusal(found, published, new_mode))
 
 
 def publish(

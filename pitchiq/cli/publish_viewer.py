@@ -19,7 +19,12 @@ import sys
 from pathlib import Path
 
 from pitchiq.cli.publish_report import DryRunClient, describe_writes
-from pitchiq.publish_to_firestore import PublishError, publish_viewer
+from pitchiq.publish_to_firestore import (
+    NAMES_REFUSED_RC,
+    NamesRefused,
+    PublishError,
+    publish_viewer,
+)
 
 
 def load_view(folder: Path) -> tuple[dict, list[dict]]:
@@ -75,6 +80,9 @@ def main(argv: list[str] | None = None) -> int:
         written = publish_viewer(
             index, chunks, team_id=args.team, match_id=args.match, key_path=args.key, client=client
         )
+    except NamesRefused as exc:
+        print(f'refused: {exc}', file=sys.stderr)
+        return NAMES_REFUSED_RC
     except PublishError as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return 1

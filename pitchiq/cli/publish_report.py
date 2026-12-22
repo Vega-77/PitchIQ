@@ -56,7 +56,7 @@ import json
 import sys
 from pathlib import Path
 
-from pitchiq.publish_to_firestore import PublishError, publish
+from pitchiq.publish_to_firestore import NAMES_REFUSED_RC, NamesRefused, PublishError, publish
 
 # What a dry run assumes about every mapped player, and the reason the count it
 # prints is an upper bound rather than a prediction.
@@ -237,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
             key_path=args.key,
             client=client,
         )
+    except NamesRefused as exc:
+        print(f'refused: {exc}', file=sys.stderr)
+        return NAMES_REFUSED_RC
     except PublishError as exc:
         # The refusals are the point of `pitchiq/publish_to_firestore.py`, and every one of them
         # says why. A traceback would bury that under a stack nobody needs.

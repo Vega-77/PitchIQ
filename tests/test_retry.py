@@ -57,6 +57,44 @@ def test_a_step_that_fails_twice_stops_the_run_with_its_log(run):
     assert 'the second try' in str(e.value)
 
 
+def test_a_names_refusal_stops_the_run_at_once_with_its_own_card_message(run):
+    tries = fake_launch(run, [pm.NAMES_REFUSED_RC, 0], ['refused: a coach has named players'])
+    with pytest.raises(pm.Stop, match='refused') as e:
+        run.py(
+            'publish',
+            'pitchiq',
+            'publish_report',
+            no_retry={pm.NAMES_REFUSED_RC: pm.NAMES_REFUSED},
+        )
+    assert len(tries) == 1 and 'a coach has named players' in str(e.value)
+    assert e.value.coach == pm.NAMES_REFUSED != pm.FAILED_TWICE
+    assert 'nothing was published or changed' in e.value.coach
+
+
+def test_every_other_publish_failure_is_still_tried_twice(run):
+    tries = fake_launch(run, [1, 1], ['first', 'second'])
+    with pytest.raises(pm.Stop, match='failed twice') as e:
+        run.py('publish', 'pitchiq', 'publish_report', no_retry={pm.NAMES_REFUSED_RC: 'x'})
+    assert len(tries) == 2 and e.value.coach == pm.FAILED_TWICE
+
+
+def test_publish_report_exits_with_the_names_code_only_for_a_names_refusal(tmp_path, monkeypatch):
+    import json
+
+    from pitchiq import publish_to_firestore as pub
+    from pitchiq.cli import publish_report
+
+    f = tmp_path / 'r.json'
+    f.write_text(json.dumps({}), encoding='utf-8')
+    for err, rc in ((pub.NamesRefused('x'), pub.NAMES_REFUSED_RC), (pub.PublishError('y'), 1)):
+
+        def refuse(*a, _err=err, **k):
+            raise _err
+
+        monkeypatch.setattr(publish_report, 'publish', refuse)
+        assert publish_report.main([str(f), '--team', 'T', '--match', 'M']) == rc
+
+
 def test_a_step_run_without_check_is_not_retried(run):
     tries = fake_launch(run, [2], ['no transfer'])
     assert run.py('transfer_zz2', 'pitchiq.experiments.pincal', check=False) == 2

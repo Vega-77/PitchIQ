@@ -432,8 +432,14 @@ the merged one, the identity document and the viewer index); every other report 
 `publish_to_firestore.publish` and `publish_viewer` (so `process_match`, `publish_report`, `publish_viewer` by
 hand) call `check_names_match_mode` right before their first write: when a coach has named figures
 (`cvMapping/players.byCluster`) or reviewed events (`cvReview/decisions`) and the published identity document's
-mode differs from the new report's, it refuses and writes nothing. No report published yet: a `"clusters"` report
-goes (as before), a `"people"` one is refused. A read that fails refuses too. With no names, or the same mode,
+mode differs from the new report's, it refuses and writes nothing. Names but no published identity document are
+refused too, whichever kind the report is (2026-12-22; before, a `"clusters"` report went): nothing shows which kind
+the names belong to, and an ordinary game cannot get there, since a coach can only name figures that document lists
+and the site cannot delete it. The refusal is a `NamesRefused`, written in plain words (what was protected, that
+nothing on the site changed, the choices: the same kind as before first, clearing names second). `publish_report`
+and `publish_viewer` exit 3 for it (other refusals 1); `process_match` stops at once on that code, without the
+second try, and its card says a coach has already named players and nothing was published or changed. Every other
+failed step is still tried twice. A read that fails refuses too (retried as any failure). With no names, or the same mode,
 the publish is as it was. `process_match`'s own `check_names` still stops a run early. The check for the pieces
 (`PIQ_MAP_PIECES`) of a finished map is in `check_inputs`, before anything long. The stats print `listing:`: seen
 minutes and distance in the entries shown (seen a minute) and in the ones left out. The progress card shows
