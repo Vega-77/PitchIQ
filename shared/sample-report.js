@@ -471,6 +471,8 @@ const SAMPLE_TEAMS = {
         // have to agree with it, because the chart sits under the row
         // that prints this number.
         ppda: 6.9,
+        ppda_allowed: 145,
+        ppda_actions: 21,
         // A side that pressed hard, eased off, and stopped. The last
         // block is deliberately too thin to divide: three challenges is
         // a number about three moments, and the preview should show
@@ -567,6 +569,8 @@ const SAMPLE_TEAMS = {
         // the contrast is the point of carrying the opponent's blocks
         // at all.
         ppda: 8.67,
+        ppda_allowed: 130,
+        ppda_actions: 15,
         pressing_segments: [
             { start_s: 0, end_s: 900, allowed: 40, actions: 5, ppda: 8.0 },
             { start_s: 900, end_s: 1800, allowed: 46, actions: 5, ppda: 9.2 },

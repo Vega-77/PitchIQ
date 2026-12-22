@@ -684,6 +684,11 @@ class TestTeamRollup:
         teams = a_report().to_json()['teams']
         assert teams[TEAM_A]['possession_pct'] == pytest.approx(0.6)
 
+    def test_ppda_travels_with_the_counts_it_is_made_of(self):
+        teams = a_report().to_json()['teams']
+        for team in teams.values():
+            assert 'ppda_allowed' in team and 'ppda_actions' in team
+
     def test_the_seconds_each_team_held_the_ball_travel_with_the_share(self):
         """The match figure is seconds over seconds, so each half has to say its seconds."""
         teams = a_report().to_json()['teams']

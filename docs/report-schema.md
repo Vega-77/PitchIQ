@@ -22,7 +22,7 @@ Rules that hold across all of it:
 
 - **Keys are never renamed.** Fields can be added. A change of meaning bumps
   `SCHEMA_VERSION` in `pitchiq/report_export.py`, whose comment block lists every
-  version and why it changed. The current version is 23.
+  version and why it changed. The current version is 24.
 - **Absent is not zero.** A figure nothing could measure is `null`, never `0`.
   Every page renders `null` as a dash. A key that is spelt wrong also reads as
   `undefined`, which is why the seam tests below exist.
@@ -89,7 +89,7 @@ unseen: `pitchiq/events.py::known_rate` in Python, `passRate` in
 `shared/report-format.js` on the pages. `carries` needs 5 m of ball movement and
 is null without a calibration. `progressive_passes`, `final_third_entries` and
 `box_entries` count completed passes. `ppda` counts the zone outside the pressing
-team's own defensive third. Shots on target, saves and save percentage are still
+team's own defensive third; `ppda_allowed` and `ppda_actions` (version 24) are the whole-half counts it is made of, which a merged report adds across halves. Shots on target, saves and save percentage are still
 published but hidden on the pages (`SHOT_RESULTS_SHOWN`). Session step 4.6 set
 their bar: hidden until the video finds 2 in 3 shots (`stat_bar`).
 

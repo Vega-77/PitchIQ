@@ -15,7 +15,7 @@
  * `MPM_MIN_MINUTES` tracked minutes.
  */
 
-import { TRACKED_SHARE_FLOOR } from './report-clock.js?v=166';
+import { TRACKED_SHARE_FLOOR } from './report-clock.js?v=167';
 
 const SHOWN = 'shown';
 export const FLOOR = 'floor';

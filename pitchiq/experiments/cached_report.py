@@ -269,13 +269,32 @@ def _possession(halves: list[dict], team: str, durations: list[float]):
 
 
 def _ppda(halves: list[dict], team: str):
-    """Opponent passes allowed per defensive action, from the pressing blocks' own counts."""
+    """Opponent passes allowed per defensive action over the halves, from each half's own counts.
+
+    A half's counts are its whole half's (`ppda_allowed`, `ppda_actions`), so a half shorter
+    than the 30 minutes `pressing_segments` needs still counts. A half with none (no pitch, no
+    known direction) makes the match figure unknown. A half report from before the counts has
+    only its blocks, which are summed as they always were."""
+    sides = [h['teams'][team] for h in halves]
+    if any('ppda_allowed' in s for s in sides):
+        if any(s.get('ppda_allowed') is None or s.get('ppda_actions') is None for s in sides):
+            return None
+        allowed = sum(s['ppda_allowed'] for s in sides)
+        actions = sum(s['ppda_actions'] for s in sides)
+        return round(allowed / actions, 2) if actions >= MIN_PRESSING_ACTIONS else None
     allowed = actions = 0
-    for h in halves:
-        for seg in h['teams'][team].get('pressing_segments') or []:
+    for s in sides:
+        for seg in s.get('pressing_segments') or []:
             allowed += seg.get('allowed') or 0
             actions += seg.get('actions') or 0
     return round(allowed / actions, 2) if actions >= MIN_PRESSING_ACTIONS else None
+
+
+def _ppda_counts(sides: list[dict]):
+    """The match's (allowed, actions): summed, or both null when a half has none."""
+    if any(s.get('ppda_allowed') is None or s.get('ppda_actions') is None for s in sides):
+        return None, None
+    return sum(s['ppda_allowed'] for s in sides), sum(s['ppda_actions'] for s in sides)
 
 
 def id_shifts(halves: list[dict]) -> list[tuple[int, int]]:
@@ -361,6 +380,7 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
             seg for s in sides for seg in s.get('pressing_segments') or []
         ] or None
         t['ppda'] = _ppda(halves, team)
+        t['ppda_allowed'], t['ppda_actions'] = _ppda_counts(sides)
         t['shot_map'] = [m for s in sides for m in s.get('shot_map') or []] or None
         t['shape_drift'] = None
         # One value over two halves only when the halves agree. They change ends at half

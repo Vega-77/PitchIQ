@@ -126,6 +126,47 @@ def test_a_half_with_no_ball_to_follow_makes_the_match_figure_unknown():
     assert merged['team_b']['possession_pct'] is None
 
 
+def with_pressing(half, allowed, actions, segments=None):
+    for side in half['teams'].values():
+        side['ppda_allowed'], side['ppda_actions'] = allowed, actions
+        side['pressing_segments'] = segments
+
+
+def test_a_half_under_thirty_minutes_still_counts_towards_the_match_ppda():
+    """`pressing_segments` is null for a half too short to hold two 15-minute blocks, so a
+    PPDA summed from the blocks dropped it. Whole-half counts do not."""
+    first, second = two_halves()
+    with_pressing(first, 60, 10)
+    with_pressing(second, 40, 10)
+    assert merge([first, second])['teams']['team_a']['ppda'] == 5.0
+    merged = merge([first, second])['teams']['team_a']
+    assert (merged['ppda_allowed'], merged['ppda_actions']) == (100, 20)
+
+
+def test_the_five_action_minimum_still_holds_over_the_match():
+    first, second = two_halves()
+    with_pressing(first, 60, 2)
+    with_pressing(second, 40, 2)
+    assert merge([first, second])['teams']['team_a']['ppda'] is None
+
+
+def test_a_half_with_no_counts_makes_the_match_ppda_unknown():
+    first, second = two_halves()
+    with_pressing(first, 60, 10)
+    with_pressing(second, None, None)
+    merged = merge([first, second])['teams']['team_a']
+    assert merged['ppda'] is None and merged['ppda_allowed'] is None
+
+
+def test_halves_from_before_the_counts_are_summed_from_their_blocks():
+    first, second = two_halves()
+    block = [{'allowed': 30, 'actions': 3}, {'allowed': 30, 'actions': 3}]
+    for half in (first, second):
+        for side in half['teams'].values():
+            side['pressing_segments'] = block
+    assert merge([first, second])['teams']['team_a']['ppda'] == 10.0
+
+
 def test_halves_from_before_the_seconds_were_carried_are_put_together_by_length():
     first, second = two_halves()
     first['teams']['team_a']['possession_pct'] = 0.6

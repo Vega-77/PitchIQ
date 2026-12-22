@@ -81,6 +81,10 @@ UNREAD_BY_DESIGN = {
     'team': 'the dict key repeated inside its own value — pitchiq/report_export.py builds '
     'teams[team] = team_stats(...) with TeamStats(team=team), so a page '
     'holding cv.teams.team_a already knows which side it holds',
+    'ppda_allowed': 'half of what `ppda` is made of, carried so two halves are put together by '
+    'their counts (cached_report.merge); the page shows the ratio, not its parts',
+    'ppda_actions': 'the other half of what `ppda` is made of, carried for the same reason as '
+    '`ppda_allowed`; the page shows the ratio, not its parts',
     'possession_s': 'the seconds `possession_pct` is a share of, carried so two halves are put '
     'together as seconds over seconds (cached_report.merge); the pages show the share, '
     'and a figure of seconds beside it would be the same fact a second time',

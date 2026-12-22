@@ -42,6 +42,7 @@ from .events import (
     UNKNOWN_OUTCOME,
     EventLog,
     known_rate,
+    count_pressing,
     ppda,
     pressing_segments,
     turnovers_by_third,
@@ -187,7 +188,12 @@ from .teams import TEAM_A, TEAM_B
 #     now each team's seconds over both teams' seconds across the two halves, not a mean of the
 #     halves' shares weighted by length; and null, not the other half's share alone, when a half
 #     had no ball to follow. A half report without it is merged the old way, and null likewise.
-SCHEMA_VERSION = 23
+# 24: `ppda_allowed` and `ppda_actions` per team: the passes allowed and defensive actions the
+#     half's `ppda` is made of. A match's `ppda` is the two halves' counts added and divided
+#     (with the five-action minimum), not summed from `pressing_segments`, which a half under
+#     30 minutes does not have; so a short half now counts. A half report without the counts is
+#     merged from its segments as before.
+SCHEMA_VERSION = 24
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.
@@ -257,6 +263,12 @@ class TeamStats:
     duels: int = 0
 
     ppda: float | None = None
+    # What `ppda` is made of over the whole half: passes allowed and defensive actions in the
+    # pressing zone. Carried so two halves are put together by their counts, which works for a
+    # half shorter than the 30 minutes `pressing_segments` needs. None with no pitch or no known
+    # direction, as `ppda` is.
+    ppda_allowed: int | None = None
+    ppda_actions: int | None = None
     # The same figure block by block across the window, so a press that lasted
     # twenty minutes is distinguishable from one that lasted the match. None
     # without a calibration, without a known direction, or on a window too short
@@ -336,6 +348,8 @@ class TeamStats:
             'recoveries': _num(self.recoveries),
             'duels': _num(self.duels),
             'ppda': round_or_none(self.ppda, 2),
+            'ppda_allowed': self.ppda_allowed,
+            'ppda_actions': self.ppda_actions,
             'pressing_segments': self.pressing_segments,
             'shape': {k: round_or_none(v, 1) for k, v in self.shape.items()},
             'territory': self.territory,
@@ -518,6 +532,9 @@ def team_stats(
 
         if pitch is not None:
             stats.ppda = ppda(log, pitch, team, opponent_attacking_end)
+            counted = count_pressing(log, pitch, team, opponent_attacking_end)
+            if counted is not None:
+                stats.ppda_allowed, stats.ppda_actions = counted.allowed, counted.actions
             stats.turnovers_by_third = turnovers_by_third(
                 log,
                 pitch,

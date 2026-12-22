@@ -7,25 +7,25 @@
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
     readCvReview, readCvViewer,
-} from '../shared/db.js?v=166';
-import { taggedCount, printStamp } from '../shared/report.js?v=166';
-import { byId, setText, toast, plural } from '../shared/ui.js?v=166';
-import { activeCv, download, show, state } from './shell.js?v=166';
-import { renderReview } from './review.js?v=166';
+} from '../shared/db.js?v=167';
+import { taggedCount, printStamp } from '../shared/report.js?v=167';
+import { byId, setText, toast, plural } from '../shared/ui.js?v=167';
+import { activeCv, download, show, state } from './shell.js?v=167';
+import { renderReview } from './review.js?v=167';
 import {
     renderMatchVideoBlock, updateVideoHint, renderClockMap, renderTimeline,
-} from './footage.js?v=166';
+} from './footage.js?v=167';
 import {
     renderTeamStats, matchRail, renderMatchRail, redrawCvNote, renderPlayerTable, mergeCvPlayers,
-} from './match-overview.js?v=166';
+} from './match-overview.js?v=167';
 import {
     renderShape, renderTeamMap, renderPositions, renderPassing, renderPressing, renderSubs,
-} from './match-play.js?v=166';
-import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=166';
-import { renderClusterMapping, closeSameAs } from './mapping.js?v=166';
-import { renderExcluded } from './excluded.js?v=166';
-import { renderRun } from './run.js?v=166';
-import { renderViewerBlock } from './viewer.js?v=166';
+} from './match-play.js?v=167';
+import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=167';
+import { renderClusterMapping, closeSameAs } from './mapping.js?v=167';
+import { renderExcluded } from './excluded.js?v=167';
+import { renderRun } from './run.js?v=167';
+import { renderViewerBlock } from './viewer.js?v=167';
 
 // ---------------------------------------------------------------- one match
 
