@@ -1,4 +1,4 @@
-"""The people step's first part (pitchiq/people.py): plain-array functions, the joiner call, stamps.
+"""The people step (pitchiq/people.py): plain-array functions, the joiner call, stamps.
 
 No video, no GPU, no torch: the look step runs against stand-ins for the crops and the network, and
 the joiner runs on a small made-up half.
@@ -136,9 +136,11 @@ class TestRuleRg:
         )  # 20 shared frames
         assert set(ent[tid == 6]) == {people.ENTRY_RESIDUAL + 0}
 
-    def test_two_shared_frames_are_not_enough_to_keep_it_out(self):
+    def test_two_shared_frames_keep_it_out_since_the_review_of_2026_12_22(self):
+        # R-g let up to two frames be shared (the saved scores were made so); the written rule
+        # says none, and one entry is never in two places at once.
         ent, _, tid, _ = entries([(3, 0, 120, 1), (6, 118, 90, -1)], {3: 0, 6: 0})
-        assert set(ent[tid == 6]) == {1}
+        assert set(ent[tid == 6]) == {people.ENTRY_RESIDUAL + 0}
 
     def test_a_cluster_of_two_persons_leaves_its_unplaced_stretches_as_a_residual_entry(self):
         ent, _, tid, _ = entries(

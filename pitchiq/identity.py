@@ -108,14 +108,25 @@ class PlayerCluster:
     # is a real answer and not a failure — the kit swatch stays either way.
     thumb: str | None = None
     thumb_height_px: float | None = None
+    # Seconds the person was actually seen (frames seen / fps), set only on the entries the
+    # people step makes (PIQ_LOOK_JOIN, `clusters_from_entries`). A person spans a whole half
+    # while seen for a fraction of it, so there `minutes_tracked` is seen time and the span is
+    # `span_s`. None (every cluster `merge_tracks` makes): the span, as it always was.
+    seen_s: float | None = None
+
+    @property
+    def span_s(self) -> float:
+        return max(0.0, self.last_seen_s - self.first_seen_s)
 
     @property
     def minutes_tracked(self) -> float:
+        if self.seen_s is not None:
+            return max(0.0, self.seen_s) / 60.0
         return max(0.0, self.last_seen_s - self.first_seen_s) / 60.0
 
     def to_json(self) -> dict:
         """This cluster as a JSON-ready dict, times in seconds and minutes."""
-        return {
+        out = {
             'cluster_id': self.cluster_id,
             'track_ids': sorted(self.track_ids),
             'team': self.team,
@@ -130,6 +141,10 @@ class PlayerCluster:
             # portrait at the same size as a 120px one.
             'thumb_height_px': self.thumb_height_px,
         }
+        if self.seen_s is not None:  # only a people entry: its seen time and its span
+            out['seen_s'] = round(self.seen_s, 2)
+            out['span_s'] = round(self.span_s, 2)
+        return out
 
 
 @dataclass
@@ -380,6 +395,66 @@ def merge_tracks(
     for index, cluster in enumerate(clusters):
         cluster.cluster_id = index
     return clusters
+
+
+def clusters_from_entries(
+    table: FrameTable,
+    colours: dict[int, list] | None,
+    entry_of_tid: dict[int, int],
+    is_player=None,
+    min_sightings: int = MIN_CLUSTER_SIGHTINGS,
+    weak_entries=frozenset(),
+    weak_min_seen_s: float = 60.0,
+) -> list[PlayerCluster]:
+    """One `PlayerCluster` per people-step entry (PIQ_LOOK_JOIN), in place of `merge_tracks`.
+
+    `entry_of_tid` maps each stats track (a cut piece of a map track, `pitchiq/people.py`) to its
+    entry. Entries are never merged here: the joiner and rule R-g already decided, and refused any
+    two pieces that share a frame or could not have been run between. A cluster's `seen_s` is its
+    sightings over the frame rate, so `minutes_tracked` is time seen, not the span. Entries in
+    `weak_entries` (residual and un-personed: no joiner person behind them) are listed only when
+    seen `weak_min_seen_s` or more. Team and colour as in `merge_tracks`; ids renumbered by
+    sightings."""
+    spans = track_spans(table, colours)
+    if is_player is not None:
+        spans = {t: s for t, s in spans.items() if is_player(t)}
+    groups: dict[int, list[TrackSpan]] = {}
+    for tid, span in spans.items():
+        entry = entry_of_tid.get(tid)
+        if entry is not None:
+            groups.setdefault(int(entry), []).append(span)
+    fps = float(table.fps)
+    clusters: list[tuple[int, PlayerCluster]] = []
+    for entry, group in groups.items():
+        sightings = sum(s.sightings for s in group)
+        seen_s = sightings / fps
+        if sightings < min_sightings or (entry in weak_entries and seen_s < weak_min_seen_s):
+            continue
+        colours_seen = [s.colour for s in group if s.colour is not None]
+        known = [(table.team_of(s.track_id), s.sightings) for s in group]
+        known = [(t, n) for t, n in known if t != UNKNOWN]
+        clusters.append(
+            (
+                entry,
+                PlayerCluster(
+                    cluster_id=0,
+                    track_ids={s.track_id for s in group},
+                    team=_majority_team(known),
+                    first_seen_s=min(s.first_s for s in group),
+                    last_seen_s=max(s.last_s for s in group),
+                    sightings=sightings,
+                    colour=tuple(np.median(np.array(colours_seen), axis=0))
+                    if colours_seen
+                    else None,
+                    seen_s=seen_s,
+                ),
+            )
+        )
+    clusters.sort(key=lambda ec: (-ec[1].sightings, ec[0]))
+    out = [c for _, c in clusters]
+    for index, cluster in enumerate(out):
+        cluster.cluster_id = index
+    return out
 
 
 def _majority_team(known: list[tuple[str, int]]) -> str:

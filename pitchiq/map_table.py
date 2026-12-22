@@ -32,6 +32,7 @@ in pixels near the ball, which made the same 1.2 stand for about 2.2 m.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -39,6 +40,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
 MAPS = REPO.parent / 'PitchIQ-data' / 'stats' / 'map'
+PEOPLE_MAPS = REPO.parent / 'PitchIQ-data' / 'stats' / 'map_people'  # PIQ_LOOK_JOIN: the cut maps
 TRACK = REPO / 'pitchiq' / 'balltrack'
 VER = 'v17'
 PLAYER_COLS = ('f', 'trk', 'x', 'y', 'seen', 'alpha', 'team', 'role', 'slot')
@@ -50,6 +52,25 @@ TEAMS_PER_TRACK = 3  # a frame track id is trk * 3 + team (0, 1, 2 grey)
 # official (counted as playing, as `participants.ParticipantReport.is_player` always has, with
 # no team), and anyone else is off the field.
 MAP_ROLES = {0: 'player', 1: 'player', 2: 'official', 3: 'offfield'}
+
+
+def look_join_on() -> bool:
+    """PIQ_LOOK_JOIN=1: the stats read the people step's cut maps and entries (off by default)."""
+    return os.environ.get('PIQ_LOOK_JOIN', '0') == '1'
+
+
+def stats_map_path(tag: str, map_dir: Path | None = None) -> Path:
+    """The map the stats and the report read for a half: stats/map/<tag>.npz, or with
+    PIQ_LOOK_JOIN=1 the people step's cut map (stats/map_people/<tag>.npz), which must exist."""
+    if not look_join_on():
+        return Path(map_dir or MAPS) / f'{tag}.npz'
+    p = PEOPLE_MAPS / f'{tag}.npz'
+    if not p.exists():
+        raise SystemExit(
+            f'{tag}: PIQ_LOOK_JOIN=1 but {p} is missing; `python -m pitchiq.people half {tag}` '
+            'makes it (process_match does, as its people step)'
+        )
+    return p
 
 
 @dataclass
@@ -64,6 +85,9 @@ class HalfTable:
     ball_y: np.ndarray  # metres across
     ball_src: np.ndarray  # int8, see the module docstring
     kit_lab: np.ndarray | None = None  # (2, 3) each team's kit, OpenCV Lab (the windows' median)
+    # The people step's entries (PIQ_LOOK_JOIN), only on a map it cut (`pitchiq/people.py`,
+    # stats/map_people/<tag>.npz): {'entry_of_tid', 'weak', 'piece_stride'}. None on every other map.
+    entries: dict | None = None
 
     @classmethod
     def load(cls, tag: str, map_path: Path | None = None, track: Path = TRACK) -> 'HalfTable':
@@ -82,6 +106,13 @@ class HalfTable:
             players = {k: m[k] for k in PLAYER_COLS}
             fps, L, W = float(m['fps']), float(m['length_m']), float(m['width_m'])
             kit = np.median(m['kit_lab'], axis=0) if 'kit_lab' in m.files else None
+            entries = None
+            if 'entry_tid' in m.files:
+                entries = dict(
+                    entry_of_tid=dict(zip(m['entry_tid'].tolist(), m['entry_id'].tolist())),
+                    weak={int(e) for e in m['entry_weak_ids'].tolist()},
+                    piece_stride=int(m['piece_stride']),
+                )
         if np.any(np.diff(players['f']) < 0):
             raise ValueError(f'{mp}: rows are not in frame order')
         with np.load(b3) as z3, np.load(b2) as z2:
@@ -94,7 +125,7 @@ class HalfTable:
             has = (src > 0) & (z3['state'] != 'unsure')
             x = np.where(has, z3['x'] * L / 120.0, np.nan)
             y = np.where(has, z3['y'] * W / 80.0, np.nan)
-        return cls(tag, fps, L, W, players, int(f[0]), x, y, src, kit)
+        return cls(tag, fps, L, W, players, int(f[0]), x, y, src, kit, entries)
 
     def first(self, seconds: float) -> 'HalfTable':
         """The table cut to its first `seconds` of map frames (a short test window)."""

@@ -43,7 +43,13 @@ from .coverage import PitchCoverage, coverage_warnings, pitch_coverage
 from .events import EventLog, attach_xg, attacking_end_for, derive_events
 from .frame_table import FrameTable, TrackedFramePass, attach_trajectory
 from .video_io import effective_fps, stride_for_fps, video_info
-from .identity import PlayerCluster, cluster_of_track, merge_tracks, team_veto_sightings
+from .identity import (
+    PlayerCluster,
+    cluster_of_track,
+    clusters_from_entries,
+    merge_tracks,
+    team_veto_sightings,
+)
 from .keeper import KeeperAssignment, identify_keepers, keeper_reports
 from .kickoffs import find_kickoffs, goals_from_kickoffs, link_goals
 from .touches import TouchSequence, segment_touches
@@ -587,6 +593,9 @@ def analyse_table(half, *, context: MatchContext | None = None, seen_only: bool 
     report.participants = half.participants(table)
     start_s = table.records[0].timestamp_s
     end_s = table.records[-1].timestamp_s + 1.0 / half.fps
+    # The people step's entries (PIQ_LOOK_JOIN, `pitchiq/people.py`), when the half's map is
+    # the one it cut; otherwise nothing is passed and `_count` is called exactly as before.
+    extra = {} if getattr(half, 'entries', None) is None else {'entries': half.entries}
     _count(
         report,
         table,
@@ -597,6 +606,7 @@ def analyse_table(half, *, context: MatchContext | None = None, seen_only: bool 
         report.participants.is_player,
         start_s,
         end_s,
+        **extra,
     )
     report.processing_s = timings.total_s = time.perf_counter() - started
     return report
@@ -612,9 +622,11 @@ def _count(
     is_player,
     start_s: float,
     end_s: float | None,
+    entries: dict | None = None,
 ) -> None:
     """Every count from tracked, team-split frames with the ball on them: the second half
-    of `analyse_match`, and all of `analyse_table` after its frames."""
+    of `analyse_match`, and all of `analyse_table` after its frames. `entries`: the people
+    step's (`HalfTable.entries`), which `_identify` uses in place of `merge_tracks`."""
     clock = _clocks_and_phases(report, context)
     context = replace(context, period=_resolve_period(report, context.period, start_s, end_s))
 
@@ -629,7 +641,10 @@ def _count(
     if calibration is not None and any(attacking_ends.values()):
         report.territory = territory(states, pitch, attacking_ends)
 
-    _identify(report, table, colour_samples, is_player)
+    if entries is None:
+        _identify(report, table, colour_samples, is_player)
+    else:
+        _identify(report, table, colour_samples, is_player, entries)
     defending_ends = _defending_ends(context.orientation, context.side_of_team, context.period)
     _touches_and_events(report, table, pitch, context, defending_ends, is_player, start_s)
     # Gated on a calibration for the same reason shots themselves are: without
@@ -650,6 +665,8 @@ def _count(
         _list_unmeasured_players(report, table, sightings)
     else:
         series_by_track = _measure_players(report, table, calibration, sightings)
+        if entries is not None:
+            _distance_parity(report, series_by_track, entries.get('piece_stride'))
         _team_shapes(report, table, series_by_track, defending_ends, pitch)
         _warn_on_impossible_shape(report, pitch)
     _warn_on_fragmentation(report)
@@ -943,6 +960,7 @@ def _identify(
     table: FrameTable,
     colour_samples: dict[int, list[np.ndarray]],
     is_player,
+    entries: dict | None = None,
 ) -> None:
     """Fragments back into people, so per-player figures have somebody to belong to.
 
@@ -954,12 +972,21 @@ def _identify(
     # footage — so its cost grows faster than the clip it was measured on, and
     # any projection from a clip to a half is a floor rather than an estimate.
     with report.timings.stage('identity', scaling=SUPERLINEAR):
-        report.clusters = merge_tracks(
-            table,
-            colour_samples,
-            is_player=is_player,
-            confident_sightings=team_veto_sightings(),  # PIQ_TEAM_VETO=1; off unless set
-        )
+        if entries is not None:  # PIQ_LOOK_JOIN: the people step already made the entries
+            report.clusters = clusters_from_entries(
+                table,
+                colour_samples,
+                entries['entry_of_tid'],
+                is_player=is_player,
+                weak_entries=entries['weak'],
+            )
+        else:
+            report.clusters = merge_tracks(
+                table,
+                colour_samples,
+                is_player=is_player,
+                confident_sightings=team_veto_sightings(),  # PIQ_TEAM_VETO=1; off unless set
+            )
 
     # Each figure gets the best picture the pass cut of any fragment it was
     # built from. The budget runs after, not before: which cluster deserves the
@@ -1353,6 +1380,56 @@ def _no_touches_reason(report: MatchReport) -> str:
         'no touches found despite usable ball and player coverage — worth '
         'checking against the video before trusting the thresholds.' + tail
     )
+
+
+# PIQ_LOOK_JOIN: cutting a track into one piece per person drops the straight line `clean_track`
+# drew across the gap where the cut falls (CUTSTATS: -12.7% of all distance over six halves,
+# -11% to -16% a half). A fall of more than this share of the half's distance is not that.
+PARITY_WARN_SHARE = 0.25
+
+
+def _distance_parity(
+    report: MatchReport, series_by_track: dict[int, PositionSeries], stride: int | None
+) -> None:
+    """The people step's distance next to what the uncut tracks would have measured.
+
+    Each cut piece is a track of its own, so no line is drawn across a cut. The same pieces put
+    back in one track per map track (a piece's id is `trk + stride * j`) and cleaned again give
+    what the half would have shown without the cut; the difference is printed, and a fall of
+    more than `PARITY_WARN_SHARE` of the half's distance is a warning (the cuts took more than
+    gaps)."""
+    if not stride:
+        return
+    by_base: dict[int, list[int]] = {}
+    for tid in series_by_track:
+        by_base.setdefault(((tid // 3) % stride) * 3 + tid % 3, []).append(tid)
+    distance = {p.track_id: p.movement.distance_m for p in report.players if p.movement}
+    total = sum(distance.values())
+    cut_m = joined_m = 0.0
+    n_cut = 0
+    for base, tids in by_base.items():
+        if len(tids) < 2:
+            continue
+        n_cut += 1
+        t = np.concatenate([series_by_track[i].timestamps_s for i in tids])
+        p = np.concatenate([series_by_track[i].positions_m for i in tids])
+        order = np.argsort(t, kind='stable')
+        joined = PositionSeries(base, t[order], p[order])
+        stats, _, _ = track_movement(clean_track(joined), noise_m=None, smooth=False)
+        cut_m += sum(distance.get(i, 0.0) for i in tids)
+        joined_m += stats.distance_m
+    uncut = total - cut_m + max(joined_m, cut_m)
+    change = total / uncut - 1.0 if uncut > 0 else 0.0
+    print(
+        f'distance parity: {total:.0f} m over the cut pieces, {uncut:.0f} m had the tracks not '
+        f'been cut ({change:+.1%}; the lines across {n_cut} cut tracks)',
+        flush=True,
+    )
+    if change < -PARITY_WARN_SHARE:
+        report.warnings.append(
+            f"the people step cut tracks that took {-change:.0%} of the half's distance "
+            f'(expected about 13%): check the cuts before trusting per-player distance'
+        )
 
 
 def _warn_on_fragmentation(report: MatchReport) -> None:

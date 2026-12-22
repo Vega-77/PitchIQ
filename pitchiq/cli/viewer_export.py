@@ -17,7 +17,7 @@ from pathlib import Path
 
 from pitchiq import viewer_data
 from pitchiq.balltrack.pitch_registration.merge_air_and_ground import camera_height_m
-from pitchiq.map_table import MAPS, TRACK, VER
+from pitchiq.map_table import MAPS, TRACK, VER, stats_map_path
 
 STATS = MAPS.parent
 
@@ -49,7 +49,7 @@ def inputs(game: str, run_dir: Path) -> list[viewer_data.HalfInputs]:
         out.append(
             viewer_data.HalfInputs(
                 tag=tag,
-                map_path=MAPS / f'{tag}.npz',
+                map_path=stats_map_path(tag, MAPS),  # the cut map under PIQ_LOOK_JOIN=1
                 ball_path=TRACK / f'h3d_{VER}' / f'{tag}_ball3dd.npz',
                 holds_path=run_dir / f'pipe_{tag}.holds.npz',
                 camera_height_m=camera_height_m(str(venue)),

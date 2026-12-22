@@ -55,6 +55,9 @@ Environment it reads:
 - `PIQ_BALL_GB`: the memory the maps leave free for the ball step running beside them
   (default 6 GB, an estimate until a run's `peak` lines measure it).
 - `PIQ_MAP_PIECES=1`: the map also saves the joiner's fragments (`<tag>_frags.npz`, section 4). Off by default.
+- `PIQ_LOOK_JOIN=1`: the people step (section 4b) and the stats and report built on its entries. Off by
+  default; it also turns `PIQ_MAP_PIECES` on for the run. `PIQ_LOOK_MODEL`: the look model's weights
+  (default `PitchIQ-data/models/own1.pt`, not in git, never copied by a run).
 - `PIQ_MAP_DYNAMIC=1`: one pool of map processes for both halves that follows free commit
   (section 4). Off by default.
 - `PIQ_BALL_PEAK_GB`: the ball step's peak commit the dynamic pool keeps free while it runs
@@ -401,6 +404,27 @@ while the ball step runs (`step_ball_and_maps`, `map_one`):
 - `halves.json` (for the video)
 
 **Writes:** `PitchIQ-data/stats/map/<tag>.npz` (about 12 MB). It holds every dot on every frame: x and y in metres, track, team, role (player, keeper, referee, other) and formation slot, plus per-window kit colour and side.
+
+## 4b. People (`pitchiq.people step <tag>`, only with `PIQ_LOOK_JOIN=1`, about 4-6 min a half)
+
+Not part of a normal run. With the switch on, `process_match` adds a step after the maps and before the stats
+(`STEPS_PEOPLE`; the run stops first if the look model is missing, or if a coach has already named figures or
+reviewed events on the match, and checks that again before it publishes). Per half it makes the look file
+(crops from the video, one embedding each, GPU for under a minute), joins the map's pieces into persons
+(`idlink.Half`, LOOK at 1.25, no shirt numbers), cuts each map track where the person changes, applies rule R-g
+to give every stretch an entry, **refuses** any stretch that would put its entry in two places at once or join
+two places nobody could run between (12 m/s less 1 m), and writes the cut map `stats/map_people/<tag>.npz` (the
+map with `trk` renumbered, `trk + 1_000_000 * j` for the j-th piece of a track; `stats/map/` is never touched)
+with the entries. Needs a map made with the pieces (`PIQ_MAP_PIECES=1`, section 4: a half already mapped without
+them gets them by hand, and the step stops and says so). The step resumes while its key (map and pieces files,
+model hash, settings) holds; the stats key gets `look_join`, so stats made without it, or with another model or
+setting, are made again. The stats then read the cut map and make one report entry per person in place of the 2 s
+clusters: `minutes_tracked` is seen time (the span is `span_s`), each cut piece is measured on its own (no line
+across a join), a top speed comes only from pieces of a second or more and is withheld above 36 km/h, residual
+and un-personed entries are rows only when seen a minute, and the half's distance is printed beside what the uncut
+tracks would have shown (a warning past a 25% fall). A failing look step stops the run; nothing falls back.
+The publish and the viewer read the cut map too. Not run on real video yet; the proof is in
+`PitchIQ-data/s4-3/build2/CONNECT2.md`.
 
 ## 5. Stats (`pitchiq.experiments.cached_report half <tag>`, 2-5 min a half)
 

@@ -48,7 +48,7 @@ from .events import (
     turnovers_by_third,
 )
 from .identity import PlayerCluster, fragmentation
-from .metrics import phantom_m_per_minute
+from .metrics import TOP_SPEED_WINDOW_S, phantom_m_per_minute
 from .pitch import Pitch
 from .teams import TEAM_A, TEAM_B
 
@@ -199,6 +199,11 @@ from .teams import TEAM_A, TEAM_B
 #     other half's alone, when a half has no territory seconds. A half report without any
 #     territory seconds is merged the old way. Same fields; a merged report's values change.
 SCHEMA_VERSION = 25
+
+# A top speed above this, on an entry the people step made (PIQ_LOOK_JOIN), is a glitch or a wrong
+# join and is withheld, not shown (CUTSTATS: 43 km/h, the 12 m/s ceiling, tops out nearly every
+# half). Today's clusters are unchanged.
+TOP_SPEED_FLAG_KMH = 36.0
 
 # More tracks than this for a match with ~22 players means identity broke up and
 # every per-track number is a fragment.
@@ -418,13 +423,16 @@ class TrackStats:
     # heat map above faces. None when the half did not know. A two-half report keeps one
     # per cluster, since the team's own end changes at half time.
     attacking_end: str | None = None
+    # A people entry (PIQ_LOOK_JOIN) whose fastest window was over TOP_SPEED_FLAG_KMH: the top
+    # speed is withheld (None) and this says why. Always False for today's clusters.
+    top_speed_flag: bool = False
 
     # The team's rule, not a copy of it: a player's completed share is the same sum.
     pass_accuracy = TeamStats.pass_accuracy
 
     def to_json(self) -> dict:
         """This player's stats as a JSON-ready dict."""
-        return {
+        out = {
             'cluster_id': self.cluster_id,
             'team': self.team,
             'track_ids': sorted(self.track_ids),
@@ -456,6 +464,9 @@ class TrackStats:
             'heatmap': self.heatmap,
             'attacking_end': self.attacking_end,
         }
+        if self.top_speed_flag:
+            out['top_speed_flag'] = True
+        return out
 
 
 # ---------------------------------------------------------------- rollups
@@ -737,6 +748,10 @@ def track_stats(
             sprints = 0
             sprint_distance = 0.0
             seen = False
+            # A people entry's top speed comes only from pieces long enough for one window
+            # (TOP_SPEED_WINDOW_S); a shorter piece is measured over its own length.
+            people_entry = cluster.seen_s is not None
+            top_seen = False
 
             # Bursts and noise are gathered separately, because a fragment can
             # contribute distance while having nothing to say about either: one
@@ -754,7 +769,11 @@ def track_stats(
                     continue
                 seen = True
                 distance += player.movement.distance_m
-                top = max(top, player.movement.top_speed_kmh)
+                if not people_entry:
+                    top = max(top, player.movement.top_speed_kmh)
+                elif player.movement.minutes_tracked * 60.0 >= TOP_SPEED_WINDOW_S - 1e-6:
+                    top = max(top, player.movement.top_speed_kmh)
+                    top_seen = True
                 sprints += player.movement.sprint_count
                 sprint_distance += player.movement.sprint_distance_m
 
@@ -773,6 +792,12 @@ def track_stats(
             if seen:
                 stats.distance_m = distance
                 stats.top_speed_kmh = top
+                if people_entry:
+                    if not top_seen:
+                        stats.top_speed_kmh = None
+                    elif top > TOP_SPEED_FLAG_KMH:
+                        stats.top_speed_kmh = None
+                        stats.top_speed_flag = True
                 stats.sprint_count = sprints
                 stats.sprint_distance_m = sprint_distance
             if burst_seen:

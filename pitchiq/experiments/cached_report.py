@@ -50,7 +50,7 @@ from pitchiq.cli.event_report import load_tag_log, load_video_timing
 from pitchiq.detector import CLASS_PERSON
 from pitchiq.events import MIN_PRESSING_ACTIONS, known_rate
 from pitchiq.experiments.player_lab import _paths
-from pitchiq.map_table import HalfTable
+from pitchiq.map_table import HalfTable, look_join_on, stats_map_path
 from pitchiq.panning_camera import PannedCamera
 from pitchiq.pipeline import AnalysisOptions, MatchContext, analyse_match, analyse_table
 from pitchiq.pitch import MatchOrientation
@@ -127,7 +127,11 @@ def _context(args) -> MatchContext:
 def run_half(args) -> int:
     if args.video:
         return run_half_video(args)
-    half = HalfTable.load(args.tag)
+    half = (
+        HalfTable.load(args.tag, stats_map_path(args.tag))
+        if look_join_on()
+        else HalfTable.load(args.tag)
+    )
     if args.seconds:
         half = half.first(args.seconds)
     frames = half.frames

@@ -103,6 +103,7 @@ from datetime import date
 from pathlib import Path
 
 from pitchiq import fast_cores
+from pitchiq.map_table import look_join_on, stats_map_path
 from pitchiq.run_progress import Progress, pass_fraction, read_requests, step_of
 
 REPO = Path(__file__).resolve().parents[2]
@@ -146,6 +147,15 @@ FAST_S = 2  # how often a step's new processes leave efficiency mode (FAST)
 FAST = fast_cores.wanted('1')
 EARLY_POLL_S = 30  # how often the first half's early pass is looked at (start_second)
 STEPS = ('halves', 'camera', 'pass', 'ball beside map', 'stats', 'publish')
+STEPS_PEOPLE = (
+    'halves',
+    'camera',
+    'pass',
+    'ball beside map',
+    'people',
+    'stats',
+    'publish',
+)  # PIQ_LOOK_JOIN=1
 NOTE_CHARS = 1500  # of a phone note (ntfy takes 4 KB; the full text is in run.log)
 RESUME_WAIT_S = 1800  # a run restarted after a reboot waits this long for the checks to pass
 RESUME_POLL_S = 120
@@ -289,6 +299,8 @@ class Run:
             PYTHONPATH=str(REPO),
             PYTHONIOENCODING='utf8',
         )
+        if look_join_on():  # PIQ_LOOK_JOIN=1: the maps save their pieces, with no second setting
+            self.env['PIQ_MAP_PIECES'] = '1'
         self.progress = Progress(None, None, None)  # main() points it at the match
         self.video_s = None  # the video's length in seconds, from check_video
         self.db = None  # the site's Firestore client, from check_site
@@ -441,6 +453,13 @@ def check_inputs(r: Run) -> None:
     need = dict(
         disk_gb=preflight.DISK_GB_LATE if passes else preflight.DISK_GB, ram=not maps, gpu=not balls
     )
+    people_found = people_problems(r)
+    if people_found and not r.a.plan:  # before anything long: no look model, no run
+        raise Stop(
+            'before anything long:\n  - ' + '\n  - '.join(people_found),
+            coach='The processing computer is not set up for the player-identity step; '
+            'nothing long had started.',
+        )
     found = preflight.problems(need)
     if found and os.environ.get('PIQ_RESUMED') and not r.a.plan:
         # Started again after a restart (resume.py) with nobody there to start it once more:
@@ -451,6 +470,7 @@ def check_inputs(r: Run) -> None:
             time.sleep(RESUME_POLL_S)
             found = preflight.problems(need)
     found += pins_from_problems(r)
+    found += people_found
     H = load_halves()
     if r.g in H and H[r.g].get('video') == r.a.video.name and not r.a.trust_halves:
         spans = [(lo / FPS, hi / FPS) for lo, hi in half_frames(r.g)]
@@ -470,6 +490,60 @@ def check_inputs(r: Run) -> None:
         coach='The processing computer is not ready (space, memory or another run); '
         'nothing long had started.',
     )
+
+
+def people_problems(r: Run) -> list[str]:
+    """PIQ_LOOK_JOIN=1: the look model is there (`PIQ_LOOK_MODEL`, default
+    PitchIQ-data/models/own1.pt). Nothing with the switch off."""
+    if not look_join_on():
+        return []
+    from pitchiq import people
+
+    why = people.model_problem()
+    return [why] if why else []
+
+
+def names_on_site(db, team: str, match: str) -> list[str]:
+    """What a coach has already decided on this match that the people step would put on the wrong
+    figures: each line says what and how many. Read-only; `db` is the site's Firestore client.
+
+    `cvMapping/players.byCluster` (cluster id -> player) is keyed by report cluster id, and
+    `cvReview/decisions` (verdicts on events, with the players and tracks they name) by the
+    events a report found; a report made with PIQ_LOOK_JOIN=1 has other clusters and other
+    events. (No shirt label typed on a cluster is stored anywhere else in the code: the roster's
+    jersey numbers belong to players, not to clusters.)"""
+    base = db.collection('teams').document(team).collection('matches').document(match)
+    found = []
+    snap = base.collection('cvMapping').document('players').get()
+    named = ((snap.to_dict() or {}).get('byCluster') or {}) if snap.exists else {}
+    if named:
+        found.append(f'{len(named)} figure(s) named in cvMapping/players')
+    snap = base.collection('cvReview').document('decisions').get()
+    review = (snap.to_dict() or {}) if snap.exists else {}
+    if review.get('byEvent') or review.get('missed'):
+        found.append(
+            f'{len(review.get("byEvent") or {})} event verdict(s) and '
+            f'{len(review.get("missed") or [])} missed event(s) in cvReview/decisions'
+        )
+    return found
+
+
+def check_names(r: Run) -> None:
+    """PIQ_LOOK_JOIN=1 and a site: stop, before anything is published, when a coach has already
+    named figures or reviewed events on this match. Its entries are not today's clusters, so
+    every saved name would sit on another player. Nothing is changed on the site."""
+    if not look_join_on() or r.db is None or r.a.plan:
+        return
+    found = names_on_site(r.db, r.a.team, r.a.match)
+    if found:
+        raise Stop(
+            f'PIQ_LOOK_JOIN=1 would change which figure is which on match {r.a.match}, and a '
+            f'coach has already worked on it ({"; ".join(found)}). Nothing was published or '
+            'changed. Run without PIQ_LOOK_JOIN (the names stay right), or clear those on the '
+            'site first if the coach agrees to name the new figures again.',
+            coach='This match was named by a coach already; the new player-identity step '
+            'would put those names on the wrong players, so nothing was published.',
+        )
 
 
 def pins_from_problems(r: Run) -> list[str]:
@@ -1329,13 +1403,15 @@ def attacks_first(r: Run) -> str:
     return ends[0]
 
 
-def stats_key(ours: str, side: str, tag_log: Path | None) -> dict:
+def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None = None) -> dict:
     """What a finished half's stats were made from: a different key, and the half is counted again.
 
     `source`: a report from the old video path (no `source` in its key) is counted again, and
     `pictures`: one from the table made before the players' pictures were cut is made again.
     `team_veto` is there only while PIQ_TEAM_VETO=1, so a half finished with the switch off
-    keeps the key it always had, and turning the switch on (or off again) counts it again."""
+    keeps the key it always had, and turning the switch on (or off again) counts it again.
+    `look_join` (PIQ_LOOK_JOIN=1 only; the hash of the halves' people-step keys) does the same:
+    stats made with other entries, other settings or another model are made again."""
     from pitchiq.identity import team_veto_sightings
 
     key = dict(ours=ours, attacks_first=side, tag_log=str(tag_log) if tag_log else None,
@@ -1343,7 +1419,97 @@ def stats_key(ours: str, side: str, tag_log: Path | None) -> dict:
                pictures=True)  # fmt: skip
     if veto := team_veto_sightings():
         key['team_veto'] = veto
+    if look_join:
+        key['look_join'] = look_join
     return key
+
+
+def look_join_key(r: Run) -> dict:
+    """`stats_key`'s extra argument: nothing with PIQ_LOOK_JOIN off (the call is HEAD's), else the
+    hash of both halves' people-step keys as the step recorded them."""
+    if not look_join_on():
+        return {}
+    from pitchiq import people
+
+    keys = {}
+    for t in r.tags:
+        f = r.out / f'people_{t}.key.json'
+        if not f.exists():
+            raise Stop(f'the people step has not finished for {t}: {f} is missing')
+        keys[t] = json.loads(f.read_text())
+    return {'look_join': people.run_key(keys)}
+
+
+def people_done(r: Run, t: str, key: dict) -> bool:
+    f = r.out / f'people_{t}.key.json'
+    return f.exists() and json.loads(f.read_text()) == key and people_map(t).exists()
+
+
+def people_map(t: str) -> Path:
+    from pitchiq import people
+
+    return people.derived_map(t)
+
+
+def step_people(r: Run) -> None:
+    """PIQ_LOOK_JOIN=1, after the maps and before the stats: the look file, the joined persons,
+    the cut tracks and the entries (`pitchiq/people.py`), one process a half, CPU but for the look
+    embedding (GPU, under a minute). Resumes: a half whose key is unchanged is skipped. Any failure
+    stops the run; nothing falls back to today's clusters."""
+    from pitchiq import people
+    from pitchiq.experiments import fragpieces
+
+    if r.a.plan:
+        for t in r.tags:
+            r.say(
+                f'people {t}: '
+                + (
+                    'done'
+                    if people_map(t).exists()
+                    else 'to do (about 4-6 min, GPU for under a minute)'
+                )
+            )
+        return
+    check_names(r)
+    model = people.model_path()
+    if why := people.model_problem(model):
+        raise Stop(why)
+    for t in r.tags:
+        if t in HELD_OUT and not r.a.final:
+            raise Stop(f'{t} is held out: its people are made once, with --final')
+        mp = MAPS / f'{t}.npz'
+        state, why = fragpieces.dot_pieces(mp)
+        if state != 'ok':
+            raise Stop(
+                f'people {t}: the map has no exact dot -> piece link ({state}: {why}). Make the '
+                f'pieces for the mapped half: PIQ_MAP_PIECES=1 python -m pitchiq.experiments.wholemap '
+                f'{t} --dynamic --procs N (docs/full-pipeline.md, step 4), then run again.'
+            )
+        key = people.step_key(t, model)
+        if people_done(r, t, key):
+            r.say(f'people {t}: done')
+            continue
+        args = ['pitchiq.people', 'step', t, '--model', model]
+        if t in HELD_OUT:
+            args.append('--final')
+        r.py(f'people_{t}', *args)
+        (r.out / f'people_{t}.key.json').write_text(json.dumps(people.step_key(t, model)))
+
+
+def step_functions() -> tuple:
+    """The run's steps in order: HEAD's six, with the people step after the maps when
+    PIQ_LOOK_JOIN=1."""
+    if look_join_on():
+        return (
+            step_halves,
+            step_camera,
+            step_pass,
+            step_ball_and_maps,
+            step_people,
+            step_stats,
+            step_publish,
+        )
+    return (step_halves, step_camera, step_pass, step_ball_and_maps, step_stats, step_publish)
 
 
 def step_stats(r: Run) -> None:
@@ -1358,7 +1524,7 @@ def step_stats(r: Run) -> None:
         return
     side = attacks_first(r)
     tag_log = Path(r.a.tag_log).resolve() if r.a.tag_log else None
-    key = stats_key(r.a.ours, side, tag_log)
+    key = stats_key(r.a.ours, side, tag_log, **look_join_key(r))
     for t in r.tags:
         out, kfile = r.out / f'pipe_{t}.json', r.out / f'pipe_{t}.key.json'
         if out.exists() and kfile.exists() and json.loads(kfile.read_text()) == key:
@@ -1376,6 +1542,8 @@ def step_stats(r: Run) -> None:
 
 def step_publish(r: Run) -> None:
     pipe, full = r.out / f'pipe_{r.g}.json', r.out / f'{r.g}_report.json'
+    if not r.a.no_publish:
+        check_names(r)  # PIQ_LOOK_JOIN=1 only: a coach may have named figures since the run began
     if r.a.plan:
         if r.a.no_publish:
             r.say('publish: --no-publish, the report file only')
@@ -1395,7 +1563,7 @@ def step_publish(r: Run) -> None:
         '--min-minutes',
         MIN_MINUTES,
     )
-    maps = [MAPS / f'{t}.npz' for t in r.tags]
+    maps = [stats_map_path(t, MAPS) for t in r.tags]
     r.py(
         'map_report',
         'pitchiq',
@@ -1680,8 +1848,8 @@ def run_steps(r: Run) -> int:
         r.say(
             f'{"plan for" if a.plan else "processing"} {a.video.name} as {r.g} (ours: {a.ours}, lines: {a.lines})'
         )
-        steps = (step_halves, step_camera, step_pass, step_ball_and_maps, step_stats, step_publish)
-        for step in steps:
+        check_names(r)  # PIQ_LOOK_JOIN=1 only: before any long work
+        for step in step_functions():
             step(r)
     except Stop as e:
         r.say(f'STOPPED: {e}')
