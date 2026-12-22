@@ -14,10 +14,58 @@ import * as season from '../shared/season.js';
 // Same split again: the scale and the radius are pure, the rest builds nodes.
 import * as formMod from '../shared/form-chart.js';
 
+describe('seasonTotals', () => {
+    // What a player's report carries once the stat bar has hidden what it hides:
+    // a hidden figure is null.
+    const filmedWithRunningOnly = {
+        matchId: 'm1', minutesPlayed: 80, cvTouches: null, cvPassesAttempted: null,
+        cvTackles: null, cvDistanceM: 7400, cvTrackedShare: 0.8, cvMinutesTracked: 60,
+    };
+    const unfilmed = { matchId: 'm2', minutesPlayed: 80 };
+    const fullyShown = {
+        matchId: 'm3', minutesPlayed: 80, cvTouches: 40, cvTackles: 2,
+        cvPassesAttempted: 20, cvPassesCompleted: 15, cvDistanceM: 8000, cvTrackedShare: 0.9,
+    };
+
+    test('a match counts as filmed when any video figure was published for the player', () => {
+        // Touches are hidden here, which used to make it "not filmed".
+        const totals = report.seasonTotals([filmedWithRunningOnly, unfilmed]);
+        assert.equal(totals.cvMatches, 1);
+        assert.equal(totals.matches, 2);
+    });
+
+    test('a match with only the video\'s metadata is not filmed', () => {
+        const totals = report.seasonTotals([{ matchId: 'm4', cvMinutesTracked: 60 }]);
+        assert.equal(totals.cvMatches, 0);
+    });
+
+    test('each figure counts the matches that had it', () => {
+        const totals = report.seasonTotals([filmedWithRunningOnly, unfilmed, fullyShown]);
+        assert.equal(totals.cvMatches, 2);
+        assert.equal(totals.matchesWith.touches, 1);
+        assert.equal(totals.matchesWith.tackles, 1);
+        assert.equal(totals.matchesWith.distance, 2);
+        assert.equal(totals.cvTouches, 40, 'a hidden figure adds nothing, not a nought');
+    });
+
+    test('a figure the bar hid on every match has no total to draw', () => {
+        const groups = report.seasonGroups([], report.seasonTotals([filmedWithRunningOnly]));
+        const rows = groups.flatMap((g) => g.rows).map((r) => r.label);
+        assert.deepEqual(groups.map((g) => g.id), ['tagged', 'running']);
+        assert.ok(!rows.includes('Tackles won'));
+        assert.ok(!rows.includes('Touches'));
+    });
+});
+
 describe('seasonGroups', () => {
+    // `matchesWith` is how many filmed matches had each figure; unless a test says
+    // otherwise every filmed match had every one.
+    const HAVE = ['touches', 'passes', 'carries', 'tackles', 'interceptions', 'recoveries',
+        'shots', 'xg', 'distance', 'topSpeed', 'sprints', 'accelerations', 'topAcceleration'];
     const totals = (extra = {}) => ({
         matches: 8, minutes: 708, minutesUnknown: 0, goals: 4, assists: 3,
         yellowCards: 0, redCards: 0, fouls: 2,
+        matchesWith: Object.fromEntries(HAVE.map((key) => [key, extra.cvMatches || 0])),
         cvMatches: 0, cvTouches: 0, cvPassesAttempted: 0, cvPassesCompleted: 0,
         cvCarries: 0, cvTackles: 0, cvInterceptions: 0, cvRecoveries: 0,
         cvShots: 0, cvXg: 0, cvDistanceM: 0, cvTopSpeedKmh: 0, cvSprintCount: 0,
@@ -39,6 +87,30 @@ describe('seasonGroups', () => {
         for (const group of groups.slice(1)) {
             assert.match(group.note, /6 filmed matches/);
         }
+    });
+
+    test('"Tackles won" is not printed as 0 when no match had tackles', () => {
+        // Hidden is not zero. The bar hides tackles on most matches; a filmed
+        // season whose tackles were all hidden has no tackle total to print.
+        const groups = report.seasonGroups([], totals({
+            cvMatches: 3, cvDistanceM: 21000, cvTouches: 0, cvTackles: 0,
+            matchesWith: { ...Object.fromEntries(HAVE.map((key) => [key, 0])), distance: 3 },
+        }));
+        assert.deepEqual(ids(groups), ['tagged', 'running']);
+        const rows = groups.flatMap((g) => g.rows).map((r) => r.label);
+        assert.ok(!rows.includes('Tackles won'));
+        assert.ok(!rows.includes('Touches'));
+        assert.ok(rows.includes('km covered'));
+    });
+
+    test('a figure some match had is printed, even at nought', () => {
+        const groups = report.seasonGroups([], totals({
+            cvMatches: 2, cvTackles: 0,
+            matchesWith: { ...Object.fromEntries(HAVE.map((key) => [key, 0])), tackles: 1 },
+        }));
+        const defending = groups.find((g) => g.id === 'defending');
+        assert.equal(defending.rows[0].label, 'Tackles won');
+        assert.equal(defending.rows[0].value, 0);
     });
 
     test('every video figure is marked as estimated', () => {

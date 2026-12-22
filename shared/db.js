@@ -7,15 +7,14 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=162';
-import { EVENT_TYPES } from './events.js?v=162';
-import { distanceShown } from './report-bar.js?v=162';
+import { db } from './firebase-init.js?v=163';
+import { EVENT_TYPES } from './events.js?v=163';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
-    mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes,
-} from './report.js?v=162';
+    mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
+} from './report.js?v=163';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -24,6 +23,8 @@ export {
     // by that name, and `tests/flow.test.js` used to carry a hand-copied
     // duplicate of it precisely because it could not be imported.
     whistleFrom, minutesFrom, knownMinutes,
+    // Moved out with the rest of the season's arithmetic, so the pure suites reach it.
+    seasonTotals,
 };
 
 export const PERIOD_STATUS = {
@@ -983,65 +984,6 @@ export async function playerSeason(teamId, matches, playerId) {
     return reports
         .filter(Boolean)
         .sort((a, b) => (b.matchDate || '').localeCompare(a.matchDate || ''));
-}
-
-/** Totals across a set of per-match reports. */
-export function seasonTotals(reports) {
-    return reports.reduce((acc, r) => ({
-        matches: acc.matches + 1,
-
-        // Only the matches whose minutes are a measurement. A season total is
-        // divided into for a per-90, and folding a placeholder zero into the
-        // denominator makes every rate above it read high — the same reason
-        // `cvMatches` is counted apart from `matches` two lines down.
-        //
-        // Absent means true. Every report published before `minutesKnown`
-        // existed carries real minutes and no flag, and treating those as
-        // unknown would blank a whole season to fix a handful of matches.
-        minutes: acc.minutes + (knownMinutes(r) ? (r.minutesPlayed || 0) : 0),
-        minutesUnknown: acc.minutesUnknown + (knownMinutes(r) ? 0 : 1),
-        goals: acc.goals + (r.goals || 0),
-        assists: acc.assists + (r.assists || 0),
-        yellowCards: acc.yellowCards + (r.yellowCards || 0),
-        redCards: acc.redCards + (r.redCards || 0),
-        fouls: acc.fouls + (r.fouls || 0),
-
-        // Video-derived, and only present on matches that were filmed and
-        // published. `cvMatches` counts those separately, because averaging
-        // touches over a whole season would divide by matches nobody filmed.
-        cvMatches: acc.cvMatches + (r.cvTouches == null ? 0 : 1),
-        cvTouches: acc.cvTouches + (r.cvTouches || 0),
-        cvPassesAttempted: acc.cvPassesAttempted + (r.cvPassesAttempted || 0),
-        cvPassesCompleted: acc.cvPassesCompleted + (r.cvPassesCompleted || 0),
-        cvPassesUnknown: acc.cvPassesUnknown + (r.cvPassesUnknown || 0),
-        cvCarries: acc.cvCarries + (r.cvCarries || 0),
-        cvTackles: acc.cvTackles + (r.cvTackles || 0),
-        cvInterceptions: acc.cvInterceptions + (r.cvInterceptions || 0),
-        cvRecoveries: acc.cvRecoveries + (r.cvRecoveries || 0),
-        cvShots: acc.cvShots + (r.cvShots || 0),
-        cvXg: acc.cvXg + (r.cvXg || 0),
-        // Only matches where the video held the player for most of their filmed
-        // minutes (the owner's B6, session step 4.6); a fragment is not a total.
-        cvDistanceM: acc.cvDistanceM + (distanceShown(r.cvDistanceM, r.cvTrackedShare) || 0),
-        cvTopSpeedKmh: Math.max(acc.cvTopSpeedKmh, r.cvTopSpeedKmh || 0),
-        cvSprintCount: acc.cvSprintCount + (r.cvSprintCount || 0),
-        // Matches where it could not be measured contribute nothing rather
-        // than a zero, which is the same thing the per-match card does.
-        cvAccelerations: acc.cvAccelerations + (r.cvAccelerations || 0),
-        // Maxed rather than summed, like the top speed above: a season's
-        // hardest burst is the hardest single one, not all of them added up.
-        cvTopAcceleration: Math.max(
-            acc.cvTopAcceleration, r.cvTopAcceleration || 0,
-        ),
-    }), {
-        matches: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
-        yellowCards: 0, redCards: 0, fouls: 0,
-        cvMatches: 0, cvTouches: 0, cvPassesAttempted: 0, cvPassesCompleted: 0,
-        cvPassesUnknown: 0,
-        cvCarries: 0, cvTackles: 0, cvInterceptions: 0, cvRecoveries: 0,
-        cvShots: 0, cvXg: 0, cvDistanceM: 0, cvTopSpeedKmh: 0, cvSprintCount: 0,
-        cvAccelerations: 0, cvTopAcceleration: 0,
-    });
 }
 
 // ---------------------------------------------------------------- CV stats

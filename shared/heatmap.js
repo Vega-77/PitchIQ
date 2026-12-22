@@ -32,8 +32,8 @@
 
 import {
     PITCH_LENGTH_M, PITCH_WIDTH_M, PITCH_VIEWBOX, pitchMarkings,
-} from './pitch-backdrop.js?v=162';
-import { svgEl as el } from './svg.js?v=162';
+} from './pitch-backdrop.js?v=163';
+import { svgEl as el } from './svg.js?v=163';
 
 // Anything below this share of the busiest cell is left blank rather than drawn
 // at 2% opacity. A wash of near-invisible colour over the whole pitch reads as

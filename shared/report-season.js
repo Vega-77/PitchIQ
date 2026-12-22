@@ -2,9 +2,10 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, count, passRate } from './report-format.js?v=162';
-import { knownMinutes } from './report-clock.js?v=162';
-import { positionOf } from './report-positions.js?v=162';
+import { num, count, passRate } from './report-format.js?v=163';
+import { knownMinutes } from './report-clock.js?v=163';
+import { distanceShown } from './report-bar.js?v=163';
+import { positionOf } from './report-positions.js?v=163';
 
 // ------------------------------------------------ a player's season, grouped
 //
@@ -118,7 +119,13 @@ export function seasonGroups(reports, totals, options = {}) {
         value, label, tone: 'is-muted', confidence: 'medium',
     });
 
-    const ball = [seen(t.cvTouches ?? 0, 'Touches')];
+    // Each figure is drawn only when some match had it. A total of the matches that did
+    // not (hidden by the bar, or never measured) is unknown, and printing it as 0 says the
+    // player never touched the ball.
+    const have = (key) => (t.matchesWith?.[key] || 0) > 0;
+
+    const ball = [];
+    if (have('touches')) ball.push(seen(t.cvTouches ?? 0, 'Touches'));
     // Out of the passes whose result was seen (the owner's D1), and absent
     // when more than half of them were not.
     const rate = passRate(t.cvPassesCompleted, t.cvPassesAttempted, t.cvPassesUnknown);
@@ -140,7 +147,8 @@ export function seasonGroups(reports, totals, options = {}) {
         running.push(seen(t.cvTopAcceleration.toFixed(1), 'Hardest burst m/s²'));
     }
 
-    const defending = [seen(t.cvTackles ?? 0, 'Tackles won')];
+    const defending = [];
+    if (have('tackles')) defending.push(seen(t.cvTackles ?? 0, 'Tackles won'));
     if (t.cvInterceptions) defending.push(seen(t.cvInterceptions, 'Interceptions'));
     if (t.cvRecoveries) defending.push(seen(t.cvRecoveries, 'Recoveries'));
 
@@ -162,6 +170,102 @@ export function seasonGroups(reports, totals, options = {}) {
     );
 
     return groups.filter((group) => group.rows.length);
+}
+
+// -------------------------------------------------------- the season's totals
+//
+// Here rather than in db.js, which opens a Firestore connection the moment it is imported, so
+// that `npm run test:unit` can reach it. db.js re-exports it.
+
+// The video figures a season tile can stand on, by the key `matchesWith` counts them under. A
+// figure is "had" by a match when it was published for the player and not hidden by the
+// stat bar, which sends a hidden one as null. Distance goes by what the page shows
+// (`distanceShown`), the same rule the match page uses.
+const CV_HAVE = {
+    touches: (r) => r.cvTouches,
+    passes: (r) => r.cvPassesAttempted,
+    carries: (r) => r.cvCarries,
+    tackles: (r) => r.cvTackles,
+    interceptions: (r) => r.cvInterceptions,
+    recoveries: (r) => r.cvRecoveries,
+    shots: (r) => r.cvShots,
+    xg: (r) => r.cvXg,
+    distance: (r) => distanceShown(r.cvDistanceM, r.cvTrackedShare),
+    topSpeed: (r) => r.cvTopSpeedKmh,
+    sprints: (r) => r.cvSprintCount,
+    accelerations: (r) => r.cvAccelerations,
+    topAcceleration: (r) => r.cvTopAcceleration,
+};
+const had = (value) => value !== null && value !== undefined;
+
+/** Totals across a set of per-match reports. */
+export function seasonTotals(reports) {
+    return reports.reduce((acc, r) => ({
+        matches: acc.matches + 1,
+
+        // Only the matches whose minutes are a measurement. A season total is
+        // divided into for a per-90, and folding a placeholder zero into the
+        // denominator makes every rate above it read high — the same reason
+        // `cvMatches` is counted apart from `matches` two lines down.
+        //
+        // Absent means true. Every report published before `minutesKnown`
+        // existed carries real minutes and no flag, and treating those as
+        // unknown would blank a whole season to fix a handful of matches.
+        minutes: acc.minutes + (knownMinutes(r) ? (r.minutesPlayed || 0) : 0),
+        minutesUnknown: acc.minutesUnknown + (knownMinutes(r) ? 0 : 1),
+        goals: acc.goals + (r.goals || 0),
+        assists: acc.assists + (r.assists || 0),
+        yellowCards: acc.yellowCards + (r.yellowCards || 0),
+        redCards: acc.redCards + (r.redCards || 0),
+        fouls: acc.fouls + (r.fouls || 0),
+
+        // Video-derived, and only present on matches that were filmed and
+        // published. `cvMatches` counts those separately, because averaging
+        // touches over a whole season would divide by matches nobody filmed.
+        //
+        // A match is filmed when it has any video figure for this player, not when
+        // its touches are non-null: the stat bar hides touches on most matches and
+        // leaves distance and metres a minute. And `matchesWith` counts, figure by
+        // figure, the matches that have it, which is what a tile or an average
+        // over that figure divides by and whether it has anything to say at all.
+        // A figure no match had is unknown, not a total of 0.
+        cvMatches: acc.cvMatches + (Object.values(CV_HAVE).some((f) => had(f(r))) ? 1 : 0),
+        matchesWith: Object.fromEntries(Object.entries(CV_HAVE).map(
+            ([key, figure]) => [key, acc.matchesWith[key] + (had(figure(r)) ? 1 : 0)],
+        )),
+        cvTouches: acc.cvTouches + (r.cvTouches || 0),
+        cvPassesAttempted: acc.cvPassesAttempted + (r.cvPassesAttempted || 0),
+        cvPassesCompleted: acc.cvPassesCompleted + (r.cvPassesCompleted || 0),
+        cvPassesUnknown: acc.cvPassesUnknown + (r.cvPassesUnknown || 0),
+        cvCarries: acc.cvCarries + (r.cvCarries || 0),
+        cvTackles: acc.cvTackles + (r.cvTackles || 0),
+        cvInterceptions: acc.cvInterceptions + (r.cvInterceptions || 0),
+        cvRecoveries: acc.cvRecoveries + (r.cvRecoveries || 0),
+        cvShots: acc.cvShots + (r.cvShots || 0),
+        cvXg: acc.cvXg + (r.cvXg || 0),
+        // Only matches where the video held the player for most of their filmed
+        // minutes (the owner's B6, session step 4.6); a fragment is not a total.
+        cvDistanceM: acc.cvDistanceM + (distanceShown(r.cvDistanceM, r.cvTrackedShare) || 0),
+        cvTopSpeedKmh: Math.max(acc.cvTopSpeedKmh, r.cvTopSpeedKmh || 0),
+        cvSprintCount: acc.cvSprintCount + (r.cvSprintCount || 0),
+        // Matches where it could not be measured contribute nothing rather
+        // than a zero, which is the same thing the per-match card does.
+        cvAccelerations: acc.cvAccelerations + (r.cvAccelerations || 0),
+        // Maxed rather than summed, like the top speed above: a season's
+        // hardest burst is the hardest single one, not all of them added up.
+        cvTopAcceleration: Math.max(
+            acc.cvTopAcceleration, r.cvTopAcceleration || 0,
+        ),
+    }), {
+        matches: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
+        yellowCards: 0, redCards: 0, fouls: 0,
+        cvMatches: 0, matchesWith: Object.fromEntries(Object.keys(CV_HAVE).map((key) => [key, 0])),
+        cvTouches: 0, cvPassesAttempted: 0, cvPassesCompleted: 0,
+        cvPassesUnknown: 0,
+        cvCarries: 0, cvTackles: 0, cvInterceptions: 0, cvRecoveries: 0,
+        cvShots: 0, cvXg: 0, cvDistanceM: 0, cvTopSpeedKmh: 0, cvSprintCount: 0,
+        cvAccelerations: 0, cvTopAcceleration: 0,
+    });
 }
 
 // --------------------------------------------------- the season, at a glance
