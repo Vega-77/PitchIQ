@@ -32,8 +32,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
+import threading
 import time
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -302,10 +305,25 @@ def _save(path, cols, parts, kit, side_x, swap, side_ok, fps, tag):
     )
 
 
-def _complete(path: Path, spans) -> bool:
+def _inputs(tag: str) -> list[Path]:
+    """The files a half's map is made from, those that exist: its detections, its player features and
+    its camera."""
+    from pitchiq.balltrack import camera
+    from pitchiq.experiments import player_lab
+
+    p = player_lab._paths(tag)
+    return [x for x in (p['dets'], p['feat'], Path(camera.path(tag))) if x.exists()]
+
+
+def _complete(path: Path, spans, inputs=()) -> bool:
     """Whether `path` is a finished map of exactly these windows: a zip that opens (a cut-off
-    one has no directory at its end) and holds the table and the windows it was made from."""
+    one has no directory at its end), that holds the table and the windows it was made from, and
+    that is not older than any of `inputs` (a map made before its detections, features or camera
+    were rewritten is not the map of what is there now)."""
     try:
+        mtime = Path(path).stat().st_mtime
+        if any(Path(i).stat().st_mtime > mtime for i in inputs):
+            return False
         with np.load(path) as z:
             names = set(z.files)
             if not {'f', 'x', 'y', 'swap', 'win_lo', 'win_hi', 'kit_lab'} <= names:
@@ -353,11 +371,17 @@ class _ProcWorker:
         child.close()
         self.task = None
         self.started_at = 0.0
+        self.broken = False  # a window could not be sent: the process is gone
 
     def start_task(self, task):
-        self.conn.send(task)
+        try:
+            self.conn.send(task)
+        except (OSError, ValueError):
+            self.broken = True  # it died while idle: a death like any other, its window goes back
 
     def poll(self):
+        if self.broken:
+            return ('dead', None)
         try:
             if self.conn.poll(0):
                 return self.conn.recv()
@@ -408,33 +432,16 @@ def _serve(conn):
             conn.send(('error', traceback.format_exc()))
 
 
-BALL_MARK = 'pitchiq.balltrack.ball17'
+BALL_MARK = 'pitchiq.balltrack.ball17'  # (pitchiq.mapsched.BALL_MARK)
 
 
 def ball_tree_gb() -> tuple[bool, float]:
-    """(whether the ball step is running, GB of commit its processes hold). Its steps start
-    children whose own command line names ball17 as well (`ball17 _fit`, `ball17 _bridge`), and
-    those are also the children of the process that started them: each process is counted once."""
-    import psutil
+    """(whether the ball step is running, GB of commit its processes hold): `mapsched.ball_state`
+    without the stage."""
+    from pitchiq import mapsched
 
-    held: dict[int, int] = {}
-    found = False
-    for p in psutil.process_iter(['cmdline']):
-        try:
-            if BALL_MARK not in ' '.join(p.info['cmdline'] or ()):
-                continue
-            found = True
-            tree = (p, *p.children(recursive=True))
-        except psutil.Error:
-            continue
-        for q in tree:
-            if q.pid in held:
-                continue
-            try:
-                held[q.pid] = q.memory_info().vms
-            except psutil.Error:  # it ended between the listing and the reading
-                continue
-    return found, sum(held.values()) / 2**30
+    found, gb, _ = mapsched.ball_state()
+    return found, gb
 
 
 def ball_reserve(
@@ -444,10 +451,15 @@ def ball_reserve(
     every_s: float = 10.0,
     read=ball_tree_gb,
     clock=time.monotonic,
+    model=None,
 ):
     """A function giving the commit the ball step may still grow into: its peak less what its
     process tree holds now. Before the ball's process is first seen, the whole peak for
-    `wait_s`; once it was seen and is gone, nothing. Read at most every `every_s`."""
+    `wait_s`; once it was seen and is gone, nothing. Read at most every `every_s`.
+
+    `read` gives (running, GB held) or (running, GB held, stage). With a `model`
+    (mapsched.BallModel) the reserve follows the stage the ball is in, and is the whole peak less
+    what it holds whenever the model cannot say (see BallModel.reserve); without, always that."""
     last = [float('-inf'), peak_gb]
     seen = [False]
 
@@ -457,18 +469,63 @@ def ball_reserve(
         if clock() - last[0] < every_s:
             return last[1]
         last[0] = clock()
-        found, used = read()
+        found, used, *rest = read()
         seen[0] = seen[0] or found
         if found:
-            last[1] = max(0.0, peak_gb - used)
+            if model is None:
+                last[1] = max(0.0, peak_gb - used)
+            else:
+                last[1] = model.reserve(clock(), used, rest[0] if rest else None)
         else:
             last[1] = 0.0 if seen[0] or clock() - started > wait_s else peak_gb
         return last[1]
 
+    reserve.last = lambda: last[1]  # what it said at the last reading, for the memory trace
     return reserve
 
 
-FEATURE_CACHE_GB = 5.0  # commit of building one half's unpacked features (measured 4.9 GB)
+# Commit of building one half's unpacked features the old way (measured 4.9 GB):
+FEATURE_CACHE_GB = 5.0
+# The same file built by copying the zip's member in pieces (`build_feature_cache`): its commit is the
+# piece (16 MB) and zlib's buffers, not the 4.9 GB array. Assumed 0.5 GB, a generous round number.
+STREAM_CACHE_GB = 0.5
+
+
+def cache_wait(policy) -> tuple[float, float]:
+    """(room wanted, room that will do after `policy.first_wait_s`) before one half's feature copy
+    is built: what the streamed build holds plus the pool's usual margins."""
+    return STREAM_CACHE_GB + policy.margin_gb, STREAM_CACHE_GB + policy.force_margin_gb
+
+
+def build_feature_cache(tag: str, piece: int = 1 << 24) -> Path | None:
+    """`player_lab.feature_cache(tag)`'s file, without its 4.9 GB peak: `<tag>_feat.npz`'s `feat.npy`
+    member is the array's .npy file, so it is copied out `piece` bytes at a time (to `.part.npy`, then
+    renamed: a stop leaves no half-written copy). The copy holds the same float16s the old build
+    wrote. Returns its path (also when it is already current), None when the half has no features or
+    the member is not there (the caller then builds it the old way)."""
+    from pitchiq.experiments import player_lab
+
+    path, raw = player_lab._paths(tag)['feat'], player_lab.feature_map_path(tag)
+    if not path.exists():
+        return None
+    if raw.exists() and raw.stat().st_mtime >= path.stat().st_mtime:
+        return raw
+    tmp = raw.with_name(raw.stem + '.part.npy')
+    try:
+        with zipfile.ZipFile(path) as zf:
+            try:
+                info = zf.getinfo('feat.npy')
+            except KeyError:
+                return None
+            with zf.open(info) as src, open(tmp, 'wb') as dst:
+                shutil.copyfileobj(src, dst, piece)
+        if tmp.stat().st_size != info.file_size:
+            raise OSError(f'{tmp}: {tmp.stat().st_size} bytes copied of {info.file_size}')
+        os.replace(tmp, raw)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return raw
 
 
 def run_dynamic(
@@ -488,13 +545,11 @@ def run_dynamic(
     a half whose file is already complete is left alone, so a run that stopped resumes with
     what is left. The output is the one `run` makes. `run_log`: a run.log that also gets what
     the pool says (starts, deaths, waiting for room)."""
-    import multiprocessing as mp
     from dataclasses import replace
 
     from pitchiq import mapsched
-    from pitchiq.balltrack import camera
-    from pitchiq.experiments import player_lab
 
+    t_start = time.monotonic()
     videos = {video_of(t) for t in tags}
     if len(videos) > 1:
         raise SystemExit(f'{tags} are not one game: one pool needs one video')
@@ -503,9 +558,8 @@ def run_dynamic(
     say = _run_log(run_log)
     policy = replace(policy or mapsched.Policy(), max_workers=max(1, procs))
     free = free_gb or mapsched.free_commit_gb
-    reserve = ball_reserve(ball_peak_gb, time.monotonic())
     outdir = Path(out) if out else OUT
-    plans, tasks, paths = {}, [], {}
+    plans, paths = {}, {}
     t0 = time.time()
     todo = []
     for tag in tags:
@@ -513,22 +567,62 @@ def run_dynamic(
         f0, f1, _, lo_, hi_, spans = plans[tag]
         print(tag, 'frames', lo_, hi_, len(spans), 'windows', flush=True)
         name = tag if (lo_, hi_) == (f0, f1) else f'{tag}_{lo_}_{hi_}'
-        if _complete(outdir / f'{name}.npz', spans):
+        if _complete(outdir / f'{name}.npz', spans, _inputs(tag)):
             print(f'{tag}: {outdir / (name + ".npz")} is complete: not mapped again', flush=True)
             paths[tag] = outdir / f'{name}.npz'
         else:
             todo.append(tag)
-    for tag in todo:  # one half at a time, each only when its 4.9 GB fit beside the ball
+    # The ball step's reserve follows its stage (mapsched.BallModel); the stage seconds are scaled by
+    # this game's frames against wbt's. Its stage unknown, or its commit above what the table says,
+    # and it is the whole peak less what it holds.
+    frames = sum(plans[t][4] - plans[t][3] for t in tags)
+    model = (
+        mapsched.BallModel(ball_peak_gb, scale=frames / mapsched.BALL_REF_FRAMES, note=say)
+        if ball_peak_gb > 0
+        else None
+    )
+    reserve = ball_reserve(ball_peak_gb, t_start, read=mapsched.ball_state, model=model)
+    pool = []  # the scheduler, once there is one (the trace counts its workers)
+    stop_trace, tracer = threading.Event(), None
+    if run_log:
+        tracer = threading.Thread(
+            target=mapsched.trace_loop,
+            args=(Path(run_log).with_name('memtrace.csv'), stop_trace),
+            kwargs=dict(
+                workers=lambda: len(pool[0].workers) if pool else 0, reserve=reserve.last, free=free
+            ),
+            daemon=True,
+        )
+        tracer.start()
+    try:
+        return _run_dynamic_pool(todo, plans, paths, policy, free, reserve, say, outdir, t0, pool)
+    finally:
+        stop_trace.set()
+        if tracer:
+            tracer.join(5)
+
+
+def _run_dynamic_pool(todo, plans, paths, policy, free, reserve, say, outdir, t0, pool):
+    import multiprocessing as mp
+
+    from pitchiq import mapsched
+    from pitchiq.balltrack import camera
+    from pitchiq.experiments import player_lab
+
+    tasks = []
+    for tag in todo:  # one half at a time, each when its (small) build fits beside the ball
         camera.ensure(tag)
         if _cache_needed(tag):
-            mapsched.wait_for_room(
-                FEATURE_CACHE_GB + policy.margin_gb,
-                FEATURE_CACHE_GB + policy.force_margin_gb,
-                free,
-                reserve,
-                policy.first_wait_s,
-                say,
-            )
+            mapsched.wait_for_room(*cache_wait(policy), free, reserve, policy.first_wait_s, say)
+            if build_feature_cache(tag) is None:  # a file it cannot copy: the old way, its 4.9 GB
+                mapsched.wait_for_room(
+                    FEATURE_CACHE_GB + policy.margin_gb,
+                    FEATURE_CACHE_GB + policy.force_margin_gb,
+                    free,
+                    reserve,
+                    policy.first_wait_s,
+                    say,
+                )
         if player_lab.feature_cache(tag) is None:
             print(f'WARNING: {tag} has no player features: the map links without them', flush=True)
         tasks += [(tag, a, b) for a, b in plans[tag][5]]
@@ -546,7 +640,7 @@ def run_dynamic(
 
     if tasks:
         ctx = mp.get_context('spawn')
-        mapsched.Scheduler(
+        sched = mapsched.Scheduler(
             tasks,
             lambda: _ProcWorker(ctx),
             free_gb=free,
@@ -554,7 +648,9 @@ def run_dynamic(
             policy=policy,
             log=say,
             on_result=on_result,
-        ).run()
+        )
+        pool.append(sched)
+        sched.run()
     return paths
 
 

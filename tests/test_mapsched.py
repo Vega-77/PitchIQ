@@ -680,19 +680,6 @@ def test_a_run_that_stopped_resumes_with_the_halves_that_are_not_finished(dyn):
     assert all(p.name in ('zz1.npz', 'zz2.npz') for p in out.iterdir())
 
 
-def test_the_feature_caches_are_built_one_at_a_time_each_after_waiting_for_room(dyn, monkeypatch):
-    from pitchiq import mapsched as ms
-
-    go, events, out = dyn
-    monkeypatch.setattr(
-        ms, 'wait_for_room', lambda need, least, *a, **k: events.append(('wait', need, least))
-    )
-    go()
-    kinds = [e[0] for e in events if e[0] != 'camera']
-    assert kinds == ['wait', 'cache', 'wait', 'cache']  # never both caches in one go
-    assert events[[e[0] for e in events].index('wait')][1:] == (9.0, 6.0)  # 4.9 GB, less than 5 + 4
-
-
 def test_a_half_whose_cache_is_current_does_not_wait(dyn, wm, monkeypatch):
     from pitchiq import mapsched as ms
 
@@ -745,3 +732,422 @@ def test_a_bug_in_a_window_is_still_sent_as_an_error(wm, monkeypatch):
     conn = FakeConn([('zz1', 0, 200), None])
     wm._serve(conn)
     assert conn.sent[0][0] == 'error' and 'ZeroDivisionError' in conn.sent[0][1]
+
+
+# -- the ball step's stage, and a reserve that follows it (2026-12-22) ---------------------------------
+
+
+def cmd(*words):
+    return list(words)
+
+
+def test_the_stage_is_told_from_the_command_lines_of_the_balls_tree():
+    py = ['python', '-m']
+    st = mapsched.classify_stage
+    assert (
+        st([py + ['pitchiq.balltrack.ball17', 'wbt', 'wbt1,wbt2']]) is None
+    )  # its own process alone
+    assert (
+        st(
+            [
+                py + ['pitchiq.balltrack.ball17', 'wbt'],
+                ['python', '-W', 'ignore', 'cache.py', 'wbt1'],
+            ]
+        )
+        == 'cache'
+    )
+    assert st([['python', 'C:\\x\\selftrain\\tcache.py', 'wbt1']]) == 'tcache'  # not 'cache'
+    for fits in (py + ['pitchiq.balltrack.ball17', '_fit', 'wbt'], ['python', 'hko.py', 'mine'],
+                 ['python', 'D:/b/ballpush/replay.py', 'x']):  # fmt: skip
+        assert st([fits]) == 'fits'
+    bridge = py + ['pitchiq.balltrack.ball17', '_bridge', 'wbt1', 'spec']
+    d3 = py + ['pitchiq.balltrack.evaluation.mk3d', 'v17', 'wbt1']
+    assert st([bridge]) == 'bridges'
+    assert st([d3]) == '3d'
+    assert st([bridge, d3]) == 'bridges+3d'  # the two heavy ones side by side
+    assert (
+        st([['python', '-c', 'multiprocessing.spawn']]) is None
+    )  # a command line it does not know
+    assert st([]) is None
+
+
+class NoInfoProc:
+    """A child as psutil gives it from children(): no `.info`, its command line asked for."""
+
+    def __init__(self, pid, cmdline, vms_gb):
+        self.pid, self._cmd, self.vms = pid, cmdline, vms_gb
+
+    def children(self, recursive=False):
+        return []
+
+    def cmdline(self):
+        return self._cmd
+
+    def memory_info(self):
+        return SimpleNamespace(vms=int(self.vms * 2**30))
+
+
+def test_the_ball_state_has_the_stage_of_its_whole_tree(monkeypatch):
+    import psutil
+
+    bridge = FakeProc(12, ['python', '-m', 'pitchiq.balltrack.ball17', '_bridge', 'wbt1'], 3.0)
+    mk3d = NoInfoProc(13, ['python', '-m', 'pitchiq.balltrack.evaluation.mk3d', 'v17', 'wbt1'], 5.0)
+    ball = FakeProc(11, ['python', '-m', 'pitchiq.balltrack.ball17', 'wbt'], 2.0, [bridge, mk3d])
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: [ball, bridge])
+    found, gb, stage = mapsched.ball_state()
+    assert found and gb == pytest.approx(10.0) and stage == 'bridges+3d'
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: [FakeProc(1, ['notepad'], 9.0)])
+    assert mapsched.ball_state() == (False, 0.0, None)
+
+
+def model(**kw):
+    return mapsched.BallModel(12.5, note=lambda s: None, **kw)
+
+
+def test_in_an_early_stage_the_reserve_is_what_the_next_half_hour_can_hold_less_what_is_held():
+    m = model()
+    # cache: tcache, fits (7.5) and bridges (5.5) can start within 30 min, the 12.5 GB stage cannot
+    assert m.reserve(0.0, 3.0, 'cache') == pytest.approx(7.5 + 1.0 - 3.0)
+    assert m.reserve(10.0, 20.0, 'cache') == 0.0  # holding more than that: nothing left to keep
+
+
+def test_the_reserve_rises_to_the_whole_peak_before_the_big_stage_can_start():
+    # fits lasts 0.6 x 2290 = 1374 s at least and bridges 1189 s: the 12.5 GB stage is out of reach of
+    # 30 min until fits has run 1374 + 1189 - 1800 = 763 s
+    m2 = model()
+    m2.reserve(0.0, 1.0, 'cache')
+    m2.reserve(5.0, 7.0, 'fits')  # seen to begin at 5
+    assert m2.reserve(100.0, 7.0, 'fits') == pytest.approx(
+        8.5 - 7.0
+    )  # 1.5 GB: nothing bigger in reach
+    assert m2.reserve(900.0, 7.0, 'fits') == pytest.approx(
+        12.5 - 7.0
+    )  # now the 12.5 GB stage is in reach
+
+
+def test_a_stage_whose_start_was_not_seen_may_end_at_once_so_the_next_ones_count():
+    m = model()
+    # first sight is already in fits: it may be about to end, bridges and then bridges+3d follow
+    assert m.reserve(0.0, 7.0, 'fits') == pytest.approx(12.5 - 7.0)
+    # the same for a stage whose start was seen, 10 s in: the time left is long, nothing big is in reach
+    s = model()
+    s.reserve(0.0, 1.0, 'cache')
+    assert s.reserve(10.0, 7.0, 'fits') < 12.5 - 7.0
+
+
+def test_a_shorter_game_makes_the_stages_shorter_and_the_reserve_larger():
+    m = model(
+        scale=0.4
+    )  # a 40 % game: bridges+3d can start within 30 min even from the cache stage
+    assert m.reserve(0.0, 3.0, 'cache') == pytest.approx(12.5 - 3.0)
+
+
+def test_when_the_stage_is_not_known_the_whole_peak_less_what_is_held_is_kept():
+    m = model()
+    assert m.reserve(0.0, 3.0, None) == pytest.approx(9.5)
+    assert m.reserve(0.0, 3.0, 'warming up') == pytest.approx(9.5)
+
+
+def test_a_ball_that_holds_more_than_its_stage_should_makes_the_whole_peak_the_reserve_from_then_on():
+    notes = []
+    m = mapsched.BallModel(12.5, note=notes.append)
+    assert m.reserve(0.0, 6.0, 'cache') < 12.5 - 6.0  # 6 GB in cache: as assumed
+    # fits is assumed 7.5 GB; 8.8 GB is over the 10 % + 0.5 GB allowance
+    assert m.reserve(1.0, 8.8, 'fits') == pytest.approx(12.5 - 8.8)
+    assert len(notes) == 1 and 'whole' in notes[0]
+    assert m.reserve(2.0, 1.0, 'cache') == pytest.approx(11.5)  # stays distrusted
+    assert len(notes) == 1  # said once
+
+
+def test_the_reserve_is_never_more_than_the_whole_peak_less_what_is_held():
+    m = mapsched.BallModel(5.0, note=lambda s: None)  # a configured peak under the table's holds
+    assert m.reserve(0.0, 1.0, 'fits') == pytest.approx(4.0)
+    assert m.reserve(0.0, 6.0, 'fits') == 0.0
+
+
+def test_the_balls_reserve_uses_the_model_only_when_it_is_given_one_and_the_stage_is_read():
+    from pitchiq.experiments import wholemap
+
+    clock, state = Clock(), [(True, 3.0, 'cache')]
+    r = wholemap.ball_reserve(12.5, 0.0, read=lambda: state[0], clock=clock, model=model())
+    assert r() == pytest.approx(5.5) and r.last() == pytest.approx(5.5)
+    state[0] = (True, 3.0)  # a reader that gives no stage: the whole peak
+    clock.t = 20
+    assert r() == pytest.approx(9.5)
+    old = wholemap.ball_reserve(12.5, 0.0, read=lambda: (True, 3.0, 'cache'), clock=Clock())
+    assert old() == pytest.approx(9.5)  # no model: the old rule, whatever the stage
+    gone = Clock()
+    g = wholemap.ball_reserve(12.5, 0.0, read=lambda: (False, 0.0, None), clock=gone, model=model())
+    gone.t = 500
+    assert g() == 0.0  # not there long past the wait: nothing, stage or not
+
+
+def test_the_default_pool_retires_idle_workers_under_4_gb():
+    assert Policy().low_gb == 4.0
+
+
+# -- the memory trace -----------------------------------------------------------------------------------
+
+
+def test_a_trace_row_has_free_commit_ram_the_stage_and_its_commit_the_workers_and_the_reserve():
+    row = mapsched.trace_row(
+        workers=lambda: 3, reserve=lambda: 5.5, state=lambda: (True, 6.25, 'fits'),
+        free=lambda: 11.5, ram=lambda: 7.75,
+    )  # fmt: skip
+    cols = row.split(',')
+    assert len(cols) == len(mapsched.TRACE_HEADER.split(','))
+    assert cols[1:] == ['11.50', '7.75', '1', 'fits', '6.25', '3', '5.50']
+    idle = mapsched.trace_row(state=lambda: (False, 0.0, None), free=lambda: 20.0, ram=lambda: 9.0)
+    assert idle.split(',')[1:] == ['20.00', '9.00', '0', '', '', '', '']  # no ball, no pool: blanks
+
+
+def test_the_trace_loop_writes_a_header_and_a_row_each_time_and_stops_when_told(tmp_path):
+    import threading
+
+    path, stop, n = tmp_path / 'memtrace.csv', threading.Event(), [0]
+
+    def state():
+        n[0] += 1
+        if n[0] == 2:
+            raise RuntimeError('a reading failed')  # skipped, never raised
+        if n[0] == 4:
+            stop.set()
+        return True, 1.0, 'cache'
+
+    th = threading.Thread(
+        target=mapsched.trace_loop, args=(path, stop, 0.01),
+        kwargs=dict(state=state, free=lambda: 9.0, ram=lambda: 5.0), daemon=True,
+    )  # fmt: skip
+    th.start()
+    th.join(10)
+    assert not th.is_alive()
+    lines = path.read_text().splitlines()
+    assert lines[0] == mapsched.TRACE_HEADER and len(lines) == 4  # header + 3 good rows, 1 skipped
+    again = threading.Event()
+    again.set()
+    mapsched.trace_loop(
+        path, again, 0.01, state=lambda: (False, 0.0, None), free=lambda: 1.0, ram=lambda: 1.0
+    )
+    assert (
+        path.read_text().splitlines().count(mapsched.TRACE_HEADER) == 1
+    )  # appended, no second header
+
+
+# -- the feature copy built in pieces -----------------------------------------------------------------
+
+
+@pytest.fixture
+def feats(monkeypatch, tmp_path):
+    from pitchiq.experiments import player_lab
+
+    arr = np.random.default_rng(1).normal(size=(500, 64)).astype(np.float16)
+    paths = {'feat': tmp_path / 'zz1_feat.npz'}
+    np.savez_compressed(paths['feat'], feat=arr)
+    monkeypatch.setattr(player_lab, '_paths', lambda tag: paths)
+    return arr, paths['feat'], player_lab.feature_map_path('zz1')
+
+
+def test_the_feature_copy_built_in_pieces_holds_the_same_array_as_the_old_build(feats, wm):
+    arr, npz, raw = feats
+    assert wm.build_feature_cache('zz1', piece=1000) == raw  # many small pieces
+    got = np.load(raw, mmap_mode='r')
+    assert got.dtype == np.float16 and np.array_equal(got, arr)
+    old = raw.with_name('old.npy')
+    np.save(old, np.load(npz)['feat'])  # what player_lab.feature_cache writes
+    assert raw.read_bytes() == old.read_bytes()
+    assert not raw.with_name(raw.stem + '.part.npy').exists()
+
+
+def test_a_current_feature_copy_is_left_alone_and_a_half_without_features_has_none(feats, wm):
+    arr, npz, raw = feats
+    raw.write_bytes(b'already here')
+    import os
+
+    os.utime(raw, (npz.stat().st_mtime + 5,) * 2)
+    assert wm.build_feature_cache('zz1') == raw and raw.read_bytes() == b'already here'
+    npz.unlink()
+    raw.unlink()
+    assert wm.build_feature_cache('zz1') is None
+
+
+def test_a_stop_while_the_copy_is_written_leaves_no_copy_to_be_mistaken_for_one(
+    feats, wm, monkeypatch
+):
+    arr, npz, raw = feats
+
+    def die(src, dst, n):
+        dst.write(b'\x93NUMPY half')
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(wm.shutil, 'copyfileobj', die)
+    with pytest.raises(KeyboardInterrupt):
+        wm.build_feature_cache('zz1')
+    assert list(raw.parent.glob('*.npy')) == [] and not raw.exists()
+
+
+def test_a_copy_that_comes_out_short_is_not_kept(feats, wm, monkeypatch):
+    arr, npz, raw = feats
+    monkeypatch.setattr(wm.shutil, 'copyfileobj', lambda s, d, n: d.write(b'short'))
+    with pytest.raises(OSError):
+        wm.build_feature_cache('zz1')
+    assert list(raw.parent.glob('*.npy')) == []
+
+
+def test_a_features_file_without_the_member_is_left_to_the_old_build(feats, wm):
+    arr, npz, raw = feats
+    np.savez_compressed(npz, other=arr)
+    assert wm.build_feature_cache('zz1') is None and not raw.exists()
+
+
+def test_the_wait_before_a_copy_is_the_small_build_not_the_whole_array(wm):
+    assert wm.cache_wait(Policy()) == (0.5 + 4.0, 0.5 + 1.0)
+    assert wm.STREAM_CACHE_GB < 1.0 < wm.FEATURE_CACHE_GB
+
+
+# -- a finished map older than what it was made from; a worker that died idle -----------------------------
+
+
+def test_a_map_older_than_its_detections_features_or_camera_is_not_a_finished_one(wm, tmp_path):
+    import os
+
+    good = wm._write(
+        'zz1', parts_for(SPANS), 0, 600, 30.0, 0, 600, time.time(), tmp_path, atomic=True
+    )
+    t = good.stat().st_mtime
+    older, newer = tmp_path / 'dets.npz', tmp_path / 'cam.npz'
+    older.write_bytes(b'x')
+    newer.write_bytes(b'x')
+    os.utime(older, (t - 100,) * 2)
+    os.utime(newer, (t + 100,) * 2)
+    assert wm._complete(good, SPANS, [older])
+    assert not wm._complete(good, SPANS, [older, newer])  # one input rewritten since
+    assert wm._complete(good, SPANS)  # no inputs named: as before
+
+
+def test_a_pool_remaps_a_half_whose_inputs_are_newer_than_its_map(dyn, wm, monkeypatch):
+    import os
+
+    go, events, out = dyn
+    go()
+    InProcessWorker.ran = []
+    dets = out / 'zz1_dets.npz'
+    dets.write_bytes(b'x')
+    monkeypatch.setattr(wm, '_inputs', lambda tag: [dets] if tag == 'zz1' else [])
+    os.utime(dets, (time.time() + 60,) * 2)  # the detections were rewritten after the map
+    go()
+    assert {t[0] for t in InProcessWorker.ran} == {'zz1'}  # zz1 again, zz2 left alone
+
+
+def test_a_worker_that_died_while_idle_is_a_death_not_a_crash_of_the_pool(wm):
+    class Gone:
+        def send(self, m):
+            raise BrokenPipeError('the pipe is closed')
+
+    w = object.__new__(wm._ProcWorker)
+    w.conn, w.broken = Gone(), False
+    w.start_task(('zz1', 0, 200))  # does not raise
+    assert w.poll() == ('dead', None)
+    s, clock, born, log = make([('zz1', 0, 200)], lambda t: 60.0)
+    clock.t = 1
+    s.step()
+    born[0].poll = lambda: ('dead', None)
+    clock.t = 2
+    s.step()
+    assert (
+        s.deaths == 1 and 'died' in log[-1]
+    )  # the scheduler's own handling of the 'dead' it gives
+
+
+# -- run_dynamic with the stage model and the trace ----------------------------------------------------
+
+
+def test_the_pool_waits_for_the_small_copy_build_then_builds_it_in_pieces(dyn, wm, monkeypatch):
+    from pitchiq import mapsched as ms
+
+    go, events, out = dyn
+    monkeypatch.setattr(
+        ms, 'wait_for_room', lambda need, least, *a, **k: events.append(('wait', need, least))
+    )
+    monkeypatch.setattr(
+        wm, 'build_feature_cache', lambda tag: events.append(('pieces', tag)) or tag
+    )
+    go()
+    kinds = [e[0] for e in events if e[0] != 'camera']
+    assert kinds == ['wait', 'pieces', 'cache', 'wait', 'pieces', 'cache']
+    assert events[[e[0] for e in events].index('wait')][1:] == (4.5, 1.5)
+
+
+def test_a_copy_that_cannot_be_built_in_pieces_waits_for_the_whole_array_and_builds_it_the_old_way(
+    dyn, wm, monkeypatch
+):
+    from pitchiq import mapsched as ms
+
+    go, events, out = dyn
+    monkeypatch.setattr(
+        ms, 'wait_for_room', lambda need, least, *a, **k: events.append(('wait', need, least))
+    )
+    monkeypatch.setattr(wm, 'build_feature_cache', lambda tag: None)
+    go(('zz1',))
+    waits = [e[1:] for e in events if e[0] == 'wait']
+    assert waits == [(4.5, 1.5), (9.0, 6.0)] and ('cache', 'zz1') in events
+
+
+def test_the_pools_reserve_follows_the_balls_stage_it_reads(dyn, wm, monkeypatch):
+    from pitchiq import mapsched as ms
+
+    go, events, out = dyn
+    seen = []
+    monkeypatch.setattr(ms, 'ball_state', lambda: (True, 3.0, 'cache'))
+    monkeypatch.setattr(wm, '_cache_needed', lambda tag: False)
+    monkeypatch.setattr(  # a game as long as wbt: the stage seconds count in full
+        wm, '_plan', lambda tag, win_s, lo, hi: (0, 169802, 30.0, 0, 169802, SPANS)
+    )
+
+    class Spy(ms.Scheduler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            seen.append(self.reserve_gb)
+
+    monkeypatch.setattr(ms, 'Scheduler', Spy)
+    go(('zz1',), ball_peak_gb=12.5)
+    assert seen[0]() == pytest.approx(7.5 + 1.0 - 3.0)  # cache stage: less than the whole 9.5
+
+
+def test_with_a_run_log_the_pool_writes_a_memory_trace_beside_it_and_without_none(
+    dyn, wm, monkeypatch, tmp_path
+):
+    from pitchiq import mapsched as ms
+
+    go, events, out = dyn
+    monkeypatch.setattr(ms, 'ball_state', lambda: (True, 4.0, 'fits'))
+    monkeypatch.setattr(wm, '_cache_needed', lambda tag: False)
+    log = tmp_path / 'logs' / 'run.log'
+    log.parent.mkdir()
+    go(('zz1',), run_log=log)
+    rows = (log.parent / 'memtrace.csv').read_text().splitlines()
+    assert rows[0] == ms.TRACE_HEADER and rows[1].split(',')[3:5] == ['1', 'fits']
+    InProcessWorker.ran = []
+    (out / 'zz1.npz').unlink()
+    go(('zz1',))  # no run log: no trace
+    assert not any(p.name == 'memtrace.csv' for p in out.iterdir())
+
+
+def test_the_stage_seconds_are_scaled_by_the_frames_of_the_game_being_mapped(dyn, wm, monkeypatch):
+    from pitchiq import mapsched as ms
+
+    go, events, out = dyn
+    seen = []
+    monkeypatch.setattr(ms, 'ball_state', lambda: (True, 3.0, 'cache'))
+    monkeypatch.setattr(wm, '_cache_needed', lambda tag: False)
+    # a game 40 % as long as wbt: bridges+3d can start within 30 min even from the cache stage
+    frames = int(0.4 * ms.BALL_REF_FRAMES)
+    monkeypatch.setattr(wm, '_plan', lambda tag, win_s, lo, hi: (0, frames, 30.0, 0, frames, SPANS))
+
+    class Spy(ms.Scheduler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            seen.append(self.reserve_gb)
+
+    monkeypatch.setattr(ms, 'Scheduler', Spy)
+    go(('zz1',), ball_peak_gb=12.5)
+    assert seen[0]() == pytest.approx(12.5 - 3.0)

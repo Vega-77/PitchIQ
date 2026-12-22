@@ -57,7 +57,8 @@ Environment it reads:
 - `PIQ_MAP_DYNAMIC=1`: one pool of map processes for both halves that follows free commit
   (section 4). Off by default.
 - `PIQ_BALL_PEAK_GB`: the ball step's peak commit the dynamic pool keeps free while it runs
-  (default 12.5, measured on wbt and wbr).
+  (default 12.5, measured on wbt and wbr). It is the most the pool ever keeps; the ball's stage
+  can make it less (section 4).
 - `PIQ_SITE`: site URL for pin links.
 - `PIQ_HALF_WORKERS`: ball detector processes in the pass (default 12).
 
@@ -325,21 +326,43 @@ pitchiq.experiments.wholemap <tag1> <tag2> --dynamic --procs 8 --ball-reserve-gb
 each half's file is written as soon as its last window is in, to `<tag>.part.npz` and then
 renamed, so a stop or a full disk never leaves a half-written `<tag>.npz`. A half whose file is
 already complete (it opens and holds the same windows) is not mapped again, so a stopped run
-resumes with the half that is not done. Before any process starts, each half's 4.9 GB unpacked
-feature copy (`<tag>_feat.npy`, if it is missing or old) is built one half at a time, each
-only when free commit less the ball's reserve covers 9 GB (6 GB after 30 min). Every 3 s the scheduler reads the system's free commit
+resumes with the half that is not done. A finished map is also not taken when it is older than
+the half's detections, features or camera file. Before any process starts, each half's unpacked
+feature copy (`<tag>_feat.npy`, if it is missing or old) is built one half at a time. The copy is
+needed before the first process: without it every process decompresses the whole 4.7 GB itself
+(the 2026-11-19 out-of-memory). It is built by copying `feat.npy` out of `<tag>_feat.npz` 16 MB
+at a time (`wholemap.build_feature_cache`; same float16s, written to `.part.npy` and renamed),
+which needs about 0.5 GB (assumed) and not the 4.9 GB the old build held, so it waits only for
+4.5 GB of room (1.5 GB after 30 min), the reserve counted. A copy that is current is reused (the
+map step deletes it only after the maps). A file without the member falls back to the old build
+and its 9 GB (6 GB after 30 min). Every 3 s the scheduler reads the system's free commit
 (`GlobalMemoryStatusEx`, the `FreeVirtualMemory` of `Win32_OperatingSystem`; not free RAM)
 and:
 - starts one more process only if free commit less the ball's reserve and less 2.3 GB for each
   process started in the last 90 s covers 2.3 GB more plus 4 GB left over (2.3 GB is the
   largest measured commit of one added process: 1.8-2.3 GB, wbt and wbr run.log; the old
   `MAP_GB` assumed 3.0);
-- keeps the ball's reserve only while the ball runs: `PIQ_BALL_PEAK_GB` (12.5) less what the
-  `pitchiq.balltrack.ball17` process tree holds now (each process counted once; ball17's
-  `_fit` and `_bridge` children name ball17 in their own command line), the whole peak until
-  that process is first seen (at most 3 min), nothing once it is gone;
+- keeps the ball's reserve only while the ball runs: what the `pitchiq.balltrack.ball17` process
+  tree holds now (each process counted once; ball17's `_fit` and `_bridge` children name ball17
+  in their own command line) is taken off the reserve, which is the whole peak until that process
+  is first seen (at most 3 min) and nothing once it is gone. While it runs, the reserve follows the
+  ball's stage (`mapsched.BallModel`, table `BALL_STAGES`): the most the ball can hold within
+  30 min, plus 1 GB, less what it holds now. The stage is read from the command lines of the
+  ball's tree: `cache.py` / `tcache.py` (crop caches), `ball17 _fit`, `hko.py`, `replay.py`
+  (fits), `ball17 _bridge` (bridges), `mk3d` (3D); bridges and 3D together are the 12.5 GB
+  stage. The table holds only the *measured* 12.5 GB peak, the stage lengths from wbt's
+  `ball17/log.txt` (bridges' length is an estimate) and *assumed* holds for the others (cache 6,
+  tcache 6, fits 7.5, bridges 5.5, 3D 9 GB: nobody logged commit by stage). So it is used only
+  as far as it can be trusted: a stage can start no sooner than 0.6 of its predecessors' typical
+  lengths (scaled by the game's frames against wbt's 169 802), a stage whose beginning was not seen
+  counts as ending at once; and the whole peak less what is held is kept when the stage cannot be
+  told (its own process alone, an unknown command line), or when the ball holds more than its
+  stage's assumed hold (10 % + 0.5 GB), after which the table is distrusted for the run (said once
+  in `run.log`). Only lower bounds on time are used, so a stage that runs longer than expected
+  cannot make the reserve small;
 - lets a process that has finished a window go, instead of giving it the next, when less than
-  2 GB is free (one process always stays);
+  4 GB is free (one process always stays; 2 GB until 2026-12-22, which left ~2 GB when a ball
+  stage jumped by 5);
 - puts a window back if its process dies (a `MemoryError` in a window makes its process exit,
   so it counts as a death), starts nothing for 5 min, a pool with no process left included,
   stops the run if one window kills 3 processes, and fails at once on a Python error in a window;
@@ -348,7 +371,11 @@ and:
   up to 2.3 GB; under that the PC would be left at zero). With less it keeps waiting and says
   so in `run.log` every 10 min (`--run-log`), until room comes.
 It logs every start and retirement (to `run.log` too) and, at the end, the most processes and
-the least free commit seen. Same arrays as the fixed pool; process_match passes `--procs` as the most, so a
+the least free commit seen. With `--run-log` it also writes `memtrace.csv` next to it, a line
+every 30 s: time, free commit, free RAM, whether the ball step runs, its stage and commit, the
+map processes, and the ball reserve last used. `PitchIQ-data/orchestrator/speed/memtrace.py` writes
+the same columns beside any run (normal or dynamic, reads only, ends with the run). The first
+real run's trace replaces the assumed holds in `BALL_STAGES`. Same arrays as the fixed pool; process_match passes `--procs` as the most, so a
 map that ran out of memory still retries with half. Off, `map_one` runs one half at a time
 as before.
 
