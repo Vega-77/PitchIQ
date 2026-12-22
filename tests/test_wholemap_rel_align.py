@@ -1,4 +1,4 @@
-"""PIQ_MAP_REL_ALIGN: the whole-half map names the windows' teams by lightness against the grass."""
+"""PIQ_MAP_REL_ALIGN: the map names the windows' teams by lightness against the grass."""
 
 import numpy as np
 import pytest

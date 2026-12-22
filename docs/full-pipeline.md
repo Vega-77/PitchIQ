@@ -54,6 +54,7 @@ Environment it reads:
 - `PIQ_MAP_PROCS`: the most map processes (default 8; fewer when memory is short).
 - `PIQ_BALL_GB`: the memory the maps leave free for the ball step running beside them
   (default 6 GB, an estimate until a run's `peak` lines measure it).
+- `PIQ_MAP_PIECES=1`: the map also saves the joiner's fragments (`<tag>_frags.npz`, section 4). Off by default.
 - `PIQ_MAP_DYNAMIC=1`: one pool of map processes for both halves that follows free commit
   (section 4). Off by default.
 - `PIQ_BALL_PEAK_GB`: the ball step's peak commit the dynamic pool keeps free while it runs
@@ -319,6 +320,8 @@ and every process reads that one copy through the OS cache (`player_lab.feature_
 `process_match` removes the copy after the map. It also starts only as many processes
 (at most 8) as fit in the memory free then, at `MAP_GB` each, and says so in `run.log`.
 When `<tag>_feat.npz` is missing, it rebuilds it first (`player_lab features`, about 13 min).
+
+**Pieces for the joiner (`PIQ_MAP_PIECES=1`, off by default).** The map links each window with the call `idlink frags` would make again later (15.8 min and 6 GB a half), so with the switch on each window's linker pieces are kept too (`experiments/fragpieces.py`) and saved beside the map as `<tag>_frags.npz` (about 70 MB), stamped with a hash of the map's arrays. `idlink frags` uses them when the stamp matches its map, stops if they are another build's, and links again when there are none; off, the map writes what it always wrote. A half whose map is already complete is skipped by `process_match` and by `--dynamic` alike, except that `--dynamic` with the switch on maps it again for its pieces alone and leaves the map file untouched. So **a half that already has its map gets pieces only by hand**: `PIQ_MAP_PIECES=1 python -m pitchiq.experiments.wholemap <tag> --dynamic --procs N` (the half is linked and mapped again in full; the pieces are saved only if the windows give back the map on disk, else it says so and writes nothing). Switching `PIQ_MAP_PIECES` on for a `process_match` run does not do this: it skips a half whose map exists. Pieces left beside a map that was then made again (switch off, or other inputs) do not match it: `idlink frags` stops and names the file; delete it to link again. A window whose pieces fail is mapped as usual and the half gets no pieces file, so `idlink frags` links again. `idlink frags` also reads the camera from `pitch_registration/<tag>_camera.npz` now, and only where that is missing from the old `h3d_hyb90` file.
 
 **One pool that follows memory (`PIQ_MAP_DYNAMIC=1`, off by default).** `python -m
 pitchiq.experiments.wholemap <tag1> <tag2> --dynamic --procs 8 --ball-reserve-gb 12.5`

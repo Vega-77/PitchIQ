@@ -75,14 +75,16 @@ from pathlib import Path
 
 import numpy as np
 
+from pitchiq.experiments import fragpieces
+
 REPO = Path(__file__).resolve().parents[2]
 DATA = REPO.parent / 'PitchIQ-data'
 OUT = DATA / 'idlink'
 MAP = DATA / 'stats' / 'map'
 HG = REPO / 'pitchiq' / 'balltrack' / 'h3d_hyb90'
 HELD_OUT = {'nb2', 'pi1', 'wh1', 'co1', 'wb2'}
-ROLE = {'player': 0, 'keeper': 1, 'referee': 2, 'off': 3}
-SAMPLE = 3  # frames between kept positions (10 per second)
+ROLE = fragpieces.ROLE
+SAMPLE = fragpieces.SAMPLE  # frames between kept positions (10 per second)
 
 
 def _guard(tag, final):
@@ -99,97 +101,85 @@ def _video(tag):
     sys.path.insert(0, str(REPO))
 
 
-def frags(tag, final=False):
+def _camera(tag):
+    """(H, first frame, where it came from): the half's camera file first, which is what the map
+    reads, and only where that is missing the Hybrid 90 ball's `_smooth2.npz` (the same numbers on
+    every dev half, but new runs no longer write it)."""
+    from pitchiq.balltrack import camera
+
+    new = Path(camera.path(tag))
+    if new.exists():
+        src = new
+    elif (HG / f'{tag}_smooth2.npz').exists():
+        src = HG / f'{tag}_smooth2.npz'
+    else:
+        raise FileNotFoundError(f'{tag} has neither {new} nor {HG / f"{tag}_smooth2.npz"}')
+    with np.load(src) as z:
+        return z['H'], int(z['abs'][0]), src
+
+
+def frags(tag, final=False, map_dir=None, out_dir=None, name=None):
     """Every fragment of the half: team (the half's 0/1 after the map's swap, 2 unknown), role,
-    span, mean look, and its box and pitch position 10 times a second."""
+    span, mean look, and its box and pitch position 10 times a second.
+
+    When the map saved its pieces (PIQ_MAP_PIECES=1, `wholemap`, `<tag>_frags.npz` beside the
+    map) and they carry this map's stamp, the file is made from them and the half is not linked
+    again; pieces from another build of the map stop the step. With none, the half's windows are
+    linked again as before. `map_dir`, `out_dir`, `name` (the map file's stem): where to read and
+    write, for a map made elsewhere or of a few windows."""
     _guard(tag, final)
+    out_dir = Path(out_dir) if out_dir else OUT
+    map_path = Path(map_dir or MAP) / f'{name or tag}.npz'
     _video(tag)
+    mp = _from_pieces(tag, map_path, out_dir)
+    if mp:
+        return mp
     from pitchiq.experiments import player_lab
     from pitchiq.experiments.spotlab import _subset, linked
 
-    m = np.load(MAP / f'{tag}.npz')
+    m = np.load(map_path)
     wl, wh, swap = m['win_lo'], m['win_hi'], m['swap']
     L, W = float(m['length_m']), float(m['width_m'])
-    sm = np.load(HG / f'{tag}_smooth2.npz')
-    Hs, a0 = sm['H'], int(sm['abs'][0])
+    Hs, a0, src = _camera(tag)
+    print(f'{tag}: camera from {src}', flush=True)
     D = np.diag([L / 120, W / 80, 1.0])
     det, meta = player_lab.load_detections(tag)
     spans = [(int(a), int(b)) for a, b in zip(wl, wh)]
-    F = {
-        k: []
-        for k in ('win', 'pid', 'team', 'role', 'first', 'last', 'n_seen', 'feat', 'desc', 'off')
-    }
-    S = {k: [] for k in ('f', 'box', 'x', 'y')}
-    # the linker's pieces inside each fragment: span, look, and the join that started it
-    B = {k: [] for k in ('frag', 'first', 'last', 'n', 'feat', 'stage', 'cost')}
-    n = 0
+    wins = []
     for w, ((lo, hi), res) in enumerate(zip(spans, linked(tag, det, meta, spans))):
         sub = _subset(det, (det.frame >= lo) & (det.frame < hi))
-        by_start = {int(j[2]): (str(j[0]), float(j[3])) for j in res.joins}
-        for ident in res.identities:
-            ok = ~ident.interp
-            if ok.sum() < 3:
-                continue
-            team = {'team_a': 0, 'team_b': 1}.get(ident.team, 2)
-            if team < 2 and swap[w]:
-                team = 1 - team
-            rows = ident.rows[ok]
-            v = sub.feat[rows].astype(np.float64).mean(0)
-            idx = np.where(ok)[0]
-            idx = np.unique(np.r_[idx[::SAMPLE], idx[-1]])
-            fr, bx = ident.frames[idx].astype(int), ident.boxes[idx].astype(np.float32)
-            k = np.clip(fr - a0, 0, len(Hs) - 1)
-            feet = np.stack([(bx[:, 0] + bx[:, 2]) / 2, bx[:, 3], np.ones(len(bx))], 1)
-            g = np.einsum('ij,njk,nk->ni', D, Hs[k], feet)
-            xy = g[:, :2] / g[:, 2:3]
-            xy[(fr - a0 < 0) | (fr - a0 >= len(Hs))] = np.nan
-            F['win'].append(w)
-            F['pid'].append(int(ident.pid))
-            F['team'].append(team)
-            F['role'].append(ROLE.get(ident.role, 3))
-            F['first'].append(int(ident.frames[ok][0]))
-            F['last'].append(int(ident.frames[ok][-1]))
-            F['n_seen'].append(int(ok.sum()))
-            F['feat'].append(v / (np.linalg.norm(v) or 1))
-            F['desc'].append(np.nanmedian(sub.desc[rows], 0))
-            fo = ident.frames[ok]
-            cuts = list(ident.piece_first[1:]) + [int(fo[-1]) + 1]
-            f_lo = int(fo[0])
-            for k, (pc, f_hi) in enumerate(zip(ident.pieces, cuts)):
-                sel = (fo >= f_lo) & (fo < f_hi)
-                if sel.any():
-                    v = sub.feat[rows[sel]].astype(np.float64).mean(0)
-                    st, c = by_start.get(int(pc), ('?', np.nan)) if k else ('', np.nan)
-                    B['frag'].append(len(F['win']) - 1)
-                    B['first'].append(int(fo[sel][0]))
-                    B['last'].append(int(fo[sel][-1]))
-                    B['n'].append(int(sel.sum()))
-                    B['feat'].append((v / (np.linalg.norm(v) or 1)).astype(np.float16))
-                    B['stage'].append(st)
-                    B['cost'].append(c)
-                f_lo = f_hi
-            F['off'].append(n)
-            S['f'].append(fr)
-            S['box'].append(bx)
-            S['x'].append(xy[:, 0].astype(np.float32))
-            S['y'].append(xy[:, 1].astype(np.float32))
-            n += len(fr)
+        wins.append(fragpieces.window_pieces(res, sub, Hs, a0, D))
         print(f'window {w} {lo}..{hi}: {len(res.identities)} identities', flush=True)
     del det
-    F['off'].append(n)
-    OUT.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        OUT / f'frags_{tag}.npz',
-        **{k: np.asarray(v, np.float32 if k == 'feat' else None) for k, v in F.items()},
-        **{f's_{k}': np.concatenate(v) for k, v in S.items()},
-        **{f'b_{k}': np.asarray(v) for k, v in B.items()},
-        fps=float(m['fps']),
-        length_m=L,
-        width_m=W,
-        win_lo=wl,
-        win_hi=wh,
+    return _save_frags(tag, fragpieces.assemble(wins, swap, float(m['fps']), L, W, wl, wh), out_dir)
+
+
+def _save_frags(tag, arrays, out_dir):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f'frags_{tag}.npz'
+    np.savez(path, **arrays)
+    print(f'{len(arrays["win"])} fragments, {len(arrays["s_f"])} samples -> {path}', flush=True)
+    return path
+
+
+def _from_pieces(tag, map_path, out_dir):
+    """`frags_<tag>.npz` from the pieces the map saved, or None when it saved none (the half is
+    linked again). Pieces that are not this map's stop the step: they are never mixed in."""
+    from pitchiq.experiments import wholemap
+
+    state, why = fragpieces.check(map_path, wholemap._inputs(tag))
+    if state == 'absent':
+        print(f'{tag}: no pieces from the map ({why}): linking the half again', flush=True)
+        return None
+    if state == 'bad':
+        raise SystemExit(f'{tag}: {why}')
+    with np.load(fragpieces.pieces_path(map_path)) as z:
+        arrays = {k: z[k] for k in z.files if k not in (fragpieces.STAMP_KEY, 'pieces_version')}
+    print(
+        f'{tag}: pieces from the map ({fragpieces.pieces_path(map_path)}, stamp {why[:12]})',
+        flush=True,
     )
-    print(f'{len(F["win"])} fragments, {n} samples -> {OUT / f"frags_{tag}.npz"}', flush=True)
+    return _save_frags(tag, arrays, out_dir)
 
 
 def load_frags(tag):

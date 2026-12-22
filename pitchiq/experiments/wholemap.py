@@ -30,6 +30,14 @@ distance flipped whole windows (pi2: 3 of 16, every crop in them the wrong team)
 adds `kit_rel` (W, 2) to the table and is off by default: off, the table is byte-for-byte what
 it was.
 
+PIQ_MAP_PIECES=1 also saves what the player joiner (`experiments/idlink.py frags`) needs, so it need not link
+the half again: each window's linker pieces (`fragpieces.window_pieces`, taken from the result the map
+already holds), assembled into `<name>_frags.npz` beside the map and stamped with a hash of the map's own
+arrays (`fragpieces.map_stamp`). Off by default: off, nothing extra is computed, kept or written. A half whose
+map is already complete is left alone by the fixed pool's caller (process_match skips it); `--dynamic` with
+the switch on maps such a half again for its pieces only, and writes them only when the windows give back
+the very map on disk.
+
 Held out halves (nb2, pi1, wh1, co1, wb2) are refused without --final: they
 are scored once, at the end.
 """
@@ -65,6 +73,11 @@ REL_GAP_MIN = 8.0
 def rel_align() -> bool:
     """True when PIQ_MAP_REL_ALIGN=1 (off, as it always was, otherwise)."""
     return os.environ.get('PIQ_MAP_REL_ALIGN', '0') == '1'
+
+
+def pieces_on() -> bool:
+    """True when PIQ_MAP_PIECES=1 (off, as it always was, otherwise)."""
+    return os.environ.get('PIQ_MAP_PIECES', '0') == '1'
 
 
 def video_of(tag: str) -> str | None:
@@ -134,6 +147,20 @@ def _one(span):
         'A+B+C', dw, dict(meta, lo=lo, n=hi - lo), _W['proj'], _W['pitch']
     )[1]
     t1 = time.time()
+    pc = None
+    if pieces_on():  # before the map: `res` as the linker left it
+        from pitchiq.experiments import fragpieces
+
+        cam = _W['cam']
+        D = np.diag([cam.length_m / 120, cam.width_m / 80, 1.0])
+        try:
+            pc = fragpieces.window_pieces(res, dw, cam.H, int(cam.abs[0]), D)
+            pc['secs'] = time.time() - t1
+        except MemoryError:  # the PC was full: the scheduler's business, not the pieces'
+            raise
+        except Exception as e:  # the pieces are optional: this window's map goes on without them
+            print(f'  {lo}..{hi}: PIQ_MAP_PIECES: no pieces ({type(e).__name__}: {e})', flush=True)
+            pc = None
     td, _ = pitch_map(_W['cam'], res, lo, hi)
     cols = {k: [] for k in ('f', 'trk', 'x', 'y', 'seen', 'alpha', 'team', 'role', 'slot')}
     side = {0: [], 1: []}
@@ -176,8 +203,23 @@ def _one(span):
         role=np.asarray(cols['role'], np.int8),
         slot=np.asarray(cols['slot'], np.int16),
     )
-    done = (lo, hi, out, kit, side_x, n_seen, (t1 - t0, time.time() - t1))
-    return done + (rel,) if rel_align() else done
+    done = (
+        lo,
+        hi,
+        out,
+        kit,
+        side_x,
+        n_seen,
+        (t1 - t0, time.time() - t1 - (pc or {}).get('secs', 0)),
+    )
+    if rel_align():
+        done += (rel,)
+    return done + (pc,) if pc is not None else done
+
+
+def _pieces_of(part) -> dict | None:
+    """A window result's pieces (the last field, a dict), None when it carries none."""
+    return part[-1] if len(part) > 7 and isinstance(part[-1], dict) else None
 
 
 def _rel_trusted(rel: np.ndarray) -> bool:
@@ -289,15 +331,15 @@ def run(
     return _write(tag, parts, f0, f1, fps, lo, hi, t0, out)
 
 
-def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
-    """The half's table from its windows' results (in window order), saved. `atomic` (the
-    dynamic pool): written to `<name>.part.npz` and renamed, so a stop, a full disk or a restart
-    mid-write leaves no half-written `<name>.npz` for a later run to take as finished, and a
-    file already there (a broken one: a whole one is skipped before the map) is replaced."""
+def _join(parts):
+    """The half's dots and kits from its windows' results (in window order): (cols, kit, side_x,
+    rel, swap, side_ok), the windows' track numbers made unique and their teams lined up."""
     kit = np.stack([p[3] for p in parts])
     side_x = np.stack([p[4] for p in parts])
     rel = (
-        np.stack([p[7] for p in parts]) if rel_align() and all(len(p) > 7 for p in parts) else None
+        np.stack([p[7] for p in parts])
+        if rel_align() and all(len(p) > 7 and not isinstance(p[7], dict) for p in parts)
+        else None
     )
     swap, side_ok = align(kit, side_x, rel)
     cols = {}
@@ -310,12 +352,69 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
         for k, v_ in d.items():
             cols.setdefault(k, []).append(v_)
     cols = {k: np.concatenate(v_) for k, v_ in cols.items()}
+    return cols, kit, side_x, rel, swap, side_ok
+
+
+def _write_pieces(tag, parts, cols, kit, side_x, swap, side_ok, fps, rel, path, check=None):
+    """Save the half's pieces beside its map `path`, stamped with the map's arrays as they are (or
+    will be) saved. Never raises: a half whose pieces cannot be made still has its map, and a
+    pieces file left from an older map (its stamp would not match) is removed. `check`: the map
+    file that is already on disk, whose stamp must be the one the windows give (pieces only)."""
+    from pitchiq.experiments import fragpieces
+
+    pp = fragpieces.pieces_path(path)
+    try:
+        wins = [_pieces_of(p) for p in parts]
+        if any(w is None for w in wins):
+            raise ValueError('not every window carries its pieces')
+        table = _table(tag, cols, parts, kit, side_x, swap, side_ok, fps, rel)
+        stamp = fragpieces.map_stamp(table)
+        if check is not None:
+            with np.load(check) as z:
+                if fragpieces.map_stamp(z) != stamp:
+                    raise ValueError(
+                        f'{check} is not the map these windows make: the inputs changed'
+                    )
+        arrays = fragpieces.assemble(
+            wins, swap, fps, table['length_m'], table['width_m'], table['win_lo'], table['win_hi']
+        )
+        fragpieces.save(pp, arrays, stamp)
+    except Exception as e:  # the pieces are optional: the map goes on
+        pp.unlink(missing_ok=True)
+        print(f'{tag}: PIQ_MAP_PIECES: no pieces saved ({type(e).__name__}: {e})', flush=True)
+        return None
+    secs = sum(w.get('secs', 0.0) for w in wins)
+    print(f'{tag}: pieces {len(arrays["win"])} fragments, {secs:.0f} s -> {pp}', flush=True)
+    return pp
+
+
+def _write_pieces_only(tag, parts, f0, f1, fps, lo, hi, t0, out=None):
+    """The pieces of a half whose map is already complete: made from its windows' results,
+    saved only if they give back that map's own arrays; the map file is not touched."""
+    cols, kit, side_x, rel, swap, side_ok = _join(parts)
+    out = Path(out) if out else OUT
+    name = tag if (lo, hi) == (f0, f1) else f'{tag}_{lo}_{hi}'
+    path = out / f'{name}.npz'
+    saved = _write_pieces(tag, parts, cols, kit, side_x, swap, side_ok, fps, rel, path, check=path)
+    if saved:
+        print('%s: pieces only, %.0f s -> %s' % (tag, time.time() - t0, saved), flush=True)
+    return path
+
+
+def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
+    """The half's table from its windows' results (in window order), saved. `atomic` (the
+    dynamic pool): written to `<name>.part.npz` and renamed, so a stop, a full disk or a restart
+    mid-write leaves no half-written `<name>.npz` for a later run to take as finished, and a
+    file already there (a broken one: a whole one is skipped before the map) is replaced."""
+    cols, kit, side_x, rel, swap, side_ok = _join(parts)
     out = Path(out) if out else OUT
     out.mkdir(parents=True, exist_ok=True)
     name = tag if (lo, hi) == (f0, f1) else f'{tag}_{lo}_{hi}'
     path = out / f'{name}.npz'
     if out != OUT and path.exists() and not atomic:
         raise SystemExit(f'{path} exists: --out only writes new files')
+    if pieces_on():  # first: a stop after this leaves pieces whose map is not there to match
+        _write_pieces(tag, parts, cols, kit, side_x, swap, side_ok, fps, rel, path)
     target = path.with_name(path.stem + '.part.npz') if atomic else path
     try:
         if rel is None:
@@ -336,10 +435,10 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
     return path
 
 
-def _save(path, cols, parts, kit, side_x, swap, side_ok, fps, tag, rel=None):
+def _table(tag, cols, parts, kit, side_x, swap, side_ok, fps, rel=None):
+    """The arrays of the map's file, in the order they are saved."""
     extra = {} if rel is None else dict(kit_rel=rel)
-    np.savez_compressed(
-        path,
+    return dict(
         **cols,
         **extra,
         win_lo=np.array([p[0] for p in parts]),
@@ -353,6 +452,10 @@ def _save(path, cols, parts, kit, side_x, swap, side_ok, fps, tag, rel=None):
         length_m=float(_pitch_size(tag)[0]),
         width_m=float(_pitch_size(tag)[1]),
     )
+
+
+def _save(path, cols, parts, kit, side_x, swap, side_ok, fps, tag, rel=None):
+    np.savez_compressed(path, **_table(tag, cols, parts, kit, side_x, swap, side_ok, fps, rel))
 
 
 def _inputs(tag: str) -> list[Path]:
@@ -612,14 +715,25 @@ def run_dynamic(
     plans, paths = {}, {}
     t0 = time.time()
     todo = []
+    only_pieces = set()  # complete maps whose pieces are missing: mapped again for them alone
     for tag in tags:
         plans[tag] = _plan(tag, win_s, lo, hi)
         f0, f1, _, lo_, hi_, spans = plans[tag]
         print(tag, 'frames', lo_, hi_, len(spans), 'windows', flush=True)
         name = tag if (lo_, hi_) == (f0, f1) else f'{tag}_{lo_}_{hi_}'
         if _complete(outdir / f'{name}.npz', spans, _inputs(tag)):
-            print(f'{tag}: {outdir / (name + ".npz")} is complete: not mapped again', flush=True)
             paths[tag] = outdir / f'{name}.npz'
+            if pieces_on():
+                from pitchiq.experiments import fragpieces
+
+                state, why = fragpieces.check(paths[tag], _inputs(tag))
+            if pieces_on() and state != 'ok':
+                print(f'{tag}: {paths[tag]} is complete but has no pieces that fit it ({why}): '
+                      'mapped again for its pieces only, the map file is not touched', flush=True)  # fmt: skip
+                only_pieces.add(tag)
+                todo.append(tag)
+            else:
+                print(f'{tag}: {paths[tag]} is complete: not mapped again', flush=True)
         else:
             todo.append(tag)
     # The ball step's reserve follows its stage (mapsched.BallModel); the stage seconds are scaled by
@@ -645,14 +759,18 @@ def run_dynamic(
         )
         tracer.start()
     try:
-        return _run_dynamic_pool(todo, plans, paths, policy, free, reserve, say, outdir, t0, pool)
+        return _run_dynamic_pool(
+            todo, plans, paths, policy, free, reserve, say, outdir, t0, pool, only_pieces
+        )
     finally:
         stop_trace.set()
         if tracer:
             tracer.join(5)
 
 
-def _run_dynamic_pool(todo, plans, paths, policy, free, reserve, say, outdir, t0, pool):
+def _run_dynamic_pool(
+    todo, plans, paths, policy, free, reserve, say, outdir, t0, pool, only_pieces=frozenset()
+):
     import multiprocessing as mp
 
     from pitchiq import mapsched
@@ -684,9 +802,11 @@ def _run_dynamic_pool(todo, plans, paths, policy, free, reserve, say, outdir, t0
         got[tag][lo] = r
         if len(got[tag]) == len(plans[tag][5]):
             f0, f1, fps, lo_, hi_, spans = plans[tag]
-            paths[tag] = _write(
-                tag, [got[tag][a] for a, _ in spans], f0, f1, fps, lo_, hi_, t0, outdir, atomic=True
-            )
+            parts = [got[tag][a] for a, _ in spans]
+            if tag in only_pieces:
+                paths[tag] = _write_pieces_only(tag, parts, f0, f1, fps, lo_, hi_, t0, outdir)
+            else:
+                paths[tag] = _write(tag, parts, f0, f1, fps, lo_, hi_, t0, outdir, atomic=True)
 
     if tasks:
         ctx = mp.get_context('spawn')
