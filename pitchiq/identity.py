@@ -50,6 +50,12 @@ MAX_CHROMA_DISTANCE = 30.0
 # cannot cost anything on the fixtures chroma already handles.
 MAX_RELATIVE_L = 55.0
 
+# A cluster of fragments from both kits whose fragment majority and sightings majority are
+# different teams takes the sightings' team only when it holds this share of the known
+# sightings. Across four dev halves (wbt1, wbt2, wb1, pi2: 51 such clusters) the shares fall in
+# two groups with nothing between 0.72 and 0.77; below the line the figures are near even.
+CLEAR_SIGHTINGS_SHARE = 0.75
+
 # Clusters holding fewer sightings than this are noise, not people.
 MIN_CLUSTER_SIGHTINGS = 20
 
@@ -313,7 +319,14 @@ def _majority_team(known: list[tuple[str, int]]) -> str:
     fragments goes to the team with more sightings, and a tie in both is UNKNOWN: nothing
     here may depend on the order a set of team names happens to iterate in, which changes
     with every process (string hashes are randomised) and gave the same half different team
-    labels on different runs for 22 of 1776 clusters (wbt1)."""
+    labels on different runs for 22 of 1776 clusters (wbt1).
+
+    When the fragment majority and the sightings majority are different teams, the cluster
+    joined figures of both kits. A fragment's team is a vote of its own frames, so a
+    one-frame fragment is not the evidence a thousand-frame one is, and a player the
+    tracker split into many pieces is not more of a team for it. The team holding at least
+    `CLEAR_SIGHTINGS_SHARE` of the known sightings takes it; below that the evidence is
+    mixed (probably two players, one of each team, joined) and the cluster is UNKNOWN."""
     tally: dict[str, list[int]] = {}
     for team, sightings in known:
         entry = tally.setdefault(team, [0, 0])
@@ -322,9 +335,17 @@ def _majority_team(known: list[tuple[str, int]]) -> str:
     if not tally:
         return UNKNOWN
     ranked = sorted(tally.items(), key=lambda item: (-item[1][0], -item[1][1], item[0]))
-    if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
+    if len(ranked) == 1:
+        return ranked[0][0]
+    if ranked[0][1] == ranked[1][1]:
         return UNKNOWN
-    return ranked[0][0]
+    by_sightings = sorted(tally.items(), key=lambda item: (-item[1][1], item[0]))
+    if by_sightings[0][1][1] == by_sightings[1][1][1]:  # even sightings: no team has the evidence
+        return UNKNOWN
+    if by_sightings[0][0] == ranked[0][0]:
+        return ranked[0][0]
+    share = by_sightings[0][1][1] / sum(entry[1] for entry in tally.values())
+    return by_sightings[0][0] if share >= CLEAR_SIGHTINGS_SHARE else UNKNOWN
 
 
 def cluster_of_track(clusters: list[PlayerCluster]) -> dict[int, int]:

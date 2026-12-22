@@ -236,6 +236,40 @@ class TestMerging:
         clusters = merge_tracks(table(frames, {1: TEAM_A, 2: TEAM_B}), min_sightings=5)
         assert len(clusters) == 1 and clusters[0].team == UNKNOWN
 
+    def chained_cluster(self, teams_and_lengths):
+        """One cluster of fragments end to end on the spot, each (team, frames) long."""
+        parts, teams, start = [], {}, 0
+        for track_id, (team, count) in enumerate(teams_and_lengths, start=1):
+            parts.append(run_of(track_id, start, count, step=0.0))
+            teams[track_id] = team
+            start += count + 4
+        clusters = merge_tracks(table(combine(*parts), teams), min_sightings=5)
+        assert len(clusters) == 1
+        return clusters[0]
+
+    def test_a_team_with_nearly_all_the_sightings_beats_more_fragments(self):
+        """Two one-second scraps of team B beside 100 frames of team A: the scraps are two
+        votes only because the tracker cut them up, and a minute of one kit is not outvoted
+        by a second of the other. It was, before: the cluster went to the team with fewer
+        sightings (nine Woodbridge clusters, wbt1 and wbt2)."""
+        for long_team, scraps in ((TEAM_A, TEAM_B), (TEAM_B, TEAM_A)):
+            cluster = self.chained_cluster([(long_team, 100), (scraps, 10), (scraps, 10)])
+            assert cluster.team == long_team
+
+    def test_fragments_and_sightings_that_disagree_without_a_clear_share_are_unknown(self):
+        """60 frames of one kit against two fragments of the other: 30 each is 50% either way,
+        25 each is 55%. The evidence is mixed, and no team is a better answer than a wrong one."""
+        for long_team, scraps in ((TEAM_A, TEAM_B), (TEAM_B, TEAM_A)):
+            for scrap in (30, 25):
+                cluster = self.chained_cluster([(long_team, 60), (scraps, scrap), (scraps, scrap)])
+                assert cluster.team == UNKNOWN
+
+    def test_the_clear_share_is_where_the_unknown_turns_into_a_team(self):
+        just_under = self.chained_cluster([(TEAM_A, 74), (TEAM_B, 13), (TEAM_B, 13)])
+        at_it = self.chained_cluster([(TEAM_A, 75), (TEAM_B, 12), (TEAM_B, 13)])
+        assert just_under.team == UNKNOWN  # 74 of 100
+        assert at_it.team == TEAM_A  # 75 of 100
+
     def test_a_cluster_with_no_known_team_stays_unknown(self):
         clusters = merge_tracks(table(run_of(1, 0, 30)))
         assert clusters[0].team == UNKNOWN
