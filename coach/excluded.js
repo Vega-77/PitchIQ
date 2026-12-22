@@ -2,9 +2,9 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { roughDuration } from '../shared/report.js?v=167';
-import { byId, setText, plural } from '../shared/ui.js?v=167';
-import { activeCv } from './shell.js?v=167';
+import { roughDuration } from '../shared/report.js?v=168';
+import { byId, setText, plural } from '../shared/ui.js?v=168';
+import { activeCv } from './shell.js?v=168';
 
 // --------------------------------------------------- who was left out, and why
 //

@@ -11,7 +11,7 @@ missing export, and it has cost real debugging time more than once.
 
 This walks the whole frontend and stamps both:
 
-  * href/src attributes in the HTML pages,
+  * href/src attributes in the HTML pages, and the relative imports in their inline scripts,
   * relative import specifiers inside the ES modules themselves, and
   * `@import url('...')` inside the stylesheets (shared/app.css imports its
     parts from shared/styles/, and the same rule applies to a sheet).
@@ -35,6 +35,12 @@ PAGES = [
     'halftime/index.html',
     'calibrate/index.html',
     'about/index.html',
+]
+
+# Pages that are not served (tests/test_pages_workflow.py keeps PAGES to the site) but load the
+# site's own stylesheet and modules, so they go stale in the browser's cache the same way.
+DEV_PAGES = [
+    'tools/viewer-preview.html',
 ]
 
 MODULE_DIRS = [
@@ -61,10 +67,12 @@ CSS_IMPORT = re.compile(r"(@import\s+url\(\s*')(?!https?:|//)([^'?]+\.css)(?:\?v
 def stamp(version: int) -> int:
     changed = 0
 
-    for page in PAGES:
+    for page in PAGES + DEV_PAGES:
         path = ROOT / page
         text = path.read_text(encoding='utf-8')
         stamped = ASSET_REF.sub(rf'\1\2?v={version}\3', text)
+        # A page's own inline module imports (the preview page mounts the viewer from one).
+        stamped = IMPORT_SPEC.sub(rf'\1\2?v={version}\3', stamped)
         if stamped != text:
             path.write_text(stamped, encoding='utf-8')
             changed += 1

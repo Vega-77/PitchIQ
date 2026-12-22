@@ -101,6 +101,19 @@ describe('seasonGroups', () => {
         assert.match(note('defending'), /1 filmed match\b(?!es)/);
     });
 
+    test('a group of tiles on different counts says the range, true of every tile', () => {
+        // Touches in 3 matches, carries in 1: "estimated from 3" would sit over a Carries
+        // figure from one match.
+        const groups = report.seasonGroups([], totals({
+            cvMatches: 3, cvTouches: 83, cvCarries: 4,
+            matchesWith: { ...Object.fromEntries(HAVE.map((key) => [key, 0])), touches: 3, carries: 1 },
+        }));
+        const ball = groups.find((g) => g.id === 'ball');
+        assert.deepEqual(labels(ball), ['Touches', 'Carries']);
+        assert.match(ball.note, /Estimated from 1 to 3 filmed matches\./);
+        assert.doesNotMatch(ball.note, /Estimated from 3 filmed/);
+    });
+
     test('"Tackles won" is not printed as 0 when no match had tackles', () => {
         // Hidden is not zero. The bar hides tackles on most matches; a filmed
         // season whose tackles were all hidden has no tackle total to print.

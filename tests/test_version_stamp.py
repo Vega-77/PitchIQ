@@ -78,7 +78,7 @@ def _read(path: Path) -> str:
 
 
 def page_paths() -> list[Path]:
-    return [REPO / page for page in stamp_version.PAGES]
+    return [REPO / page for page in stamp_version.PAGES + stamp_version.DEV_PAGES]
 
 
 def module_paths() -> list[Path]:
@@ -111,6 +111,9 @@ def pages_on_disk() -> set[str]:
     for name in browser_dirs_on_disk():
         if (REPO / name / 'index.html').exists():
             found.add(f'{name}/index.html')
+    # Pages that are not served but load the site's own files, which go stale in the
+    # browser's cache like any other: the viewer preview in tools/ read ?v=156 at 167.
+    found.update(f'tools/{path.name}' for path in sorted((REPO / 'tools').glob('*.html')))
     return found
 
 
@@ -127,6 +130,8 @@ def references() -> list[tuple[str, str]]:
         for _quote, value in LOOSE_ASSET.findall(_read(path)):
             if _is_local_asset(value):
                 out.append((rel, value))
+        for _quote, value in LOOSE_SPEC.findall(_read(path)):  # an inline module's imports
+            out.append((rel, value))
     for path in module_paths():
         rel = path.relative_to(REPO).as_posix()
         for _quote, value in LOOSE_SPEC.findall(_read(path)):
@@ -185,7 +190,7 @@ class TestEveryReferenceIsStamped(unittest.TestCase):
 
 class TestTheStamperStillReachesEverything(unittest.TestCase):
     def test_the_page_list_matches_what_is_on_disk(self):
-        self.assertEqual(set(stamp_version.PAGES), pages_on_disk())
+        self.assertEqual(set(stamp_version.PAGES + stamp_version.DEV_PAGES), pages_on_disk())
 
     def test_the_module_directory_list_matches_what_is_on_disk(self):
         self.assertEqual(set(stamp_version.MODULE_DIRS), browser_dirs_on_disk())
@@ -236,17 +241,22 @@ class TestTheStamperStillReachesEverything(unittest.TestCase):
             seen = {m.group(2) for m in stamp_version.CSS_IMPORT.finditer(text)}
             self.assertEqual(loose - seen, set(), f'{rel}: stamper blind spot')
 
-    def test_no_page_imports_from_an_inline_module_script(self):
-        # The stamper walks .js files for imports and HTML only for attributes,
-        # so a relative import written inside <script type="module"> in a page
-        # is stamped by nothing at all.
+    def test_the_stamper_sees_every_import_a_pages_inline_module_makes(self):
+        # A relative import written inside <script type="module"> in a page is stamped by
+        # the page pass of the stamper, and by nothing else: quote style or a page missing
+        # from PAGES leaves it on yesterday's module (tools/viewer-preview.html did).
         inline = re.compile(r'<script[^>]*type="module"[^>]*>(.*?)</script>', re.S | re.I)
-        offenders = []
         for path in page_paths():
+            rel = path.relative_to(REPO).as_posix()
             for body in inline.findall(_read(path)):
-                if LOOSE_SPEC.search(body):
-                    offenders.append(path.relative_to(REPO).as_posix())
-        self.assertEqual(offenders, [], 'inline module import goes unstamped')
+                loose = {value.split('?')[0] for _q, value in LOOSE_SPEC.findall(body)}
+                seen = {m.group(2) for m in stamp_version.IMPORT_SPEC.finditer(body)}
+                self.assertEqual(loose - seen, set(), f'{rel}: stamper blind spot')
+
+    def test_a_page_outside_the_site_is_stamped_too(self):
+        # The dev preview loads the viewer and the stylesheet from the site's own tree.
+        self.assertIn('tools/viewer-preview.html', stamp_version.DEV_PAGES)
+        self.assertNotIn('tools/viewer-preview.html', stamp_version.PAGES)  # not the site's
 
 
 class TestTheStamperItself(unittest.TestCase):

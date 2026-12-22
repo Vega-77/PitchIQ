@@ -2,10 +2,10 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, count, passRate } from './report-format.js?v=167';
-import { knownMinutes } from './report-clock.js?v=167';
-import { distanceShown } from './report-bar.js?v=167';
-import { positionOf } from './report-positions.js?v=167';
+import { num, count, passRate } from './report-format.js?v=168';
+import { knownMinutes } from './report-clock.js?v=168';
+import { distanceShown } from './report-bar.js?v=168';
+import { positionOf } from './report-positions.js?v=168';
 
 // ------------------------------------------------ a player's season, grouped
 //
@@ -115,8 +115,9 @@ export function seasonGroups(reports, totals, options = {}) {
     if (!t.cvMatches) return groups;
 
     // Each tile says which figure it stands on (`matchesWith`'s key), and a group's note counts
-    // the matches that had one of its tiles' figures, not every filmed match: a group whose
-    // only tile was measured in one of three matches is not "estimated from 3".
+    // the matches that had that tile's figure, not every filmed match: a group whose only tile
+    // was measured in one of three matches is not "estimated from 3". Tiles of one group can
+    // stand on different counts, and then the note gives the range, which is true of each.
     const keys = new Map();
     const seen = (value, label, key) => {
         const row = { value, label, tone: 'is-muted', confidence: 'medium' };
@@ -124,8 +125,11 @@ export function seasonGroups(reports, totals, options = {}) {
         return row;
     };
     const over = (rows) => {
-        const n = Math.max(0, ...rows.map((row) => t.matchesWith?.[keys.get(row)] || 0));
-        return `Estimated from ${count(n, 'filmed match', 'filmed matches')}`;
+        const counts = rows.map((row) => t.matchesWith?.[keys.get(row)] || 0);
+        const most = Math.max(0, ...counts);
+        const least = counts.length ? Math.min(...counts) : 0;
+        const matches = count(most, 'filmed match', 'filmed matches');
+        return `Estimated from ${least < most ? `${least} to ` : ''}${matches}`;
     };
 
     // Each figure is drawn only when some match had it. A total of the matches that did
