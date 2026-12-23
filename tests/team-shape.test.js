@@ -270,3 +270,69 @@ describe('the words', () => {
         assert.equal(S.halfText(h), h.fewSentence);
     });
 });
+
+describe('the labels on the picture', () => {
+    const g = { width: 480, centreY: 222, pxPerM: 9.5, reachDepthM: 24, reachWidthM: 17, radiusPx: 57 };
+    const area = (label, depth, width) => ({ label, depth, width });
+    const boxOf = (p) => ({ x: p.labelX, y: p.labelY, w: String(p.area.label).length * 10 });
+    const touch = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < 18;
+    const apart = (placed) => placed.every((p, i) => placed.slice(i + 1).every((q) => !touch(boxOf(p), boxOf(q))));
+    const near = (placed) => placed.every((p) => Math.hypot(p.labelX - p.x, p.labelY - p.y) <= g.radiusPx);
+
+    test('two players at the same spot get two labels that do not touch, each on its own area', () => {
+        const placed = S.placeLabels([area('6', -11.2, -5.0), area('11', -11.2, -5.0)], g);
+        assert.equal(placed.length, 2);
+        assert.ok(apart(placed), JSON.stringify(placed));
+        assert.ok(near(placed));
+        // The first stays where it is; only the later one moves.
+        assert.deepEqual([placed[0].labelX, placed[0].labelY], [placed[0].x, placed[0].y]);
+    });
+
+    test('a crowded half keeps every label apart and near its area (the second half of a whole game)', () => {
+        // The second half's figures of the full-match report: depth, width, in metres.
+        const crowd = [
+            ['1', 5.2, -5.9], ['2', 0.4, 8.8], ['3', 7.0, -17.8], ['4', -3.5, 14.0], ['5', 7.0, -17.8],
+            ['6', -11.2, -5.0], ['7', -11.2, -5.0], ['8', -6.0, -3.2], ['9', -9.5, -9.1], ['10', 4.0, 3.0],
+            ['11', -11.2, -5.0],
+        ].map(([label, depth, width]) => area(label, depth, width));
+        const placed = S.placeLabels(crowd, g);
+        assert.ok(apart(placed), 'two labels touch');
+        assert.ok(near(placed), 'a label left its area');
+        assert.deepEqual(S.placeLabels(crowd, g), placed, 'the same half drew two ways');
+    });
+
+    test('names fit too, and nothing leaves the picture', () => {
+        const placed = S.placeLabels([area('Konstant.', 24, 17), area('Amir', 24, 17), area('4', -30, -20)], g);
+        assert.ok(apart(placed));
+        for (const p of placed) {
+            const w = String(p.area.label).length * 10;
+            assert.ok(p.labelX - w / 2 >= 0 && p.labelX + w / 2 <= g.width, p.area.label);
+        }
+    });
+
+    test('a lone area keeps its label on it', () => {
+        const [p] = S.placeLabels([area('7', 3, 4)], g);
+        assert.deepEqual([p.labelX, p.labelY], [p.x, p.y]);
+        assert.equal(p.x, 240 + 3 * 9.5);
+    });
+});
+
+describe('how the pictures are turned', () => {
+    const second = (figures) => ({ ...half(figures), half: 2, attacking_end: 'left' });
+
+    test('two pictures say both are turned so our team attacks to the right', () => {
+        const view = S.buildTeamShape(block(half(four), second(four)), linkAll, people);
+        assert.equal(view.turnNote, 'Both pictures are turned so that our team attacks to the right.');
+    });
+
+    test('one picture says so for the one, and a half with no picture is not counted', () => {
+        const one = S.buildTeamShape(block(half(four)), linkAll, people);
+        assert.equal(one.turnNote, 'The picture is turned so that our team attacks to the right.');
+        const mixed = S.buildTeamShape(block(half(four), second(four.slice(0, 2))), linkAll, people);
+        assert.equal(mixed.turnNote, 'The picture is turned so that our team attacks to the right.');
+        const none = S.buildTeamShape(block(half(four.slice(0, 2))), linkAll, people);
+        assert.equal(none.turnNote, null);
+        assert.equal(S.turnNote([]), null);
+        assert.equal(S.turnNote(undefined), null);
+    });
+});

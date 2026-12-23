@@ -623,6 +623,8 @@ button.tl-row {
 .link-goal-aside { margin: 0; font-size: 12px; }
 .link-goal .coverage-track { display: block; }
 .link-goal.is-ready .coverage-bar { background: var(--good); }
+.link-half-head { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--text-dim); }
+.link-half-head:first-child { margin-top: 0; }
 .link-minutes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .link-minutes:empty { display: none; }
 .link-overlap-note { flex-basis: 100%; margin: 0; font-size: 12px; }

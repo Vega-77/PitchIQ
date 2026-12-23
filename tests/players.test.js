@@ -1566,3 +1566,39 @@ describe('an answer map after the pipeline has been re-run', () => {
         assert.equal(s.byType.duel, undefined);
     });
 });
+
+describe('what the video followed a player for, out of what', () => {
+    test('minutesOf says the length of the footage when the report holds it', () => {
+        assert.equal(report.minutesOf(45.4, 5565), '45 of 93 min');
+        assert.equal(report.minutesOf(12, 2580), '12 of 43 min');
+    });
+
+    test('minutesOf says nothing about the length when it is unknown or cannot be right', () => {
+        for (const length of [null, undefined, 0, NaN, -5]) assert.equal(report.minutesOf(45.4, length), '45 min');
+        // Fewer minutes of footage than minutes followed: both cannot be true, so no "of".
+        assert.equal(report.minutesOf(45.4, 600), '45 min');
+    });
+
+    test('the player page note is out of the match length the report carries', () => {
+        assert.equal(report.followedNote({ cvMatchMinutes: 92.75, cvMinutesCovered: 45 }), 'of the 93 minutes of video');
+        assert.equal(report.followedNote({ cvMatchMinutes: 43, cvMinutesTracked: 20 }), 'of the 43 minutes of video');
+        // An older report, or one whose length was unknown: as it always said.
+        assert.equal(report.followedNote({ cvMinutesTracked: 20 }), 'of video');
+        assert.equal(report.followedNote({ cvMatchMinutes: null, cvMinutesTracked: 20 }), 'of video');
+        assert.equal(report.followedNote({ cvMatchMinutes: 0, cvMinutesTracked: 20 }), 'of video');
+        // A length shorter than the minutes followed is not a length.
+        assert.equal(report.followedNote({ cvMatchMinutes: 10, cvMinutesTracked: 20 }), 'of video');
+    });
+
+    test('the length travels on the report, null when the report did not say', () => {
+        const stats = report.cvStatsByPlayer([track(0)], { 0: ME })[ME];
+        const covered = report.trackedCoverage(30, [{ inS: 0, outS: 2700 }], {
+            window: { start_s: 0, end_s: 2700 }, matchEndS: 5400,
+        });
+        assert.equal(report.cvReportFields(stats, { ...covered, matchS: 2700 }).cvMatchMinutes, 45);
+        assert.equal(report.cvReportFields(stats, { ...covered, matchS: null }).cvMatchMinutes, null);
+        assert.equal(report.cvReportFields(stats, covered).cvMatchMinutes, null);
+        assert.equal(report.cvReportFields(stats).cvMatchMinutes, null);
+        assert.equal(report.cvReportFields(null).cvMatchMinutes, null);
+    });
+});

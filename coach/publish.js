@@ -2,13 +2,13 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { listMatches, publishReports } from '../shared/db.js?v=176';
-import { shotLedger } from '../shared/report.js?v=176';
-import { byId, toast } from '../shared/ui.js?v=176';
-import { state } from './shell.js?v=176';
-import { renderHero } from './season.js?v=176';
-import { renderMatchStatus } from './match.js?v=176';
-import { renderMatches } from './matches.js?v=176';
+import { listMatches, publishReports } from '../shared/db.js?v=177';
+import { shotLedger, reportLengthS } from '../shared/report.js?v=177';
+import { byId, toast } from '../shared/ui.js?v=177';
+import { state } from './shell.js?v=177';
+import { renderHero } from './season.js?v=177';
+import { renderMatchStatus } from './match.js?v=177';
+import { renderMatches } from './matches.js?v=177';
 
 export async function doPublish() {
     const button = byId('btn-publish');
@@ -48,6 +48,8 @@ export async function doPublish() {
                 // every player against the whole match and read as a tracker
                 // that lost everybody.
                 cvWindow: state.match.cv?.window,
+                // How long the footage is, for "followed for 45 of 93 minutes".
+                matchLengthS: reportLengthS(state.match.cv),
                 // What each stat may show on this match (session step 4.6): a
                 // stat hidden on the coach's page is not sent to a player.
                 matchStatBar: state.match.cv?.statBar,

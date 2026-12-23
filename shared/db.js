@@ -7,14 +7,14 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=176';
-import { EVENT_TYPES } from './events.js?v=176';
+import { db } from './firebase-init.js?v=177';
+import { EVENT_TYPES } from './events.js?v=177';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
-} from './report.js?v=176';
+} from './report.js?v=177';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -777,6 +777,8 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
         window: extra.cvWindow,
         clock: clockFromMatch(match),
         matchEndS: extra.matchEndS ?? null,
+        // The length of the footage the report covers; null when the report does not hold it.
+        lengthS: extra.matchLengthS ?? null,
     };
     const context = {
         matchId, match, team, score,
@@ -884,11 +886,14 @@ function playerReportDoc(player, linkedUid, context) {
 
         ...cvReportFields(
             cvByPlayer[player.id],
-            trackedCoverage(
-                cvByPlayer[player.id]?.minutes_tracked,
-                player.stints,
-                coverageContext,
-            ),
+            {
+                ...trackedCoverage(
+                    cvByPlayer[player.id]?.minutes_tracked,
+                    player.stints,
+                    coverageContext,
+                ),
+                matchS: coverageContext.lengthS,
+            },
             // The coach's body-part tags, so a player's own shot map
             // and xG say what the coach's screen says.
             cvShotRows,

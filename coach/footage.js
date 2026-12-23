@@ -3,16 +3,17 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { updateMatch, pushVideoToReports } from '../shared/db.js?v=176';
-import { nowIndex } from '../shared/timeline.js?v=176';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=176';
-import { clockMapNote, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=176';
-import { describeEvent, timelineTone } from '../shared/events.js?v=176';
-import { videoKind } from '../shared/video.js?v=176';
-import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=176';
-import { state, teamLabels } from './shell.js?v=176';
-import { clockAt, clockMap, renderReview } from './review.js?v=176';
-import { redrawRun } from './run.js?v=176';
+import { updateMatch, pushVideoToReports } from '../shared/db.js?v=177';
+import { nowIndex } from '../shared/timeline.js?v=177';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=177';
+import { clockMapNote, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=177';
+import { describeEvent, timelineTone } from '../shared/events.js?v=177';
+import { videoKind } from '../shared/video.js?v=177';
+import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=177';
+import { state, teamLabels } from './shell.js?v=177';
+import { clockAt, clockMap, renderReview } from './review.js?v=177';
+import { redrawRun } from './run.js?v=177';
+import { renderClusterMapping } from './mapping.js?v=177';
 
 // ------------------------------------------------------------- the match video
 //
@@ -348,6 +349,9 @@ export async function doSaveVideo() {
         // to seek — pasting the first link is exactly the moment that changes.
         renderTimeline(state.match.log || [], state.match.roster || []);
         renderClockMap();
+        // The linking note reads the saved second-half kick-off: "Save when the second half
+        // kicks off ..." is stale the moment it is saved, and the halves it lists may change.
+        renderClusterMapping();
         if (!byId('cv-review-block').classList.contains('hidden')) renderReview();
 
         // One message, after the write rather than before it. A link we will

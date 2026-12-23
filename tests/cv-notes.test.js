@@ -727,3 +727,32 @@ describe('whether the camera saw enough to support a verdict', () => {
     }
   });
 });
+
+describe('officials on a report made from the map', () => {
+    const notes = (q, o) => report.cvQualityNotes(q, o).join(' | ');
+
+    test('the map names its referees: they are in no figure, so nothing says counted', () => {
+        const said = notes({ flagged_officials: 272 }, { officialsFromMap: true });
+        assert.match(said, /272 tracks matching neither kit marked as referees on the map\. They belong to neither team and are in no player’s figures/);
+        assert.doesNotMatch(said, /still counted|goalkeeper/);
+        assert.match(notes({ flagged_officials: 1 }, { officialsFromMap: true }), /1 track matching neither kit marked/);
+    });
+
+    test('any other report keeps the older sentence, and a clean map run says nothing', () => {
+        assert.match(notes({ flagged_officials: 272 }, {}), /272 figures matching neither kit still counted/);
+        assert.match(notes({ flagged_officials: 272 }, { officialsFromMap: false }), /still counted/);
+        assert.doesNotMatch(notes({ flagged_officials: 0, live_share: 1 }, { officialsFromMap: true }), /neither kit/);
+    });
+
+    test('officialsFromMap is true only when every official is the map\'s', () => {
+        const map = { role: 'official', reason: 'the map (referee)' };
+        const old = { role: 'official', reason: 'moves like a player but matches neither kit' };
+        assert.equal(report.officialsFromMap([map, map]), true);
+        assert.equal(report.officialsFromMap([map, old]), false);
+        assert.equal(report.officialsFromMap([old]), false);
+        // Players and left-out tracks of the map do not make a report a map report by themselves.
+        assert.equal(report.officialsFromMap([{ role: 'player', reason: 'the map (player)' }]), false);
+        assert.equal(report.officialsFromMap([]), false);
+        assert.equal(report.officialsFromMap(undefined), false);
+    });
+});

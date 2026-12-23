@@ -2,9 +2,9 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { roughDuration } from '../shared/report.js?v=176';
-import { byId, setText, plural } from '../shared/ui.js?v=176';
-import { activeCv } from './shell.js?v=176';
+import { roughDuration, officialsFromMap } from '../shared/report.js?v=177';
+import { byId, setText, plural } from '../shared/ui.js?v=177';
+import { activeCv } from './shell.js?v=177';
 
 // --------------------------------------------------- who was left out, and why
 //
@@ -24,6 +24,10 @@ const ROLE_TEXT = {
     offfield: ['Left out', 'Nothing above counts this figure.'],
     official: ['Kept, but unsure', 'Counted in everything above.'],
 };
+
+// A referee the top-down map named (its reason starts "the map"). The map gives them no team,
+// and they are in no player's figures, so "counted" would be false for them.
+const MAP_REFEREE = ['Referee', 'On the map only: in no team’s or player’s figures.'];
 
 export function renderExcluded() {
     const section = byId('cv-excluded-block');
@@ -48,20 +52,25 @@ export function renderExcluded() {
     }
     section.classList.remove('hidden');
 
-    setText('cv-excluded-note', excludedNote(excluded, officials, notes.length));
+    setText('cv-excluded-note',
+        excludedNote(excluded, officials, notes.length, officialsFromMap(notes)));
 
     const host = byId('cv-excluded');
     host.innerHTML = '';
     for (const note of notes) host.append(excludedRow(note));
 }
 
-function excludedNote(excluded, officials, shown) {
+function excludedNote(excluded, officials, shown, fromMap = false) {
     const parts = [];
     if (excluded) {
         parts.push(`${plural(excluded, 'tracked figure')} left out of every `
             + 'number above — the pipeline judged them not to be playing.');
     }
-    if (officials) {
+    if (officials && fromMap) {
+        // The map named them, so nothing here is a guess between a referee and a keeper.
+        parts.push(`${plural(officials, 'track')} matching neither kit — marked as referees on `
+            + 'the map. They belong to neither team and are in no player’s figures.');
+    } else if (officials) {
         // The one that needs saying out loud. Without a calibration there is no
         // goalmouth to measure anyone against, so a referee and a goalkeeper
         // look identical on every feature available, and the pipeline keeps
@@ -79,7 +88,8 @@ function excludedNote(excluded, officials, shown) {
 }
 
 function excludedRow(note) {
-    const [badge, effect] = ROLE_TEXT[note.role] || ['Left out', ''];
+    const mapReferee = note.role === 'official' && String(note.reason || '').startsWith('the map');
+    const [badge, effect] = mapReferee ? MAP_REFEREE : ROLE_TEXT[note.role] || ['Left out', ''];
 
     const row = document.createElement('div');
     row.className = `list-item excluded-row is-${note.role}`;

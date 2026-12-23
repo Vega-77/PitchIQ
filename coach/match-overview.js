@@ -3,21 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=176';
-import { isSample } from '../shared/sample-report.js?v=176';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=177';
+import { isSample } from '../shared/sample-report.js?v=177';
 import {
-    cvQualityNotes, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
+    cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
-    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, figuresClashNote,
-} from '../shared/report.js?v=176';
-import { CARD_COLOURS } from '../shared/events.js?v=176';
-import { barRows } from '../shared/report-bar.js?v=176';
-import { mountRail } from '../shared/rail.js?v=176';
+    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, figuresClashNote, halfWarning,
+} from '../shared/report.js?v=177';
+import { CARD_COLOURS } from '../shared/events.js?v=177';
+import { barRows } from '../shared/report-bar.js?v=177';
+import { mountRail } from '../shared/rail.js?v=177';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=176';
-import { activeCv, state, teamLabels } from './shell.js?v=176';
+} from '../shared/ui.js?v=177';
+import { activeCv, state, teamLabels } from './shell.js?v=177';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.
@@ -302,7 +302,9 @@ export function redrawCvNote() {
  * two records disagree about, a window that ran through half-time.
  */
 function cvWarnings() {
-    const list = activeCv()?.warnings || [];
+    // A whole game's warnings start with their half's tag; the page says which half instead.
+    const source = activeCv()?.source;
+    const list = (activeCv()?.warnings || []).map((text) => halfWarning(text, source));
     if (!list.length) return null;
 
     const block = document.createElement('div');
@@ -389,6 +391,8 @@ function cvNoteBits(cv, quality) {
         // one side alone, and the caveat covers whichever side got one.
         keepers: (cv.keepers || []).length,
         reconciliation: cv.reconciliation,
+        // So the "neither kit" line says whether those figures are counted.
+        officialsFromMap: officialsFromMap(cv.participants),
         // Which half, and what decided it. Every pitch picture below this
         // banner is drawn from the answer, and a wrong one mirrors all of them
         // without changing how any of them look.

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure,
     NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves, pairOverlapS, overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN,
-    cvStatsByPlayer, cvReportFields, figuresClashNote, coveredMinutes,
+    cvStatsByPlayer, cvReportFields, figuresClashNote, coveredMinutes, halfIndexOf, halfWarning,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -635,4 +635,30 @@ test('overlap: adding a figure never lowers the minutes, and they stay between t
     const many = Array.from({ length: 15 }, (_, i) => ({ startS: i * 100, endS: i * 100 + 900, minutes: 4 }));
     const all = coveredMinutes(many);
     assert.ok(all >= 4 && all <= 60);
+});
+
+// ------------------------------------------------- listing figures under their half
+
+test('a figure is listed under the half it starts in, and one in the break goes with the half before', () => {
+    const ranges = [[0, 2580], [4020, 7005]];
+    const at = (first) => halfIndexOf(ranges, { first_seen_s: first });
+    assert.deepEqual([0, 100, 2579, 4020, 6000].map(at), [0, 0, 0, 1, 1]);
+    // Started in the break, or before the first half, or after the last: always an answer.
+    assert.deepEqual([3000, 3999, -50, 9000].map(at), [0, 0, 0, 1]);
+    assert.equal(halfIndexOf(ranges, {}), 0);
+});
+
+test('a whole game\'s warning names its half, and only a tag at the start of the sentence', () => {
+    const w = (text, source = 'ww1+ww2') => halfWarning(text, source);
+    assert.equal(w('ww1: a ball holder was identifiable in only 13% of frames'), 'First half: a ball holder was identifiable in only 13% of frames');
+    assert.equal(w('ww2: the ball was lost'), 'Second half: the ball was lost');
+    assert.equal(w('ww1+ww2 sentences look like ww1 here'), 'ww1+ww2 sentences look like ww1 here');
+    assert.equal(w('ww10: not a half tag'), 'ww10: not a half tag');
+    assert.equal(w('self-check (air): ball in the air ww1 13.3%, ww2 13.3%'), 'self-check (air): ball in the air ww1 13.3%, ww2 13.3%');
+    assert.equal(w('ww3: no such half'), 'ww3: no such half');
+    // One source: nothing was tagged, nothing is changed.
+    assert.equal(w('ww1: a sentence', 'ww1'), 'ww1: a sentence');
+    assert.equal(w('ww1: a sentence', null), 'ww1: a sentence');
+    assert.equal(w('ww1: a sentence', ''), 'ww1: a sentence');
+    assert.equal(halfWarning(undefined, 'ww1+ww2'), undefined);
 });

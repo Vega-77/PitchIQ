@@ -2,12 +2,12 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate } from './report-format.js?v=176';
-import { knownMinutes } from './report-clock.js?v=176';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=176';
-import { correctedShotMarks } from './report-shots.js?v=176';
-import { barPlayerFields } from './report-bar.js?v=176';
-import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=176';
+import { count, passRate } from './report-format.js?v=177';
+import { knownMinutes } from './report-clock.js?v=177';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=177';
+import { correctedShotMarks } from './report-shots.js?v=177';
+import { barPlayerFields } from './report-bar.js?v=177';
+import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=177';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -166,6 +166,31 @@ function coveredBy(figures) {
         minutes += Math.max(longest, Math.min(covered, (to - from) / 60));
     }
     return minutes;
+}
+
+/**
+ * "45 of 93 min": the minutes the video followed a player, out of the length of the footage the
+ * report holds (a whole game's two halves, or the one half; `reportLengthS`). Only "45 min" when
+ * the report does not say how long it is, or when the length is shorter than the minutes (the
+ * two cannot both be right, so nothing is claimed about it).
+ */
+export function minutesOf(minutes, lengthS) {
+    const whole = Number.isFinite(lengthS) && lengthS > 0 ? Math.round(lengthS / 60) : null;
+    const followed = Math.round(minutes);
+    return whole && whole >= followed ? `${followed} of ${whole} min` : `${followed} min`;
+}
+
+/**
+ * What a player's "Followed for 45′" is out of: "of the 93 minutes of video" when the report
+ * holds how long the footage is (`cvMatchMinutes`), else the plain "of video" and no length (a
+ * report published before the length was kept, or one that did not say).
+ */
+export function followedNote(report) {
+    const length = report?.cvMatchMinutes;
+    const followed = report?.cvMinutesCovered ?? report?.cvMinutesTracked;
+    const whole = Number.isFinite(length) && length > 0 ? Math.round(length) : null;
+    return whole && (!Number.isFinite(followed) || whole >= Math.round(followed))
+        ? `of the ${whole} minutes of video` : 'of video';
 }
 
 /** The sentence for a player report, or a squad's, whose figures were on screen together. */
@@ -438,7 +463,7 @@ const CV_REPORT_KEYS = [
     'cvInterceptions', 'cvRecoveries', 'cvShots', 'cvXg', 'cvDistanceM',
     'cvTopSpeedKmh', 'cvSprintCount', 'cvAccelerations', 'cvTopAcceleration',
     'cvPositionNoiseM',
-    'cvMinutesTracked', 'cvMinutesCovered', 'cvTouchTimes',
+    'cvMinutesTracked', 'cvMinutesCovered', 'cvMatchMinutes', 'cvTouchTimes',
     'cvClusterCount', 'cvShotMap', 'cvReviewed', 'cvFiguresClash',
     // Written only by the pipeline, cleared only here.
     'cvHeatmap', 'cvAttackingEnd', 'cvCalibrationErrorM',
@@ -523,6 +548,9 @@ export function cvReportFields(stats, coverage = null, shotRows = null, bar = nu
         // What the figures cover with any time on screen together counted once; absent when
         // that is the same number. The player's own page shows this, the rate keeps the sum.
         cvMinutesCovered: num(stats.minutesCovered),
+        // How long the footage the report covers is, so a page can say "45 of 93 minutes".
+        // From the report (`reportLengthS`); null when the report does not say.
+        cvMatchMinutes: coverage?.matchS == null ? null : coverage.matchS / 60,
         cvTouchTimes: stats.touchTimes || [],
         // How many tracked fragments this player was assembled from. Shown to
         // the coach, because a player stitched out of nine pieces is a weaker

@@ -5,12 +5,12 @@
 // only draws it. A report with no `teams.team_a.team_shape` (the run was not made with
 // PIQ_TEAM_SHAPE=1) gets no block at all. Only the coach's own team is ever shown.
 
-import { svgEl } from '../shared/svg.js?v=176';
+import { svgEl } from '../shared/svg.js?v=177';
 import {
-    buildTeamShape, halfText, bandWord, whoText, NO_LINE, ROUGH_NOTE,
-} from '../shared/team-shape.js?v=176';
-import { byId, setText } from '../shared/ui.js?v=176';
-import { activeCv, state } from './shell.js?v=176';
+    buildTeamShape, halfText, bandWord, whoText, placeLabels, NO_LINE, ROUGH_NOTE,
+} from '../shared/team-shape.js?v=177';
+import { byId, setText } from '../shared/ui.js?v=177';
+import { activeCv, state } from './shell.js?v=177';
 
 // The picture: the team's centre in the middle, the team attacking to the right. No pitch is
 // drawn, because a place against the team's own players says nothing about the lines.
@@ -20,10 +20,11 @@ const PX_PER_M = 9.5;
 const REACH_DEPTH_M = 24;
 const REACH_WIDTH_M = 17;
 const AREA_RADIUS_M = 6; // the soft area: a place is good to about this much
-const LABEL_STEP = 17;
 const CENTRE_Y = 222;
-
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const GEOMETRY = {
+    width: VIEW_W, centreY: CENTRE_Y, pxPerM: PX_PER_M, reachDepthM: REACH_DEPTH_M,
+    reachWidthM: REACH_WIDTH_M, radiusPx: AREA_RADIUS_M * PX_PER_M,
+};
 
 /** A player id -> `{ name, number }` from the match's roster. */
 function rosterPeople(roster) {
@@ -34,21 +35,6 @@ function rosterPeople(roster) {
 function expectedPlayers(roster) {
     const played = (roster || []).filter((p) => (p.stints || []).length).length;
     return played >= 7 ? played : 11;
-}
-
-/** Where each area sits and where its label goes: a later label steps down off an earlier one. */
-function spreadLabels(areas) {
-    const placed = [];
-    for (const area of areas) {
-        const x = VIEW_W / 2 + clamp(area.depth, -REACH_DEPTH_M, REACH_DEPTH_M) * PX_PER_M;
-        const y = CENTRE_Y + clamp(area.width, -REACH_WIDTH_M, REACH_WIDTH_M) * PX_PER_M;
-        // The label stays on its own area: nudged up or down a step or two, never far.
-        const clear = (ly) => !placed.some((p) => Math.abs(p.x - x) < 34 && Math.abs(p.labelY - ly) < LABEL_STEP);
-        const labelY = [0, LABEL_STEP, -LABEL_STEP, 2 * LABEL_STEP, -2 * LABEL_STEP]
-            .map((d) => y + d).find(clear) ?? y;
-        placed.push({ x, y, labelY, area });
-    }
-    return placed;
 }
 
 function drawPicture(half, index) {
@@ -69,15 +55,16 @@ function drawPicture(half, index) {
     svg.append(defs);
 
     const radius = AREA_RADIUS_M * PX_PER_M;
-    const spots = spreadLabels(half.areas);
+    // Each label stays inside its own area, moved the least that keeps it off the others.
+    const spots = placeLabels(half.areas, GEOMETRY);
     for (const { x, y } of spots) {
         svg.append(svgEl('circle', {
             cx: x, cy: y, r: radius, fill: `url(#${gradient})`, class: 'teamshape-area',
         }));
     }
-    for (const { x, labelY, area } of spots) {
+    for (const { labelX, labelY, area } of spots) {
         const text = svgEl('text', {
-            x, y: labelY + 5, 'text-anchor': 'middle', class: 'teamshape-label',
+            x: labelX, y: labelY + 5, 'text-anchor': 'middle', class: 'teamshape-label',
         });
         text.textContent = area.label;
         svg.append(text);
@@ -95,7 +82,7 @@ function drawPicture(half, index) {
     const words = svgEl('text', {
         x: mid - 4, y: base - 14, 'text-anchor': 'middle', class: 'teamshape-axis',
     });
-    words.textContent = 'The team attacks this way';
+    words.textContent = 'Our team attacks this way';
     svg.append(words);
     return svg;
 }
@@ -168,5 +155,5 @@ export function renderTeamShape() {
     const halves = byId('cv-teamshape-halves');
     halves.innerHTML = '';
     view.halves.forEach((half, i) => halves.append(drawHalf(half, i)));
-    setText('cv-teamshape-note', view.softNote);
+    setText('cv-teamshape-note', [view.turnNote, view.softNote].filter(Boolean).join(' '));
 }

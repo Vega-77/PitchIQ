@@ -990,6 +990,8 @@ export function samplePlayerReport() {
         // Nobody was linked to two figures on screen at once in a match that never happened.
         cvFiguresClash: null,
         cvMinutesCovered: null,
+        // The preview's footage is the whole match.
+        cvMatchMinutes: 90,
     };
 }
 

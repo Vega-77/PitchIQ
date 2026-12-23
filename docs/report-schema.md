@@ -174,7 +174,9 @@ The pipeline writes 21 `cv` fields per player (`player_report_fields`):
 The browser writes the same report from the coach's match view
 (`cvReportFields` in `shared/report-player.js`), adding the roster-derived
 `cvMinutesOnPitch`, `cvMinutesFilmed`, `cvTrackedShare`, `cvClusterCount` and
-`cvReviewed`. `CV_REPORT_KEYS` beside it is the clearing list: the 26 names
+`cvReviewed`, and `cvMatchMinutes` (how long the footage the report covers is, from the report's own
+duration; null when it does not say, which is how "followed for 45 of 93 minutes" stays silent about the
+length on an older report). `CV_REPORT_KEYS` beside it is the clearing list: the 26 names
 nulled when a coach un-maps a cluster, so last week's numbers cannot stay behind.
 
 Both writers send a stat the match's bar hides as null (`stat_bar.barred_fields` in

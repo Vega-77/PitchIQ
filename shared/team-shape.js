@@ -15,7 +15,7 @@
 // more links would. A player with two figures in one half gets one area when the two agree
 // within AGREE_M on both axes (weighted by minutes), and none when they do not.
 
-import { NOT_A_PLAYER } from './report-player.js?v=176';
+import { NOT_A_PLAYER } from './report-player.js?v=177';
 
 export const MIN_PLAYERS = 4;
 const AGREE_M = 6;
@@ -202,7 +202,74 @@ export function buildTeamShape(block, mapping, people = new Map(), expected = 11
     const halves = [...block.halves]
         .sort((a, b) => (a.half ?? 1) - (b.half ?? 1))
         .map((half) => buildHalf(half, mapping || {}, people, expected));
-    return { lede: LEDE, softNote: SOFT_NOTE, halves };
+    return { lede: LEDE, softNote: SOFT_NOTE, turnNote: turnNote(halves), halves };
+}
+
+/**
+ * Says how the pictures are turned: every picture is drawn with our team attacking to the right,
+ * whichever way it really attacked in that half (a half's figures are already turned to the
+ * team's own attack, `pitchiq/team_shape.py`). Null when no picture is drawn.
+ */
+export function turnNote(halves) {
+    const drawn = (halves || []).filter((h) => h.picture).length;
+    if (!drawn) return null;
+    const which = drawn === 1 ? 'The picture is' : drawn === 2 ? 'Both pictures are' : 'All the pictures are';
+    return `${which} turned so that our team attacks to the right.`;
+}
+
+const CHAR_PX = 10; // a label's width per character at the picture's label size (17px, bold)
+const LABEL_BOX_H = 18;
+const SEARCH_STEP_PX = 8;
+
+/**
+ * Where each area and its label go in the picture.
+ *
+ * `g` is the picture's geometry: `{ width, centreY, pxPerM, reachDepthM, reachWidthM, radiusPx }`
+ * (the soft area's radius in pixels). An area sits at its depth and width from the team's centre,
+ * clamped to the reach. Its label starts on the area and moves the least distance that clears
+ * every label already placed (a box a character wide each, a few pixels of air round it), but
+ * never further from the area's centre than inside its soft area (`radiusPx` less a margin), and
+ * never off the picture. When no spot is clear (more labels than room) the least-crowded spot is
+ * taken. Placed in the order given, so the same report always draws the same picture.
+ * Returns `[{ x, y, labelX, labelY, area }]`: the area's centre and the label's centre.
+ */
+export function placeLabels(areas, g) {
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const reach = g.radiusPx - 6;
+    const offsets = [];
+    const steps = Math.floor(reach / SEARCH_STEP_PX);
+    for (let j = -steps; j <= steps; j += 1) {
+        for (let i = -steps; i <= steps; i += 1) {
+            const dx = i * SEARCH_STEP_PX;
+            const dy = j * SEARCH_STEP_PX;
+            if (Math.hypot(dx, dy) <= reach) offsets.push([dx, dy]);
+        }
+    }
+    offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || a[1] - b[1] || a[0] - b[0]);
+
+    const crowd = (box, others) => others.reduce((sum, o) => {
+        const w = Math.min(box.x + box.w / 2, o.x + o.w / 2) - Math.max(box.x - box.w / 2, o.x - o.w / 2);
+        const h = Math.min(box.y + box.h / 2, o.y + o.h / 2) - Math.max(box.y - box.h / 2, o.y - o.h / 2);
+        return sum + (w > -2 && h > -2 ? (w + 2) * (h + 2) : 0);
+    }, 0);
+
+    const boxes = [];
+    return areas.map((area) => {
+        const x = g.width / 2 + clamp(area.depth, -g.reachDepthM, g.reachDepthM) * g.pxPerM;
+        const y = g.centreY + clamp(area.width, -g.reachWidthM, g.reachWidthM) * g.pxPerM;
+        const w = String(area.label).length * CHAR_PX;
+        let best = null;
+        for (const [dx, dy] of offsets) {
+            const box = { x: x + dx, y: y + dy, w, h: LABEL_BOX_H };
+            if (box.x - w / 2 < 0 || box.x + w / 2 > g.width) continue;
+            const overlap = crowd(box, boxes);
+            if (!best || overlap < best.overlap) best = { box, overlap };
+            if (!overlap) break;
+        }
+        best ||= { box: { x, y, w, h: LABEL_BOX_H } };
+        boxes.push(best.box);
+        return { x, y, labelX: best.box.x, labelY: best.box.y, area };
+    });
 }
 
 /** The text version of one half's picture, for a screen reader: two orders, no numbers. */

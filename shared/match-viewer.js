@@ -22,8 +22,8 @@
 import {
     clock, decodeChunk, frameAt, halfAt, kindWord, momentOutcome, prepareIndex, recentMoments,
     samplePosition, soFar, whyText, COUNTED, SEEN,
-} from './viewer-data.js?v=176';
-import { MARKINGS_M } from './pitch-backdrop.js?v=176';
+} from './viewer-data.js?v=177';
+import { MARKINGS_M } from './pitch-backdrop.js?v=177';
 
 const MARGIN_M = 3;
 const DOT_M = 0.9;

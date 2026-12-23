@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count } from './report-format.js?v=176';
+import { count } from './report-format.js?v=177';
 
 // ------------------------------------------------- what the figures rest on
 //
@@ -336,6 +336,23 @@ export function blindSplit(quality) {
     };
 }
 
+/**
+ * Whether the figures matching neither kit are the top-down map's referees.
+ *
+ * A report made from the map names every person's role itself, and says so in each note's
+ * reason ("the map (referee)"). Those referees have no team and are in no player's figures. A
+ * report from the older way keeps such a figure and counts it (a referee or a keeper cannot
+ * be told apart without a calibration), and its reasons are the classifier's own sentences.
+ * True only when there is at least one official and every one of them is the map's. With no
+ * notes to read (a report from before they were published) nothing says, so it is false and
+ * the older sentence stands.
+ */
+export function officialsFromMap(participants) {
+    const officials = (participants || []).filter((p) => p?.role === 'official');
+    return officials.length > 0
+        && officials.every((p) => String(p.reason || '').startsWith('the map'));
+}
+
 export function cvQualityNotes(quality, options = {}) {
     const q = quality || {};
     const { calibrated = false } = options;
@@ -553,8 +570,15 @@ export function cvQualityNotes(quality, options = {}) {
     // it keeps both rather than risk deleting a player. That is the right
     // trade, and it is still a caveat: somebody who is not playing may be
     // inside these numbers.
+    //
+    // A report made from the top-down map is the other way round: the map has already named
+    // its referees (`officialsFromMap`), they belong to no team, and they are in no figure.
     const officials = q.flagged_officials ?? q.flaggedOfficials;
-    if (officials) {
+    if (officials && options.officialsFromMap) {
+        notes.push(`${officials} track${officials === 1 ? '' : 's'} matching neither kit `
+            + 'marked as referees on the map. They belong to neither team and are in no '
+            + 'player’s figures');
+    } else if (officials) {
         notes.push(`${officials} figure${officials === 1 ? '' : 's'} matching `
             + 'neither kit still counted — a referee, or your goalkeeper');
     }

@@ -95,4 +95,37 @@ export function periodIndexOf(ranges, cluster) {
     return ranges.findIndex(([a, b]) => at >= a - 1 && at < b);
 }
 
+/**
+ * The index of the period a figure belongs to, always an answer: where it starts, else (a figure
+ * that starts in the break, or before the first period) the last period that began before it.
+ * `ranges` are the periods of `reportHalves`. For listing figures under their half; the
+ * coverage count keeps `periodIndexOf`, where a figure outside every period counts for none.
+ */
+export function halfIndexOf(ranges, cluster) {
+    const at = periodIndexOf(ranges, cluster);
+    if (at >= 0) return at;
+    const start = cluster?.first_seen_s ?? 0;
+    let found = 0;
+    ranges.forEach(([from], i) => { if (start >= from) found = i; });
+    return found;
+}
+
 export const HALF_ROW_LABELS = ['First half', 'Second half', 'Extra time', 'Extra time, second half'];
+
+/**
+ * A warning with its half's tag shown the way a coach reads it.
+ *
+ * A whole game is two halves' reports joined (`cached_report.merge`), and it puts each half's
+ * tag in front of that half's warnings: "ww1: the ball was not located ...". `source` is the
+ * report's own list of those tags, "ww1+ww2", in half order. Only a warning that starts with
+ * exactly one of them and a colon is changed ("First half: the ball was not located ..."); a
+ * sentence that merely contains such a tag, or sits beside them, is left as it was, and a
+ * report of one source (no tag was put in front of anything) is never touched.
+ */
+export function halfWarning(text, source) {
+    const tags = typeof source === 'string' ? source.split('+') : [];
+    if (tags.length < 2 || typeof text !== 'string') return text;
+    const at = tags.findIndex((tag) => tag && text.startsWith(`${tag}: `));
+    if (at < 0) return text;
+    return `${HALF_ROW_LABELS[at] || `Period ${at + 1}`}: ${text.slice(tags[at].length + 2)}`;
+}

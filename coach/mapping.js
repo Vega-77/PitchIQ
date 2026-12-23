@@ -3,18 +3,18 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=176';
+import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=177';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS, OVERLAP_SENTENCE,
-    teamFigure,
-} from '../shared/report.js?v=176';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=176';
-import { state } from './shell.js?v=176';
-import { clockMap } from './review.js?v=176';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=176';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=176';
-import { renderTeamShape } from './match-shape.js?v=176';
+    teamFigure, minutesOf, reportHalves, halfIndexOf, HALF_ROW_LABELS,
+} from '../shared/report.js?v=177';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=177';
+import { state } from './shell.js?v=177';
+import { clockMap } from './review.js?v=177';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=177';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=177';
+import { renderTeamShape } from './match-shape.js?v=177';
 
 // ---------------------------------------------------------------- who is who
 
@@ -72,7 +72,7 @@ export function renderClusterMapping() {
     const ordered = [...clusters]
         .filter((c) => place.has(c.cluster_id))
         .sort((a, b) => place.get(a.cluster_id) - place.get(b.cluster_id));
-    for (const cluster of ordered) host.append(clusterRow(cluster, mapping));
+    appendRows(host, ordered, mapping);
     renderOthers(view, mapping);
     restoreFocus();
 }
@@ -226,8 +226,32 @@ function renderOthers(view, mapping) {
     if (!othersOpen) return;
     const list = document.createElement('div');
     list.className = 'list';
-    for (const { cluster } of view.others) list.append(clusterRow(cluster, mapping));
+    appendRows(list, view.others.map((row) => row.cluster), mapping);
     host.append(list);
+}
+
+/**
+ * The figures as rows. A report of two or more periods (a whole game) lists them under
+ * "First half" and "Second half", each half's figures in the order they came (longest first),
+ * so a link is never made in the wrong half by mistake and nothing extra is tapped. A report of
+ * one half draws the plain list.
+ */
+function appendRows(host, figures, mapping) {
+    const cv = state.match?.cv;
+    const found = reportHalves({ cv, clusters: cv?.identity?.clusters, clock: clockMap() });
+    if (found.kind !== 'periods') {
+        for (const cluster of figures) host.append(clusterRow(cluster, mapping));
+        return;
+    }
+    found.ranges.forEach((_, i) => {
+        const here = figures.filter((c) => halfIndexOf(found.ranges, c) === i);
+        if (!here.length) return;
+        const head = document.createElement('p');
+        head.className = 'link-half-head';
+        head.textContent = HALF_ROW_LABELS[i] || `Period ${i + 1}`;
+        host.append(head);
+        for (const cluster of here) host.append(clusterRow(cluster, mapping));
+    });
 }
 
 /**
@@ -734,7 +758,11 @@ function renderLinkGoal(cover, tail = '') {
         }
         const number = document.createElement('strong');
         number.textContent = row.total == null ? String(row.linked) : `${row.linked} of ${row.total}`;
-        line.append(number, ` ${row.total == null && row.linked === 1 ? 'player' : 'players'} linked`);
+        // With a target, say what it counts: the players the lineup says played (in that half),
+        // not the eleven on the pitch, so 18 reads as the squad that played and not as a miss.
+        line.append(number, row.total == null
+            ? ` ${row.linked === 1 ? 'player' : 'players'} linked`
+            : ` ${row.total === 1 ? 'player who played is' : 'players who played are'} linked`);
         host.append(line);
         if (row.total != null) {
             const track = document.createElement('span');
@@ -765,6 +793,7 @@ function renderLinkMinutes(cover) {
     if (!host) return;
     host.innerHTML = '';
     if (!cover?.players.length) return;
+    const lengthS = reportLengthS(state.match?.cv);
     // Every counted player is on the roster, so each has a name or at least a shirt number.
     const names = new Map((state.match?.roster || []).map(
         (r) => [r.id, r.playerName || (r.jerseyNumber != null ? `Number ${r.jerseyNumber}` : 'Unnamed player')],
@@ -772,7 +801,7 @@ function renderLinkMinutes(cover) {
     for (const player of cover.players) {
         const chip = document.createElement('span');
         chip.className = 'link-minute';
-        const minutes = player.minutes < 1 ? 'under a minute' : `${Math.round(player.minutes)} min`;
+        const minutes = player.minutes < 1 ? 'under a minute' : minutesOf(player.minutes, lengthS);
         chip.textContent = `${names.get(player.id)} · ${minutes}`;
         chip.classList.toggle('is-clash', player.clash);
         host.append(chip);
