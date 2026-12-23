@@ -2277,9 +2277,9 @@ test('a whole game counts each half, and says why in a few words', async () => {
         'Each half needs its own links. Save the kick-off times under Video link (Match video) and this page can show '
         + 'when everyone is done. Publish the reports again to send these numbers to the players.');
     // The place the line points to exists on this page: the "Match video" block, rail tab "Video link".
-    assert.equal(el('video-link-block').getAttribute('data-rail'), 'Video link');
-    assert.match(text('video-link-block'), /Match video/);
-    assert.ok(el('input-second-half'), 'the second-half kick-off field');
+    const html = readFileSync(new URL('../coach/index.html', import.meta.url), 'utf8');
+    assert.match(html, /data-rail="Video link">\s*<h3>Match video<\/h3>/);
+    assert.match(html, /id="input-second-half"/);
 
     // A report of one half shows a single count.
     await openFigures(figuresOf('joined'), { ours: 'team_a', mapping: {}, squad, matchFields, summary: { halves: undefined, window: { start_s: 0, end_s: 2400 }, durationS: 2400 } }, 'halves-single');
