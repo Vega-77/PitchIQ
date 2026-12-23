@@ -1135,6 +1135,9 @@ test('the player portal opens a season for the student it belongs to', async () 
     // fixture is built to be exactly that case: 0.42m is past the ceiling in
     // pitchiq/metrics.py, so the pipeline withheld the count.
     assert.doesNotMatch(text('md-stats'), /Bursts/);
+    // "Followed for" counts the time the player's figures were on screen together once.
+    assert.match(text('md-rail'), /Followed for\s*31′/);
+    assert.doesNotMatch(text('md-rail'), /50′/);
 });
 
 test('the half-time page reads the half', async () => {
@@ -2274,8 +2277,16 @@ test('a whole game counts each half, and says why in a few words', async () => {
     await openFigures(game, { ours: 'team_a', mapping: first, squad, summary: { halves: undefined, window: {}, durationS: null } }, 'halves-blind');
     assert.equal(goalText(), '11 players linked');
     assert.equal(noteText(),
-        'Each half needs its own links. Save the kick-off times under Video link (Match video) and this page can show '
-        + 'when everyone is done. Publish the reports again to send these numbers to the players.');
+        'Each half needs its own links. Save when the second half kicks off under Video link (Match video) and this page '
+        + 'can show when everyone is done. Publish the reports again to send these numbers to the players.');
+    // The tablet never tagged half-time: saving the kick-off would change nothing, so no task and no promise.
+    await openFigures(game, {
+        ours: 'team_a', mapping: first, squad, matchFields: { halfTimeClockS: null },
+        summary: { halves: undefined, window: {}, durationS: null },
+    }, 'halves-blind-notag');
+    assert.equal(noteText(),
+        'Link each player once for each half they played. More links to the same player are optional. '
+        + 'Publish the reports again to send these numbers to the players.');
     // The place the line points to exists on this page: the "Match video" block, rail tab "Video link".
     const html = readFileSync(new URL('../coach/index.html', import.meta.url), 'utf8');
     assert.match(html, /data-rail="Video link">\s*<h3>Match video<\/h3>/);
@@ -2292,9 +2303,14 @@ test('a whole game counts each half, and says why in a few words', async () => {
     assert.equal(goalText(), '0 players linked');
     assert.equal(el('cv-link-goal').querySelector('[role=progressbar]'), null);
     assert.equal(noteText(),
-        'Link each of your players to the longest figure you can tell is them. Save the kick-off times under '
-        + 'Video link (Match video) and this page can show when everyone is done. '
+        'Link each player who played once. More links to the same player are optional. '
         + 'A figure left unmatched is simply not counted.');
+    // A one-half match is never asked for a second-half kick-off, tablet tag or not.
+    await openFigures(figuresOf('joined'), {
+        ours: 'team_a', mapping: {}, squad, matchFields: { secondHalfVideoS: null, halfTimeClockS: 2400 },
+        summary: { halves: undefined, window: { start_s: 0, end_s: 2400 }, durationS: 2400 },
+    }, 'halves-single-tagged');
+    assert.ok(!/kicks off|kick-off/.test(noteText()), noteText());
 });
 
 test('the player table says small gaps in metres a minute between team-mates mean nothing', async () => {

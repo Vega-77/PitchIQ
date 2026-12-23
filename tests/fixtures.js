@@ -310,6 +310,8 @@ export function fixture() {
             // state the player page has to explain: a Bursts card that is
             // missing, and the one sentence on the page saying why.
             cvPositionNoiseM: 0.42,
+            // Two figures were on screen together: 50 minutes added up, 31 they cover.
+            cvMinutesTracked: 50, cvMinutesCovered: 31, cvFiguresClash: true,
         }),
 
         log('dev-a_000001', { kind: 'period', type: 'kickoff_1st', side: null, seq: 1 }),

@@ -403,10 +403,10 @@ def stop_crossed_teams_on() -> bool:
     return os.environ.get('PIQ_STOP_CROSSED_TEAMS') == '1'
 
 
-def check_team_labels(halves: list[dict], stop: bool = False) -> None:
+def check_team_labels(halves: list[dict], stop: str | None = None) -> None:
     """Warn (stderr) when a later half's teams look crossed against the one before, or lean that
     way, or cannot be checked. A run must finish by itself, so by default nothing stops; with
-    `stop` (PIQ_STOP_CROSSED_TEAMS=1 or --stop-crossed-teams) a clear crossing raises
+    `stop` (the name of the option that asked: --stop-crossed-teams or PIQ_STOP_CROSSED_TEAMS=1) a clear crossing raises
     CrossedTeams instead."""
     for i in range(1, len(halves)):
         gap = kit_crossing(halves[i - 1], halves[i])
@@ -426,7 +426,7 @@ def check_team_labels(halves: list[dict], stop: bool = False) -> None:
                 'halves: the lighter kit can change with the light.'
             )
             if stop:
-                raise CrossedTeams(text + ' (stopped because PIQ_STOP_CROSSED_TEAMS=1.)')
+                raise CrossedTeams(text + f' (Stopped because {stop} was given.)')
             print(f'WARNING: {text} The halves were joined anyway.', file=sys.stderr)
         elif gap > LEANING_KIT_MARGIN:
             print(
@@ -460,7 +460,14 @@ def merge(
             'PIQ_TOP_FULL_WINDOW=1; make every half the same way'
         )
     check_team_labels(
-        halves, stop_crossed_teams_on() if stop_crossed_teams is None else stop_crossed_teams
+        halves,
+        '--stop-crossed-teams'
+        if stop_crossed_teams
+        else (
+            'PIQ_STOP_CROSSED_TEAMS=1'
+            if stop_crossed_teams is None and stop_crossed_teams_on()
+            else None
+        ),
     )
     durations = [h.get('duration_s') or 0.0 for h in halves]
     out = dict(halves[0])

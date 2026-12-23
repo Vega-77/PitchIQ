@@ -309,10 +309,10 @@ def test_halves_that_clearly_disagree_join_with_a_loud_warning(capsys):
 
 def test_the_stop_is_opt_in(monkeypatch):
     first, second = coloured(EB[1], 'first.mp4'), coloured(EB[2][::-1], 'second.mp4')
-    with pytest.raises(CrossedTeams, match='PIQ_STOP_CROSSED_TEAMS'):
+    with pytest.raises(CrossedTeams, match='Stopped because --stop-crossed-teams was given'):
         merge([first, second], stop_crossed_teams=True)
     monkeypatch.setenv('PIQ_STOP_CROSSED_TEAMS', '1')
-    with pytest.raises(CrossedTeams):
+    with pytest.raises(CrossedTeams, match='Stopped because PIQ_STOP_CROSSED_TEAMS=1 was given'):
         merge([first, second])
     monkeypatch.setenv('PIQ_STOP_CROSSED_TEAMS', '0')
     assert len(merge([first, second])['clusters']) == 8

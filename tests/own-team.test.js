@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure,
     NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves, pairOverlapS, overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN,
-    cvStatsByPlayer, cvReportFields, figuresClashNote,
+    cvStatsByPlayer, cvReportFields, figuresClashNote, coveredMinutes,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -610,4 +610,29 @@ test('a half the clock cannot place: how many are linked, with no target', () =>
     assert.equal(known.needsClock, false);
     // Lineup too small to be a side: its own message, no kick-off line.
     assert.equal(cover(link, squad(11, 3)).needsClock, false);
+});
+
+test('overlap: adding a figure never lowers the minutes, and they stay between the longest figure and the sum', () => {
+    // A wide, sparse figure chaining two stretches together used to pull both floors down to one.
+    let seed = 7;
+    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let trial = 0; trial < 300; trial += 1) {
+        const parts = [];
+        let last = 0;
+        for (let i = 0; i < 7; i += 1) {
+            const start = rand() * 2400;
+            const span = 60 + rand() * 2200;
+            const part = { startS: start, endS: start + span, minutes: (span / 60) * (0.05 + rand() * 0.95) };
+            parts.push(part);
+            const now = coveredMinutes(parts);
+            assert.ok(now >= last - 1e-9, `trial ${trial}: ${last} fell to ${now} adding figure ${i + 1}`);
+            assert.ok(now >= Math.max(...parts.map((p) => p.minutes)) - 1e-9);
+            assert.ok(now <= parts.reduce((s, p) => s + p.minutes, 0) + 1e-9);
+            last = now;
+        }
+    }
+    // More figures than the group search tries every group of: still within the bounds.
+    const many = Array.from({ length: 15 }, (_, i) => ({ startS: i * 100, endS: i * 100 + 900, minutes: 4 }));
+    const all = coveredMinutes(many);
+    assert.ok(all >= 4 && all <= 60);
 });

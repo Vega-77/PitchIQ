@@ -10,9 +10,9 @@
  * renderer happened to define them first.
  */
 
-import { xgTally, xgTrust, shotLedger } from '../shared/report.js?v=173';
-import { sampleCvSummary } from '../shared/sample-report.js?v=173';
-import { byId, showOnly } from '../shared/ui.js?v=173';
+import { xgTally, xgTrust, shotLedger } from '../shared/report.js?v=174';
+import { sampleCvSummary } from '../shared/sample-report.js?v=174';
+import { byId, showOnly } from '../shared/ui.js?v=174';
 
 const VIEWS = ['view-noteam', 'view-main', 'view-match', 'view-player'];
 

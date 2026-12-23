@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count } from './report-format.js?v=173';
+import { count } from './report-format.js?v=174';
 
 // ------------------------------------------------------- taking a player off
 //

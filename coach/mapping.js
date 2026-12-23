@@ -3,17 +3,17 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=173';
+import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=174';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS, OVERLAP_SENTENCE,
     teamFigure,
-} from '../shared/report.js?v=173';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=173';
-import { state } from './shell.js?v=173';
-import { clockMap } from './review.js?v=173';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=173';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=173';
+} from '../shared/report.js?v=174';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=174';
+import { state } from './shell.js?v=174';
+import { clockMap } from './review.js?v=174';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=174';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=174';
 
 // ---------------------------------------------------------------- who is who
 
@@ -629,10 +629,14 @@ function sameAsStrip(cluster, mapping) {
     return wrap;
 }
 
-// Said when a target is withheld for want of the saved kick-off times: they are saved in the
-// "Match video" block of the match page (coach/index.html, rail tab "Video link").
-const KICKOFF_LINE = 'Save the kick-off times under Video link (Match video) and this page can show '
-    + 'when everyone is done.';
+// Said only when saving the second-half kick-off will really let the page show who is done: the
+// tablet tagged half-time (the clock needs both, `matchClockMap`) and no kick-off is saved yet. It
+// is saved in the "Match video" block of the match page (coach/index.html, rail tab "Video link").
+// Half-time can only be tapped live on the tablet (live-tagging); nothing on the coach site adds
+// it afterwards, so a match without that tap is never told to do anything.
+const KICKOFF_LINE = 'Save when the second half kicks off under Video link (Match video) and this page '
+    + 'can show when everyone is done.';
+const OPTIONAL_LINE = 'More links to the same player are optional.';
 
 function updateMappingNote() {
     const clusters = state.match?.cv?.identity?.clusters || [];
@@ -665,12 +669,17 @@ function updateMappingNote() {
         // a whole game once in each half they played. Without one nothing says how many played,
         // so the page counts what is linked and suggests the side that started.
         renderLinkGoal(cover, tail);
+        // A whole game whose clock is missing: say what is missing only when supplying it works.
+        const saveKickoff = cover.needsClock && cover.unsure
+            && Number(state.match?.halfTimeClockS) > 0 && state.match?.secondHalfVideoS == null;
         const first = cover.ready
             ? (cover.halves ? 'Every player has a link in each half they played.' : 'Every player has a link.')
             : cover.unsure
-                ? 'Each half needs its own links.'
+                ? (cover.needsClock && !saveKickoff
+                    ? 'Link each player once for each half they played.'
+                    : 'Each half needs its own links.')
             : cover.needsClock
-                ? 'Link each of your players to the longest figure you can tell is them.'
+                ? 'Link each player who played once.'
             : cover.halves
                 ? 'A figure ends at half-time, so link each player once in each half they played.'
                 : cover.source === 'lineup'
@@ -679,9 +688,7 @@ function updateMappingNote() {
                         ? `The lineup lists only ${plural(cover.lineupSize, 'player')}, too few for a side, `
                         : 'No lineup is set, ')
                       + `so start with the ${SIDE_SIZE} who started.`;
-        // Without the saved kick-off the page cannot know who played which half, so it cannot say
-        // when everyone is done: say where that is saved (the Match video block, "Video link").
-        const second = cover.needsClock ? KICKOFF_LINE : 'More links to the same player are optional.';
+        const second = saveKickoff ? KICKOFF_LINE : OPTIONAL_LINE;
         setText('cv-clusters-note', `${first} ${second} `
             + (matched ? 'Publish the reports again to send these numbers to the players.'
                 : 'A figure left unmatched is simply not counted.'));

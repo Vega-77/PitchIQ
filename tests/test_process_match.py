@@ -217,3 +217,29 @@ def test_crossed_teams_stop_the_run_with_a_card_and_the_override_reaches_the_mer
     args = pm.build_parser().parse_args(['wb', '--stop-crossed-teams', '--no-publish'])
     assert args.stop_crossed_teams is True
     assert pm.build_parser().parse_args(['wb']).stop_crossed_teams is False
+
+
+@pytest.mark.parametrize('stop', [False, True])
+def test_the_stop_switch_reaches_the_merge_only_when_asked(tmp_path, stop):
+    calls = []
+
+    class Done(Exception):
+        pass
+
+    class FakeRun:
+        out = tmp_path
+        g = 'xx'
+        tags = ['xx1', 'xx2']
+        a = argparse.Namespace(no_publish=True, plan=False, stop_crossed_teams=stop)
+
+        def py(self, name, *args, **kwargs):
+            calls.append((name, args, kwargs))
+            raise Done
+
+    with pytest.raises(Done):
+        pm.step_publish(FakeRun())
+    ((name, args, kwargs),) = calls
+    assert name == 'merge'
+    assert ('--stop-crossed-teams' in args) is stop
+    # Whatever the switch, a refusal is final: the run stops with the coach's card at once.
+    assert kwargs['no_retry'] == {pm.CROSSED_TEAMS_RC: pm.TEAMS_CROSSED}

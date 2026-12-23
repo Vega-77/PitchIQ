@@ -2,12 +2,12 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate } from './report-format.js?v=173';
-import { knownMinutes } from './report-clock.js?v=173';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=173';
-import { correctedShotMarks } from './report-shots.js?v=173';
-import { barPlayerFields } from './report-bar.js?v=173';
-import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=173';
+import { count, passRate } from './report-format.js?v=174';
+import { knownMinutes } from './report-clock.js?v=174';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=174';
+import { correctedShotMarks } from './report-shots.js?v=174';
+import { barPlayerFields } from './report-bar.js?v=174';
+import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=174';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -94,7 +94,7 @@ const MAXED = ['top_speed_kmh', 'position_noise_m', 'top_acceleration_ms2'];
  * for an old report, whose minutes are its span). That is the share of the overlap that was
  * tracked time, taking the figures to be seen evenly across their spans.
  *
- * A figure with no span adds its minutes as they are. `limitS`, the length of the footage the
+ * Adding a figure never lowers the answer (see the group search below). A figure with no span adds its minutes as they are. `limitS`, the length of the footage the
  * report covers, is a ceiling on the answer: nobody was followed for longer than the report ran.
  *
  * The linking page's chips use this, and so does the player's own page (`cvMinutesCovered`,
@@ -112,29 +112,60 @@ export function coveredMinutes(parts, limitS = null) {
             loose += minutes;
         }
     }
-    // Chain the spans, earliest first, into stretches.
-    spanned.sort((x, y) => x.first_seen_s - y.first_seen_s);
+    // Never lower with another figure: the answer is the best any group of the figures supports
+    // (what some of them cover, the rest cover at least), found over every group up to
+    // `MAX_GROUPED` figures and over each figure left out beyond that. Without it a wide, sparse
+    // figure that chains two stretches together can pull the floor of both down to one.
+    const n = spanned.length;
+    let best;
+    if (n <= MAX_GROUPED) {
+        best = new Array(1 << n).fill(0);
+        for (let mask = 1; mask < (1 << n); mask += 1) {
+            let top = coveredBy(spanned.filter((_, i) => mask & (1 << i)));
+            for (let i = 0; i < n; i += 1) if (mask & (1 << i)) top = Math.max(top, best[mask ^ (1 << i)]);
+            best[mask] = top;
+        }
+        best = best[(1 << n) - 1] ?? 0;
+    } else {
+        best = coveredBy(spanned);
+        for (let i = 0; i < n; i += 1) best = Math.max(best, coveredBy(spanned.filter((_, j) => j !== i)));
+    }
+    const minutes = loose + best;
+    return Number.isFinite(limitS) && limitS > 0 ? Math.min(minutes, limitS / 60) : minutes;
+}
+
+// How many figures of one player `coveredMinutes` tries every group of (2^n groups).
+const MAX_GROUPED = 12;
+
+/**
+ * The minutes one set of spanned figures covers: stretch by stretch (see `coveredMinutes`), each
+ * between its longest figure and its sum, and no more than the stretch is long.
+ */
+function coveredBy(figures) {
+    const sorted = [...figures].sort((x, y) => x.first_seen_s - y.first_seen_s);
     const stretches = [];
     let reach = -Infinity;
-    for (const figure of spanned) {
+    for (const figure of sorted) {
         if (!stretches.length || figure.first_seen_s >= reach) {
-            stretches.push([figure]);
+            stretches.push({ figures: [figure], from: figure.first_seen_s, to: figure.last_seen_s });
             reach = figure.last_seen_s;
         } else {
-            stretches[stretches.length - 1].push(figure);
-            reach = Math.max(reach, figure.last_seen_s);
+            const stretch = stretches[stretches.length - 1];
+            stretch.figures.push(figure);
+            stretch.to = reach = Math.max(reach, figure.last_seen_s);
         }
     }
-    let minutes = loose;
-    for (const stretch of stretches) {
-        const sum = stretch.reduce((s, f) => s + f.minutes, 0);
-        const longest = stretch.reduce((m, f) => Math.max(m, f.minutes), 0);
-        const spanMinutes = stretch.reduce((s, f) => s + (f.last_seen_s - f.first_seen_s) / 60, 0);
+    let minutes = 0;
+    for (const { figures: list, from, to } of stretches) {
+        const sum = list.reduce((s, f) => s + f.minutes, 0);
+        const longest = list.reduce((m, f) => Math.max(m, f.minutes), 0);
+        const spanMinutes = list.reduce((s, f) => s + (f.last_seen_s - f.first_seen_s) / 60, 0);
         const tracked = spanMinutes > 0 ? Math.min(1, sum / spanMinutes) : 1;
-        const together = (overlapOf(stretch).overlapS / 60) * tracked;
-        minutes += Math.min(sum, Math.max(longest, sum - together));
+        const together = (overlapOf(list).overlapS / 60) * tracked;
+        const covered = Math.min(sum, Math.max(longest, sum - together));
+        minutes += Math.max(longest, Math.min(covered, (to - from) / 60));
     }
-    return Number.isFinite(limitS) && limitS > 0 ? Math.min(minutes, limitS / 60) : minutes;
+    return minutes;
 }
 
 /** The sentence for a player report, or a squad's, whose figures were on screen together. */
