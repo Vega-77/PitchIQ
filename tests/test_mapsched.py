@@ -305,7 +305,7 @@ def run(tmp_path, monkeypatch):
     r.tell = lambda *a, **k: None
     r.balled = set()
     monkeypatch.setattr(ball17, 'version', lambda t: ball17.VER if t in r.balled else 'hyb90')
-    monkeypatch.setattr(preflight, 'procs_for', lambda *a, **k: 2)
+    monkeypatch.setattr(preflight, 'map_procs', lambda *a, **k: (2, 'made-up memory'))
     return r
 
 

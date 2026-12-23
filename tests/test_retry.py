@@ -130,3 +130,75 @@ def test_processes_fit_the_free_memory(monkeypatch):
     assert preflight.procs_for(8, 3.5) == 1
     monkeypatch.setattr(preflight, 'free_gb', lambda: 60.0)
     assert preflight.procs_for(8, 3.5) == 8
+
+
+# ---- the number of map processes follows free RAM and free commit (2026-12-23) ----
+
+
+def _procs(ram, commit, want=8, ball=0.0):
+    return preflight.map_procs(
+        want, 3.0, 3.0 + ball, ball, free_ram=lambda: ram, free_commit=lambda: commit
+    )
+
+
+def test_map_procs_plenty_of_memory_is_what_it_was(monkeypatch):
+    # the RAM-only rule of procs_for, with commit far from the limit
+    for ram in (19.0, 60.0, 2.0):
+        monkeypatch.setattr(preflight, 'free_gb', lambda ram=ram: ram)
+        assert _procs(ram, 80.0)[0] == preflight.procs_for(8, 3.0)
+    n, why = _procs(60.0, 80.0)
+    assert n == 8 and 'limited' not in why
+
+
+def test_map_procs_low_commit_wins_over_free_ram():
+    # the fullmatch run: 14 GB RAM free chose 3 (6.9 GB commit) with about 7 GB commit free
+    assert _procs(14.0, 7.0)[0] == 2
+    n, why = _procs(14.0, 5.0)
+    assert n == 1 and 'limited by commit' in why
+    assert _procs(14.0, 3.0)[0] == 1  # never under 1
+    assert _procs(14.0, 0.5)[0] == 1
+
+
+def test_map_procs_low_ram_still_limits():
+    n, why = _procs(8.0, 80.0)
+    assert n == 1 and 'limited by RAM' in why  # (8 - 3) // 3
+    assert _procs(2.0, 80.0)[0] == 1
+
+
+def test_map_procs_ball_reserve_counts_against_commit():
+    assert _procs(60.0, 20.0)[0] == 7  # (20 - 2) // 2.3
+    assert _procs(60.0, 20.0, ball=6.0)[0] == 5  # (20 - 8) // 2.3
+
+
+def test_map_procs_without_a_commit_reading_is_ram_only(monkeypatch):
+    n, why = preflight.map_procs(8, 3.0, 3.0, free_ram=lambda: 19.0, free_commit=lambda: None)
+    assert n == 5 and 'not readable' in why  # (19 - 3) // 3
+    monkeypatch.setattr('sys.platform', 'linux')
+    assert preflight.free_commit_gb() is None
+
+
+def test_map_procs_a_failed_reading_is_none(monkeypatch):
+    from pitchiq import mapsched
+
+    def boom():
+        raise OSError('GlobalMemoryStatusEx failed')
+
+    monkeypatch.setattr(mapsched, 'free_commit_gb', boom)
+    monkeypatch.setattr('sys.platform', 'win32')
+    assert preflight.free_commit_gb() is None
+
+
+def test_explicit_map_procs_wins(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv('PIQ_MAP_PROCS', '6')
+    monkeypatch.setattr(pm, 'MAP_PROCS', 6)
+    monkeypatch.setattr(pm, 'DETS', tmp_path)
+    monkeypatch.setattr(
+        preflight, 'map_procs', lambda *a, **k: (_ for _ in ()).throw(AssertionError('asked'))
+    )
+    said, ran = [], []
+    r = SimpleNamespace(say=said.append, py=lambda name, mod, *a, **k: ran.append(a))
+    pm.map_one(r, 'zz1', 0.0)
+    assert ran == [('zz1', '--procs', 6)]
+    assert 'PIQ_MAP_PROCS is set' in said[0] and '6 processes' in said[0]

@@ -1565,10 +1565,12 @@ def map_one(r: Run, t: str, reserve_gb: float) -> None:
     from pitchiq.cli import preflight
 
     extra = ['--final'] if t in HELD_OUT else []
-    n = preflight.procs_for(MAP_PROCS, MAP_GB, reserve_gb=3.0 + reserve_gb)
-    if n < MAP_PROCS:
-        why = f', {reserve_gb:.0f} GB kept for the ball' if reserve_gb else ''
-        r.say(f'map {t}: {n} processes, not {MAP_PROCS}: {preflight.free_gb():.0f} GB free{why}')
+    if 'PIQ_MAP_PROCS' in os.environ:  # an explicit setting wins
+        n, why = MAP_PROCS, 'PIQ_MAP_PROCS is set'
+    else:
+        n, why = preflight.map_procs(MAP_PROCS, MAP_GB, 3.0 + reserve_gb, reserve_gb)
+    kept = f', {reserve_gb:.0f} GB kept for the ball' if reserve_gb else ''
+    r.say(f'map {t}: {n} processes (at most {MAP_PROCS}): {why}{kept}')
     r.py(f'map_{t}', 'pitchiq.experiments.wholemap', t, '--procs', n, *extra, fewer=fewer_map)
     (DETS / f'{t}_feat.npy').unlink(missing_ok=True)  # the map's unpacked copy (5 GB)
 

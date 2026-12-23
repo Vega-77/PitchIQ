@@ -148,6 +148,55 @@ def procs_for(want: int, each_gb: float, reserve_gb: float = 3.0) -> int:
     return max(1, min(want, int((free_gb() - reserve_gb) // each_gb)))
 
 
+def free_commit_gb() -> float | None:
+    """GB of commit (RAM + page file) still free, on Windows; None elsewhere or when it cannot
+    be read, which callers treat as 'no commit rule' (what they did before)."""
+    import sys
+
+    if sys.platform != 'win32':
+        return None
+    try:
+        from pitchiq import mapsched
+
+        return float(mapsched.free_commit_gb())
+    except Exception:
+        return None
+
+
+# Commit one map process adds: 1.8-2.3 GB (wbt and wbr run.log; the scheduler's Policy.each_gb);
+# ww1 (fullmatch RESULT.md): 3 workers 6.9 GB tree private, 2 workers 3.9-4.3 GB committed.
+MAP_COMMIT_GB = 2.3
+# Commit left free for the rest of the PC: the successful 2-worker ww1 run kept a minimum of 2.0 GB.
+MAP_COMMIT_RESERVE_GB = 2.0
+
+
+def map_procs(
+    want: int,
+    each_ram_gb: float,
+    ram_reserve_gb: float,
+    extra_commit_reserve_gb: float = 0.0,
+    free_ram=None,
+    free_commit=None,
+) -> tuple[int, str]:
+    """(how many map processes, why) for the memory free now: the fewer of what free RAM allows
+    (`procs_for`, as before) and what free commit allows (MAP_COMMIT_GB each, MAP_COMMIT_RESERVE_GB
+    left over, plus `extra_commit_reserve_gb` for what runs beside), never under 1. With no reading
+    of free commit only RAM counts."""
+    ram = free_ram() if free_ram else free_gb()
+    by_ram = max(1, min(want, int((ram - ram_reserve_gb) // each_ram_gb)))
+    commit = free_commit() if free_commit else free_commit_gb()
+    if commit is None:
+        return by_ram, f'{ram:.0f} GB RAM free (free commit not readable)'
+    reserve = MAP_COMMIT_RESERVE_GB + extra_commit_reserve_gb
+    by_commit = max(1, min(want, int((commit - reserve) // MAP_COMMIT_GB)))
+    n = min(by_ram, by_commit)
+    limit = 'commit' if by_commit < by_ram else 'RAM'
+    why = f'{ram:.0f} GB RAM and {commit:.0f} GB commit free'
+    if n < want:
+        why += f', limited by {limit}'
+    return n, why
+
+
 # The ends of a log that mean a step ran out of memory, not that it is wrong.
 OUT_OF_MEMORY = (
     'MemoryError',

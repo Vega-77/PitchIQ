@@ -30,11 +30,11 @@ def run(tmp_path, monkeypatch):
     r.tell = lambda what, text, priority='default': r.told.append(what)
     r.reserves = []
 
-    def procs_for(want, each_gb, reserve_gb=3.0):
+    def map_procs(want, each_gb, reserve_gb, extra_commit_reserve_gb=0.0, **k):
         r.reserves.append(reserve_gb)
-        return 2
+        return 2, 'made-up memory'
 
-    monkeypatch.setattr(preflight, 'procs_for', procs_for)
+    monkeypatch.setattr(preflight, 'map_procs', map_procs)
     r.balled = set()
     monkeypatch.setattr(ball17, 'version', lambda t: ball17.VER if t in r.balled else 'hyb90')
     return r
