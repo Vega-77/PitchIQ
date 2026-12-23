@@ -312,3 +312,20 @@ def test_a_step_with_its_own_time_is_not_counted_at_the_tables():
     assert p.expected('map_h1') == 60.0 * 27.5
     p.waiting_for_pins(['h1'])
     assert p.left_s() == pytest.approx(sum(p.adds(k) for k in p.keys[p.keys.index('pins') + 1 :]))
+
+
+def test_a_people_step_begun_on_the_map_step_already_running_still_takes_its_own_time():
+    """After a resume the first half's people step can be done, the second map already shows on
+    the bar, and begin() returned at once: the people step then showed the map's table time."""
+    clock = Clock()
+    p = rp.Progress(None, None, None, clock=clock)
+    p.begin('map_h2')  # the map's side thread put the bar on the second map
+    table = p.left_s()
+    clock.t += 60
+    p.begin('map_h2', 5.0, 0.0)  # the people step of the second half starts on that step
+    assert p.expected('map_h2') == 5 * 60
+    assert p.left_s() < table - 15 * 60
+    left = p.left_s()
+    p.begin('map_h2')  # a plain repeat neither undoes it nor restarts the step
+    assert p.expected('map_h2') == 5 * 60
+    assert p.left_s() == pytest.approx(left)

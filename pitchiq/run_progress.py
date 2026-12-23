@@ -113,6 +113,13 @@ class Progress:
         where the table has the map's 15-40, on a step that runs beside the ball): its own time,
         and the time of what is left of its kind after it. Both end with the step."""
         if key == self.step and self.state == 'running':
+            if minutes is None or 60.0 * minutes == self.own_s:
+                return
+            # the step is already on the bar (the map's side thread put it there after a resume),
+            # and now a command with its own time starts on it: take that time, not the table's
+            self.own_s, self.then_s = 60.0 * minutes, 60.0 * then_minutes
+            self.step_t0, self.fraction = self.clock(), 0.0
+            self.write(force=True)
             return
         i = self.keys.index(key)
         self.done = self.keys[:i]
