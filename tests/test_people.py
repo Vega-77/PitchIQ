@@ -494,6 +494,21 @@ class TestBuildHalf:
             assert (z['dot_piece'][-5:] == -1).all() and (z['dot_person'][-5:] == -1).all()
         assert not list(work.glob('*.part.npz'))
 
+    def test_the_people_step_never_loads_the_half_s_detections_or_features(
+        self, tmp_path, monkeypatch
+    ):
+        """It works from the map's pieces: player_lab.load_detections (which would load the half's
+        7-9 GB of features) and idlink.frags (which calls it) must stay out of the step."""
+        from pitchiq.experiments import player_lab
+
+        def boom(*a, **k):
+            raise AssertionError('the people step loaded the half through load_detections')
+
+        monkeypatch.setattr(player_lab, 'load_detections', boom)
+        monkeypatch.setattr(idlink, 'frags', boom)
+        map_dir, _, look, _ = made_up_half(tmp_path)
+        assert people.build_half('zz9', map_dir, tmp_path / 'w', look=look)[0] == 'done'
+
     def test_a_result_with_the_same_stamp_is_kept_a_forced_one_is_redone(self, tmp_path):
         map_dir, _, look, _ = made_up_half(tmp_path)
         assert people.build_half('zz9', map_dir, tmp_path / 'w', look=look)[0] == 'done'
