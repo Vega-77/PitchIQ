@@ -225,3 +225,26 @@ def test_halves_from_before_the_territory_seconds_are_put_together_as_they_were(
     merged = merge([first, second])['teams']['team_a']['territory']
     assert merged['attacking'] == round((0.4 * 0.6 + 0.2 * 0.4) / 1.0, 4)
     assert merged['seconds'] == 0.0
+
+
+def test_a_merged_report_says_where_each_half_sits_in_the_video():
+    merged = merge(
+        [
+            a_half('first.mp4', 'left', 'right', (630, 3330)),
+            a_half('second.mp4', 'right', 'left', (4230, 6985)),
+        ]
+    )
+    assert merged['halves'] == [{'start_s': 630, 'end_s': 3330}, {'start_s': 4230, 'end_s': 6985}]
+    # The window still spans both, and a half with no window says nothing rather than a guess.
+    assert merged['window'] == {'start_s': 630, 'end_s': 6985}
+    odd = a_half('second.mp4', 'right', 'left', (4230, 6985))
+    odd['window'] = {'start_s': None, 'end_s': None}
+    assert 'halves' not in merge([a_half('first.mp4', 'left', 'right', (0, 10)), odd])
+
+
+def test_the_published_summary_carries_the_halves_only_when_there_are_some():
+    from pitchiq.publish_to_firestore import summary_payload
+
+    merged = merge(two_halves())
+    assert summary_payload(merged)['halves'] == merged['halves']
+    assert 'halves' not in summary_payload(two_halves()[0])

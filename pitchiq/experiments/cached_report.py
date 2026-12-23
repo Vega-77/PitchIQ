@@ -374,6 +374,15 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
         'end_s': halves[-1]['window'].get('end_s'),
     }
     out['duration_s'] = round(sum(durations), 1)
+    # Where each half sits in the video, in the clock every figure's first_seen_s/last_seen_s
+    # uses, so a page can tell which half a figure is in without a kick-off anyone saved. Four
+    # numbers for two halves; the window above spans both and the break between them.
+    spans = [h.get('window') or {} for h in halves]
+    if all(
+        isinstance(w.get('start_s'), (int, float)) and isinstance(w.get('end_s'), (int, float))
+        for w in spans
+    ):
+        out['halves'] = [{'start_s': w['start_s'], 'end_s': w['end_s']} for w in spans]
     out['processing_s'] = round(sum(h.get('processing_s') or 0.0 for h in halves), 1)
     out['timing'] = None
     out['period'] = None

@@ -196,6 +196,8 @@ def summary_payload(report_json: dict) -> dict:
         'source': report_json.get('source'),
         'window': report_json.get('window') or {},
         'durationS': report_json.get('duration_s'),
+        # Each half's start and end in the video (a merged report only): which half a figure is in.
+        **({'halves': report_json['halves']} if report_json.get('halves') else {}),
         'calibrated': report_json.get('calibrated', False),
         'period': report_json.get('period'),
         'periodSource': report_json.get('period_source'),
