@@ -1,4 +1,4 @@
-"""The saved answer moving with a flipped report, through the real Firestore client's transaction.
+"""A flipped report moves the saved answer, through the real Firestore transaction.
 
 Only against the emulator (it needs `FIRESTORE_EMULATOR_HOST`; a normal test run skips this):
 
