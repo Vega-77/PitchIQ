@@ -8,26 +8,26 @@
 // `matches.js`, `player-view.js`, `roster.js`, `team.js` and `publish.js`.
 // Each imports only modules below it, which tests/test_browser_graph.py holds.
 
-import { onUser, signOut, resolveAccess, configWarning } from '../shared/auth.js?v=172';
-import { startMotion } from '../shared/motion.js?v=172';
-import { byId, toast, localDate } from '../shared/ui.js?v=172';
-import { show, state, initTabs } from './shell.js?v=172';
+import { onUser, signOut, resolveAccess, configWarning } from '../shared/auth.js?v=173';
+import { startMotion } from '../shared/motion.js?v=173';
+import { byId, toast, localDate } from '../shared/ui.js?v=173';
+import { show, state, initTabs } from './shell.js?v=173';
 import {
     REVIEW_TYPES, doDownloadLabels, doRecordMiss, leaveReview, onReviewChange, useVideoPosition,
-} from './review.js?v=172';
-import { closeKit, toggleKit, doSaveKit, doInviteCoach } from './staff.js?v=172';
-import { updateVideoHint, renderClockMap, leaveMatchVideo, doSaveVideo } from './footage.js?v=172';
-import { renderMatchRail } from './match-overview.js?v=172';
-import { redrawShotViews } from './match-shots.js?v=172';
-import { toggleSample, doDownloadLog } from './match.js?v=172';
-import { doCreateMatch } from './matches.js?v=172';
-import { doAddPlayer } from './roster.js?v=172';
+} from './review.js?v=173';
+import { closeKit, toggleKit, doSaveKit, doInviteCoach } from './staff.js?v=173';
+import { updateVideoHint, renderClockMap, leaveMatchVideo, doSaveVideo } from './footage.js?v=173';
+import { renderMatchRail } from './match-overview.js?v=173';
+import { redrawShotViews } from './match-shots.js?v=173';
+import { toggleSample, doDownloadLog } from './match.js?v=173';
+import { doCreateMatch } from './matches.js?v=173';
+import { doAddPlayer } from './roster.js?v=173';
 import {
     showCreateTeam, cancelCreateTeam, doCreateTeam, loadTeamData, switchTeam,
-} from './team.js?v=172';
-import { doPublish } from './publish.js?v=172';
-import { leaveRun } from './run.js?v=172';
-import { leaveViewer, wireViewer } from './viewer.js?v=172';
+} from './team.js?v=173';
+import { doPublish } from './publish.js?v=173';
+import { leaveRun } from './run.js?v=173';
+import { leaveViewer, wireViewer } from './viewer.js?v=173';
 
 // ---------------------------------------------------------------- init
 

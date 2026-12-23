@@ -3,16 +3,16 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { updateMatch, pushVideoToReports } from '../shared/db.js?v=172';
-import { nowIndex } from '../shared/timeline.js?v=172';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=172';
-import { clockMapNote, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=172';
-import { describeEvent, timelineTone } from '../shared/events.js?v=172';
-import { videoKind } from '../shared/video.js?v=172';
-import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=172';
-import { state, teamLabels } from './shell.js?v=172';
-import { clockAt, clockMap, renderReview } from './review.js?v=172';
-import { redrawRun } from './run.js?v=172';
+import { updateMatch, pushVideoToReports } from '../shared/db.js?v=173';
+import { nowIndex } from '../shared/timeline.js?v=173';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=173';
+import { clockMapNote, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=173';
+import { describeEvent, timelineTone } from '../shared/events.js?v=173';
+import { videoKind } from '../shared/video.js?v=173';
+import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=173';
+import { state, teamLabels } from './shell.js?v=173';
+import { clockAt, clockMap, renderReview } from './review.js?v=173';
+import { redrawRun } from './run.js?v=173';
 
 // ------------------------------------------------------------- the match video
 //

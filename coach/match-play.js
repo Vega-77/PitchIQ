@@ -3,32 +3,32 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvStatsByPlayer } from '../shared/db.js?v=172';
+import { cvStatsByPlayer } from '../shared/db.js?v=173';
 import {
     samplePassEvents, samplePassMapping, samplePositionMapping, sampleShapeGrids, sampleSubRoster,
     sampleSubEvents, sampleSubClock,
-} from '../shared/sample-report.js?v=172';
+} from '../shared/sample-report.js?v=173';
 import {
     playersByTrack, passingNetwork, foldEdges, strongestLink, networkNote,
-} from '../shared/passing.js?v=172';
-import { renderPassMap } from '../shared/pass-map.js?v=172';
+} from '../shared/passing.js?v=173';
+import { renderPassMap } from '../shared/pass-map.js?v=173';
 import {
     mergeOrientedHeatmaps, orientedCentroid, renderTeamHeatmap, SEEN_OK,
-} from '../shared/heatmap.js?v=172';
+} from '../shared/heatmap.js?v=173';
 import {
     NOT_A_PLAYER, pressingTrend, pressingNote, pressingRead, substitutionWindows,
     substitutionRead, substitutionNote, CHANGE_REASONS, matchClockMap, groupByPosition,
     positionalPlay, MAX_BAND_M, trackedCoverage, clockFromMatch, TRACKED_SHARE_FLOOR,
-} from '../shared/report.js?v=172';
-import { isHidden } from '../shared/report-bar.js?v=172';
-import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=172';
+} from '../shared/report.js?v=173';
+import { isHidden } from '../shared/report-bar.js?v=173';
+import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=173';
 import {
     busiestRole, hasPositions, minutesText, positionHolders, positionLayout, positionName,
     roleStatRows,
-} from '../shared/positions.js?v=172';
-import { byId, setText, clockText, plural } from '../shared/ui.js?v=172';
-import { activeCv, state, teamLabels } from './shell.js?v=172';
-import { clockMap } from './review.js?v=172';
+} from '../shared/positions.js?v=173';
+import { byId, setText, clockText, plural } from '../shared/ui.js?v=173';
+import { activeCv, state, teamLabels } from './shell.js?v=173';
+import { clockMap } from './review.js?v=173';
 
 /**
  * Whether the run's bar hid this stat on the match (session step 4.6,

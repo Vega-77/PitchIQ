@@ -2,11 +2,11 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { listMatches, createMatch } from '../shared/db.js?v=172';
-import { byId, toast, localDate } from '../shared/ui.js?v=172';
-import { state } from './shell.js?v=172';
-import { renderSeasonXgCheck } from './match-shots.js?v=172';
-import { openMatch } from './match.js?v=172';
+import { listMatches, createMatch } from '../shared/db.js?v=173';
+import { byId, toast, localDate } from '../shared/ui.js?v=173';
+import { state } from './shell.js?v=173';
+import { renderSeasonXgCheck } from './match-shots.js?v=173';
+import { openMatch } from './match.js?v=173';
 
 // ---------------------------------------------------------------- matches
 
