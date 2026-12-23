@@ -154,6 +154,8 @@ def describe(written: dict, dry_run: bool) -> list[str]:
         lines.append(f"  removed: {did}, an earlier run's heatmaps")
     for note in written['skipped']:
         lines.append(f'  skipped: {note}')
+    for note in written.get('warnings') or []:
+        lines.append(f'  {note}')
     if dry_run and written['playerReports']:
         lines.append(
             '  a dry run does not read, so it assumed every mapped player '

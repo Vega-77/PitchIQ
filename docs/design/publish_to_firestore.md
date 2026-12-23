@@ -181,3 +181,13 @@ page that wants it divides for itself — `report.js::cvStatsByPlayer` computes
 `passAccuracy` from the merged totals, which is the only correct way to get
 it once two fragments are joined. Dropping it here is the same call, for the
 same reason, as dropping `cvPassAccuracy` from `player_report_fields` below.
+
+## Teams the other way round
+
+Publishing again can put `team_a` and `team_b` the other way round (a re-run with another `--ours`, a
+fixed kit reading). On a match where a coach saved "Which shirts are yours?" (`cvMapping/ours`) or
+linked figures, `flipped_teams_warning` compares the two teams' kit colours on the published clusters
+with the new report's and puts one WARNING in `written["warnings"]` (printed by `publish_report`).
+It does not refuse, as `check_names_match_mode` does for names: links stay on their figures, and only
+the saved answer points the wrong way, which the coach fixes in one tap ("Change which shirts are
+yours"). Kits less than `TEAMS_FLIP_MIN_KIT_GAP` apart in Lab, or clusters with no colour, say nothing.

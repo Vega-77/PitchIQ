@@ -870,6 +870,95 @@ def check_names_match_mode(match_ref, new_mode: str) -> None:
     raise NamesRefused(_names_refusal(found, published, new_mode))
 
 
+# How far apart (Lab, lightness included) the two teams' kits must be in the report on the site
+# before a swap of team_a and team_b can be told from noise: wb1's are 42 apart, eb2's ~90 in
+# lightness alone, and two kits closer than this say nothing either way.
+TEAMS_FLIP_MIN_KIT_GAP = 20.0
+
+
+def _team_kits(clusters) -> dict[str, list[float]] | None:
+    """Each team's kit, the median Lab colour of its clusters in an identity document or report
+    (`{'team_a': [L, a, b], 'team_b': ...}`), or None unless both teams have a coloured cluster."""
+    import numpy as np
+
+    kits = {}
+    for team in ('team_a', 'team_b'):
+        seen = [
+            c['colour'][:3]
+            for c in clusters or []
+            if c.get('team') == team and c.get('colour') and len(c['colour']) >= 3
+        ]
+        if not seen:
+            return None
+        kits[team] = np.nanmedian(np.array(seen, float), axis=0)
+    return kits
+
+
+def teams_are_flipped(published_clusters, new_clusters) -> bool:
+    """Whether the new report's team_a wears the shirts the published one called team_b (and the
+    reverse), by the kit colours on their clusters. False when either has no colours, or the
+    published kits are too alike to tell (`TEAMS_FLIP_MIN_KIT_GAP`)."""
+    import numpy as np
+
+    old, new = _team_kits(published_clusters), _team_kits(new_clusters)
+    if old is None or new is None:
+        return False
+    if np.linalg.norm(old['team_a'] - old['team_b']) < TEAMS_FLIP_MIN_KIT_GAP:
+        return False
+    same = np.linalg.norm(old['team_a'] - new['team_a']) + np.linalg.norm(
+        old['team_b'] - new['team_b']
+    )
+    flipped = np.linalg.norm(old['team_a'] - new['team_b']) + np.linalg.norm(
+        old['team_b'] - new['team_a']
+    )
+    return bool(flipped < same)
+
+
+FLIPPED_WARNING = (
+    'WARNING: this report has the two teams the other way round from the one on the site '
+    '(team_a here wears the shirts team_b wore there). {what} was made against the old '
+    "report's team_a, so the linking page would now show the other team's figures as the "
+    "coach's. Publishing goes ahead and nothing is lost. After it, ask the coach to open "
+    '"Who the video tracked" and tap "Change which shirts are yours" (or delete '
+    'cvMapping/ours on the match, and the page asks again). Their links stay on the figures '
+    'they were made on.'
+)
+
+
+def flipped_teams_warning(match_ref, report_json: dict) -> list[str]:
+    """A warning, as a list of one line, when publishing would put team_a and team_b the other
+    way round on a match where a coach has already said which team is theirs (`cvMapping/ours`)
+    or linked figures to players (`cvMapping/players`); an empty list otherwise.
+
+    Names and links stay on the figures they were made on, so this is a warning and not a
+    refusal (the way `check_names_match_mode` refuses is for names that would land on other
+    players): the only thing that goes wrong is the coach's saved answer, or the page's guess
+    from their links, pointing at the other shirts. A read that fails is a warning too, as it
+    cannot be known."""
+    try:
+        ours = match_ref.collection('cvMapping').document('ours').get()
+        saved = (
+            (((ours.to_dict() or {}).get('byCluster') or {}).get('team')) if ours.exists else None
+        )
+        snap = match_ref.collection('cvMapping').document('players').get()
+        linked = ((snap.to_dict() or {}).get('byCluster') or {}) if snap.exists else {}
+        linked = [v for v in linked.values() if v != NOT_A_PLAYER]
+        if not saved and not linked:
+            return []
+        found = match_ref.collection(CV_STATS_COLLECTION).document(IDENTITY_DOC).get()
+        published = (found.to_dict() or {}).get('clusters') if found.exists else None
+    except Exception as e:  # not knowing is worth a line, not a stop
+        return [
+            f'WARNING: could not check whether the teams are the other way round from the '
+            f'report on the site ({type(e).__name__}); the coach should look at "Which shirts '
+            'are yours?" after this is published.'
+        ]
+    if not published or not teams_are_flipped(published, report_json.get('clusters')):
+        return []
+    what = f"The coach's saved answer ({saved})" if saved else "The page's guess from their links"
+    return [FLIPPED_WARNING.format(what=what)]
+
+
 def publish(
     report_json: dict,
     team_id: str,
@@ -902,6 +991,7 @@ def publish(
         'playerReports': 0,
         'removed': [],
         'skipped': [],
+        'warnings': flipped_teams_warning(match_ref, report_json),
     }
     pictured = sum(1 for c in report_json.get('clusters') or [] if c.get('thumb'))
     if written['thumbs'] < pictured:
