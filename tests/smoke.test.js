@@ -2269,7 +2269,8 @@ test('a whole game counts each half, and says why in a few words', async () => {
     const heads = () => el('cv-clusters').querySelectorAll('.link-half-head').map((n) => n.textContent);
     assert.deepEqual(heads(), ['First half', 'Second half']);
     const order = el('cv-clusters').children.map((n) => (
-        n.classList.contains('link-half-head') ? n.textContent : Number(n.dataset.cluster) >= 1000 ? 'second' : 'first'
+        n.classList.contains('link-half-head') ? n.textContent
+            : Number(n.querySelector('.title').textContent.replace('Figure ', '')) > 1000 ? 'second' : 'first'
     ));
     assert.deepEqual([...new Set(order)], ['First half', 'first', 'Second half', 'second']);
     assert.equal(order.indexOf('Second half'), order.lastIndexOf('first') + 1, 'a first-half row sits in the second half');
