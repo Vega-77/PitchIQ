@@ -525,9 +525,14 @@ export const MPM_MIN_MINUTES = 20;
  *
  * The one movement figure that survives fragmentation. A total is a fraction of
  * the truth when the tracker only had someone for half of their match; a rate
- * over the half it did have is still a rate. It is also what makes a substitute
- * who played twenty minutes comparable to a starter who played eighty, which a
- * column of kilometres never was.
+ * over the half it did have is still a rate. It says roughly how hard one player
+ * worked (separate stretches of their own minutes agree to about 10%), which a
+ * column of kilometres never did.
+ *
+ * It is NOT comparable between team-mates. Their rates sit within about 10% of
+ * each other, no more than the figure moves from one stretch of a player's own
+ * minutes to the next, and separate stretches put only 57-67% of pairs in the same
+ * order (PitchIQ-data/s4-3/onelinkcheck/CHECK.md). Nothing may rank players by it.
  *
  * Not unbiased, and worth saying so: the tracker loses people in the congested,
  * fast passages where they are working hardest, so this reads low rather than

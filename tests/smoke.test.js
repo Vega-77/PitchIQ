@@ -2152,6 +2152,29 @@ test('the progress counts your players linked, one link each, and keeps the minu
     assert.equal(el('cv-link-minutes').querySelectorAll('.link-minute').length, 0);
 });
 
+test('the player table says small gaps in metres a minute between team-mates mean nothing', async () => {
+    const figures = figuresOf('joined');
+    const own = figures.clusters.filter((c) => c.team === 'team_a');
+    // Two players followed for 30 minutes each, 100 m a minute apart by a few percent.
+    const tracks = figures.tracks.map((t) => {
+        if (t.cluster_id === own[0].cluster_id) return { ...t, minutes_tracked: 30, distance_m: 3300 };
+        if (t.cluster_id === own[1].cluster_id) return { ...t, minutes_tracked: 30, distance_m: 3150 };
+        return t;
+    });
+    const mapping = {
+        [String(own[0].cluster_id)]: 'p-rae', [String(own[1].cluster_id)]: 'p-amir',
+    };
+    await openFigures({ clusters: figures.clusters, tracks }, { ours: 'team_a', mapping }, 'rates');
+    const note = text('player-table-note');
+    assert.match(note, /Metres a minute is measured over the time the video held each player/);
+    assert.match(note, /Small differences in metres a minute between team-mates mean nothing: the video cannot tell them apart\./);
+    assert.ok(!/compares within|read against each other/.test(note), 'the column is still called comparable');
+
+    // No row shows a rate (under 20 tracked minutes, or nobody linked): nothing to caveat.
+    await openFigures(figures, { ours: 'team_a', mapping: {} }, 'rates-none');
+    assert.ok(!/Small differences in metres a minute/.test(text('player-table-note')));
+});
+
 test('suggestions of the same player come only from the figures on the list', async () => {
     const figures = figuresOf('joined');
     const own = figures.clusters.filter((c) => c.team === 'team_a');

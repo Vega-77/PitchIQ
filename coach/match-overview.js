@@ -486,6 +486,7 @@ export function renderPlayerTable(players) {
             over: state.match?.status === 'full_time' || state.match?.finalized === true,
         }),
         coverageSummary(players),
+        rateNote(players),
         keeperNote(ordered),
     ].filter(Boolean).join(' '));
 }
@@ -550,10 +551,26 @@ function positionHeadRow(group, columns) {
 }
 
 /**
+ * That a gap in metres a minute between two team-mates is not a finding.
+ *
+ * Measured on this video (2026-12-22, `PitchIQ-data/s4-3/onelinkcheck`): separate stretches of
+ * the same player's own minutes put only 57-67% of team-mate pairs in the same order, and the
+ * players of one side differ by less than the figure wobbles from one stretch to the next
+ * (about 10%). So the column is for one player's own reading, not for ranking a squad, and
+ * the page says so beside it. Only when some row shows a rate at all.
+ */
+function rateNote(players) {
+    const shown = players.some((p) => metresPerMinute(p.cvDistanceM, p.cvMinutesTracked) != null);
+    if (!shown) return '';
+    return 'Small differences in metres a minute between team-mates mean nothing: the video'
+        + ' cannot tell them apart.';
+}
+
+/**
  * Why a keeper's row is not to be read down the column with the rest.
  *
  * This is the whole reason the position field exists. A goalkeeper covers
- * roughly a third the ground of a midfielder, so in a single ranked table their
+ * roughly a third the ground of a midfielder, so set beside the others their
  * metres a minute reads as the least mobile player on the pitch — which is not
  * a finding, it is the job. The grouping above already separates them; this
  * says out loud why they are separated, once, and only when there is a keeper
@@ -562,8 +579,8 @@ function positionHeadRow(group, columns) {
 function keeperNote(players) {
     if (!players.some(isKeeper)) return '';
     return 'Goalkeepers are listed on their own line: a keeper covers a fraction'
-        + ' of the ground an outfielder does, so metres a minute compares within'
-        + ' a line and not across them.';
+        + ' of the ground an outfielder does, so their metres a minute cannot be set'
+        + ' beside the rest.';
 }
 
 function playerTableRow(player, fullMinutes) {
