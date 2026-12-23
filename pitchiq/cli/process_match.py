@@ -1608,6 +1608,34 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
     return key
 
 
+def team_a_rule_changed(path: Path) -> bool:
+    """Whether a half's team_a differs between the rule before ec67a3f (the median of the windows'
+    raw kits) and the one now (`map_table.half_kit_lab`: each window's kit after its swap), read
+    from the saved map alone: the two name opposite shirts as the lighter team. Only eb2 and ww2 of
+    the games so far. False when the map is missing, has no kits, or cannot be read: such a half
+    is left as it was."""
+    import numpy as np
+
+    from pitchiq.map_table import half_kit_lab
+
+    try:
+        with np.load(path) as z:
+            if 'kit_lab' not in z.files:
+                return False
+            old = np.median(z['kit_lab'], axis=0)
+            new = half_kit_lab(z)
+        return int(np.argmax(old[:, 0])) != int(np.argmax(new[:, 0]))
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def half_stats_key(key: dict, path: Path) -> dict:
+    """`stats_key` for one half: a half whose team_a changed with ec67a3f carries `team_kit`, so
+    stats finished before it (no such field) are counted again, and once only. Every other half
+    keeps the key it had."""
+    return {**key, 'team_kit': 'swapped'} if team_a_rule_changed(path) else key
+
+
 def look_join_key(r: Run) -> dict:
     """`stats_key`'s extra argument: nothing with PIQ_LOOK_JOIN off (the call is HEAD's), else the
     hash of both halves' people-step keys as the step recorded them."""
@@ -1711,14 +1739,15 @@ def step_stats(r: Run) -> None:
     key = stats_key(r.a.ours, side, tag_log, **look_join_key(r))
     for t in r.tags:
         out, kfile = r.out / f'pipe_{t}.json', r.out / f'pipe_{t}.key.json'
-        if out.exists() and kfile.exists() and json.loads(kfile.read_text()) == key:
+        half_key = half_stats_key(key, MAPS / f'{t}.npz')
+        if out.exists() and kfile.exists() and json.loads(kfile.read_text()) == half_key:
             r.say(f'stats {t}: done')
             continue
         args = ['half', t, '--ours', r.a.ours, '--attacks-first', side, '--out', out]
         if tag_log:
             args += ['--tag-log', tag_log]
         r.py(f'stats_{t}', 'pitchiq.experiments.cached_report', *args)
-        kfile.write_text(json.dumps(key))
+        kfile.write_text(json.dumps(half_key))
 
 
 # ---------------------------------------------------------------- 6. publish

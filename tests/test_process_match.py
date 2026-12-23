@@ -158,3 +158,54 @@ def test_the_stats_key_has_the_full_window_switch_only_while_it_is_on(monkeypatc
     key = pm.stats_key('lighter', 'left', None)
     assert key == {**OLD_KEY, 'top_full_window': True}
     assert key != OLD_KEY
+
+
+def _a_map(path, swapped: int, windows: int = 15):
+    """A map holding only kits: team 0 is the lighter in every window once swaps are undone."""
+    import numpy as np
+
+    base = np.array([[200.0, 128.0, 128.0], [60.0, 128.0, 140.0]])
+    swap = np.arange(windows) < swapped
+    kit = np.stack([base[::-1] if s else base for s in swap])
+    np.savez(path, kit_lab=kit, swap=swap)
+
+
+def test_only_a_half_whose_team_a_changed_with_the_kit_rule_is_counted_again(monkeypatch, tmp_path):
+    """Halves finished before ec67a3f: eb2 and ww2 (most windows swapped) are made again, once;
+    every other half keeps the key it has and is not."""
+    monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
+    monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
+    maps = tmp_path / 'maps'
+    maps.mkdir()
+    monkeypatch.setattr(pm, 'MAPS', maps)
+    _a_map(maps / 'xx1.npz', swapped=2)  # a few windows swapped: the median is the same either way
+    _a_map(maps / 'xx2.npz', swapped=12)  # most swapped: the old median named the other team
+    assert not pm.team_a_rule_changed(maps / 'xx1.npz')
+    assert pm.team_a_rule_changed(maps / 'xx2.npz')
+    assert not pm.team_a_rule_changed(maps / 'missing.npz')  # no map: left alone
+    out = tmp_path / 'out'
+    out.mkdir()
+    for t in ('xx1', 'xx2'):  # finished before the fix: the key every old game has
+        (out / f'pipe_{t}.json').write_text('{}')
+        (out / f'pipe_{t}.key.json').write_text(json.dumps(OLD_KEY))
+    counted = []
+
+    class FakeRun:
+        a = argparse.Namespace(plan=False, tag_log=None, ours='lighter')
+        tags = ['xx1', 'xx2']
+
+        def say(self, text):
+            pass
+
+        def py(self, name, module, *args):
+            counted.append(name)
+            args[args.index('--out') + 1].write_text('{}')
+
+    FakeRun.out = out
+    monkeypatch.setattr(pm, 'attacks_first', lambda r: 'left')
+    pm.step_stats(FakeRun())
+    assert counted == ['stats_xx2']
+    assert json.loads((out / 'pipe_xx1.key.json').read_text()) == OLD_KEY  # untouched
+    assert json.loads((out / 'pipe_xx2.key.json').read_text()) == {**OLD_KEY, 'team_kit': 'swapped'}
+    pm.step_stats(FakeRun())
+    assert counted == ['stats_xx2']  # and not again
