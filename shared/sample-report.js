@@ -989,6 +989,7 @@ export function samplePlayerReport() {
         cvReviewed: false,
         // Nobody was linked to two figures on screen at once in a match that never happened.
         cvFiguresClash: null,
+        cvMinutesCovered: null,
     };
 }
 

@@ -380,8 +380,8 @@ function clusterRow(cluster, mapping) {
  * Said under a figure whose player already has another figure on screen at the same time.
  *
  * Only said, never refused: a figure's first and last times can overlap another's while
- * the player is seen in just one of them, so the coach can still keep both. The minutes
- * they add up to count that time twice, which the player's coverage note then says.
+ * the player is seen in just one of them, so the coach can still keep both. The minutes beside
+ * the player count that time once (`coveredMinutes`), and the sentence says so.
  */
 function overlapNote(cluster, mapping) {
     const player = mapping[String(cluster.cluster_id)];
@@ -399,7 +399,7 @@ function overlapNote(cluster, mapping) {
     note.className = 'same-as-note';
     note.textContent = `Figure ${clash.cluster.cluster_id + 1} is also ${nameOf(player)} and was `
         + `on screen at the same time for ${roughDuration(clash.overlapS)}, so one of them may `
-        + 'be somebody else. You can keep both, but their minutes will count that time twice.';
+        + 'be somebody else. You can keep both: their minutes count that time once.';
     return note;
 }
 
@@ -629,6 +629,11 @@ function sameAsStrip(cluster, mapping) {
     return wrap;
 }
 
+// Said when a target is withheld for want of the saved kick-off times: they are saved in the
+// "Match video" block of the match page (coach/index.html, rail tab "Video link").
+const KICKOFF_LINE = 'Save the kick-off times under Video link (Match video) and this page can show '
+    + 'when everyone is done.';
+
 function updateMappingNote() {
     const clusters = state.match?.cv?.identity?.clusters || [];
     const answers = currentAnswers(
@@ -664,6 +669,8 @@ function updateMappingNote() {
             ? (cover.halves ? 'Every player has a link in each half they played.' : 'Every player has a link.')
             : cover.unsure
                 ? 'Each half needs its own links.'
+            : cover.needsClock
+                ? 'Link each of your players to the longest figure you can tell is them.'
             : cover.halves
                 ? 'A figure ends at half-time, so link each player once in each half they played.'
                 : cover.source === 'lineup'
@@ -672,7 +679,10 @@ function updateMappingNote() {
                         ? `The lineup lists only ${plural(cover.lineupSize, 'player')}, too few for a side, `
                         : 'No lineup is set, ')
                       + `so start with the ${SIDE_SIZE} who started.`;
-        setText('cv-clusters-note', `${first} More links to the same player are optional. `
+        // Without the saved kick-off the page cannot know who played which half, so it cannot say
+        // when everyone is done: say where that is saved (the Match video block, "Video link").
+        const second = cover.needsClock ? KICKOFF_LINE : 'More links to the same player are optional.';
+        setText('cv-clusters-note', `${first} ${second} `
             + (matched ? 'Publish the reports again to send these numbers to the players.'
                 : 'A figure left unmatched is simply not counted.'));
         renderLinkMinutes(cover);

@@ -7,7 +7,7 @@ import { knownMinutes } from './report-clock.js?v=172';
 import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=172';
 import { correctedShotMarks } from './report-shots.js?v=172';
 import { barPlayerFields } from './report-bar.js?v=172';
-import { overlapOf, OVERLAP_SENTENCE } from './report-overlap.js?v=172';
+import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=172';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -75,18 +75,31 @@ const MAXED = ['top_speed_kmh', 'position_noise_m', 'top_acceleration_ms2'];
  * The minutes a player's figures cover together, counting any moment once.
  *
  * `parts` is one `{ minutes, startS, endS }` per figure: the minutes it was tracked and the
- * span it was seen over (`first_seen_s`..`last_seen_s` of its cluster row). Two figures of one
- * player that were on screen together cover the time once, not twice: the spans are merged
- * and the time they were on screen together is taken off the sum of the figures' own minutes
- * (a people entry spans a stretch it was seen for only part of, so its minutes may be less than
- * its span, and a union of spans would remove nothing). Never less than the longest figure.
- * A figure with no span (an old report) adds its minutes as they are. `limitS`, the length of
- * the footage the report covers, is a ceiling on the answer: nobody was followed for longer
- * than the report ran.
+ * span it was seen over (`first_seen_s`..`last_seen_s` of its cluster row). The answer is worked
+ * out stretch by stretch and added up. A stretch is a run of figures whose spans chain into one
+ * another; the first half's figures and the second half's can never chain (a figure ends at
+ * half-time), so a stretch is a half, or part of one. In each stretch:
  *
- * Only the linking page uses this. `cvStatsByPlayer` still adds the figures, minutes and
- * distance together, so a player's metres a minute stays one rate over one set of figures;
- * the player's own page says when their figures were on screen together (`coverageNote`).
+ *   tracked minutes added up, minus the time two figures were on screen together,
+ *   never below the longest single figure of the stretch, never above the sum.
+ *
+ * Doing it stretch by stretch matters: the longest-figure floor and the overlap belong to one
+ * half, so a duplicate in the first half can no longer eat into the second half's minutes.
+ *
+ * The overlap comes from the spans (`overlapOf`, the same rule the warning under a figure uses),
+ * but a people entry is seen for only part of its span (`seen_s`; its minutes are that, not the
+ * span), so the spans' overlap is more than the time both were tracked. The report holds how
+ * long each figure was seen, not which stretches, so the overlap is scaled by how much of its
+ * span the figures were tracked for: the stretch's tracked minutes over its spans' minutes (1
+ * for an old report, whose minutes are its span). That is the share of the overlap that was
+ * tracked time, taking the figures to be seen evenly across their spans.
+ *
+ * A figure with no span adds its minutes as they are. `limitS`, the length of the footage the
+ * report covers, is a ceiling on the answer: nobody was followed for longer than the report ran.
+ *
+ * The linking page's chips use this, and so does the player's own page (`cvMinutesCovered`,
+ * published beside `cvMinutesTracked`). `cvStatsByPlayer` still adds the figures' minutes and
+ * distance together, so a player's metres a minute stays one rate over one set of figures.
  */
 export function coveredMinutes(parts, limitS = null) {
     const spanned = [];
@@ -99,20 +112,35 @@ export function coveredMinutes(parts, limitS = null) {
             loose += minutes;
         }
     }
-    // The time on screen together, which the warning under a figure also works out. A figure's
-    // tracked minutes can be far fewer than its span, so this is taken off the sum rather than
-    // the sum capped by the spans' union; a player is never followed for less than their
-    // longest single figure.
-    const together = overlapOf(spanned).overlapS / 60;
-    const sum = spanned.reduce((s, f) => s + f.minutes, 0);
-    const longest = spanned.reduce((m, f) => Math.max(m, f.minutes), 0);
-    const minutes = (spanned.length ? Math.max(longest, sum - together) : 0) + loose;
+    // Chain the spans, earliest first, into stretches.
+    spanned.sort((x, y) => x.first_seen_s - y.first_seen_s);
+    const stretches = [];
+    let reach = -Infinity;
+    for (const figure of spanned) {
+        if (!stretches.length || figure.first_seen_s >= reach) {
+            stretches.push([figure]);
+            reach = figure.last_seen_s;
+        } else {
+            stretches[stretches.length - 1].push(figure);
+            reach = Math.max(reach, figure.last_seen_s);
+        }
+    }
+    let minutes = loose;
+    for (const stretch of stretches) {
+        const sum = stretch.reduce((s, f) => s + f.minutes, 0);
+        const longest = stretch.reduce((m, f) => Math.max(m, f.minutes), 0);
+        const spanMinutes = stretch.reduce((s, f) => s + (f.last_seen_s - f.first_seen_s) / 60, 0);
+        const tracked = spanMinutes > 0 ? Math.min(1, sum / spanMinutes) : 1;
+        const together = (overlapOf(stretch).overlapS / 60) * tracked;
+        minutes += Math.min(sum, Math.max(longest, sum - together));
+    }
     return Number.isFinite(limitS) && limitS > 0 ? Math.min(minutes, limitS / 60) : minutes;
 }
 
 /** The sentence for a player report, or a squad's, whose figures were on screen together. */
-export function figuresClashNote(card) {
-    return card?.cvFiguresClash ? OVERLAP_SENTENCE : '';
+export function figuresClashNote(card, { own = false } = {}) {
+    if (!card?.cvFiguresClash) return '';
+    return own ? OVERLAP_SENTENCE_OWN : OVERLAP_SENTENCE;
 }
 
 /** How long the footage a report covers is, in seconds: its own length, else its window. */
@@ -185,6 +213,14 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
     const seen = new Map((options.clusters || []).map((c) => [String(c.cluster_id), c]));
     for (const acc of Object.values(out)) {
         acc.figuresClash = overlapOf(acc.clusters.map((id) => seen.get(String(id)))).clash;
+        // The minutes the figures cover together (`coveredMinutes`), kept beside the summed
+        // `minutes_tracked`; only where they differ (figures on screen together).
+        const covered = coveredMinutes(acc.clusters.map((id) => ({
+            minutes: byId.get(String(id))?.minutes_tracked,
+            startS: seen.get(String(id))?.first_seen_s,
+            endS: seen.get(String(id))?.last_seen_s,
+        })));
+        if (Number.isFinite(acc.minutes_tracked) && covered < acc.minutes_tracked - 0.05) acc.minutesCovered = covered;
     }
 
     for (const acc of Object.values(out)) {
@@ -371,7 +407,7 @@ const CV_REPORT_KEYS = [
     'cvInterceptions', 'cvRecoveries', 'cvShots', 'cvXg', 'cvDistanceM',
     'cvTopSpeedKmh', 'cvSprintCount', 'cvAccelerations', 'cvTopAcceleration',
     'cvPositionNoiseM',
-    'cvMinutesTracked', 'cvTouchTimes',
+    'cvMinutesTracked', 'cvMinutesCovered', 'cvTouchTimes',
     'cvClusterCount', 'cvShotMap', 'cvReviewed', 'cvFiguresClash',
     // Written only by the pipeline, cleared only here.
     'cvHeatmap', 'cvAttackingEnd', 'cvCalibrationErrorM',
@@ -453,6 +489,9 @@ export function cvReportFields(stats, coverage = null, shotRows = null, bar = nu
         cvTopAcceleration: num(stats.top_acceleration_ms2),
         cvPositionNoiseM: num(stats.position_noise_m),
         cvMinutesTracked: num(stats.minutes_tracked),
+        // What the figures cover with any time on screen together counted once; absent when
+        // that is the same number. The player's own page shows this, the rate keeps the sum.
+        cvMinutesCovered: num(stats.minutesCovered),
         cvTouchTimes: stats.touchTimes || [],
         // How many tracked fragments this player was assembled from. Shown to
         // the coach, because a player stitched out of nine pieces is a weaker

@@ -11,6 +11,10 @@
 // show while still being one person seen either side of it: above this the pair is a clash.
 export const BRIDGE_S = 2.0;
 
+/** The same, said to the player on their own page. */
+export const OVERLAP_SENTENCE_OWN = 'Two of the figures that followed you were on screen at the same time, '
+    + 'so one of them may be someone else.';
+
 /** The one sentence said wherever a coach sees the minutes or metres a minute of such a player. */
 export const OVERLAP_SENTENCE = 'Two of this player\u2019s figures were on screen at the same time, '
     + 'so one of them may be someone else.';

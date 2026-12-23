@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure,
-    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves, pairOverlapS, overlapOf, OVERLAP_SENTENCE,
+    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves, pairOverlapS, overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN,
     cvStatsByPlayer, cvReportFields, figuresClashNote,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
@@ -226,9 +226,13 @@ function linkOwn(n, { player = null, team = 'team_a', skip = 0 } = {}) {
     return { clusters, tracks, mapping, own };
 }
 
+// A report of the first 45 minutes, with the second half's kick-off saved, so the lineup says who
+// played it (without that nothing does: see "a half the clock cannot place" below).
+const FIRST_HALF_CV = { window: { start_s: 0, end_s: 2700 }, durationS: 2700 };
+const FIRST_HALF_CLOCK = matchClockMap({ videoOffsetS: 0, secondHalfVideoS: 3300, secondHalfClockS: 2700 });
 const cover = ({ clusters, tracks, mapping }, roster, extra = {}) => playerCoverage({
     view: ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }),
-    mapping, roster, ours: 'team_a', ...extra,
+    mapping, roster, ours: 'team_a', cv: FIRST_HALF_CV, clock: FIRST_HALF_CLOCK, ...extra,
 });
 
 test('players linked: one per player however many figures, against the players who played', () => {
@@ -527,13 +531,30 @@ test('overlap: the chip takes off the overlap the row warning works out, never b
         view: { main: rows }, roster: squad(8), ours: 'team_a',
         mapping: { 2: 'p0', 5: 'p0' },
     });
-    assert.equal(Math.round(found.players[0].minutes), 17, 'two figures on screen together read as one');
-    assert.ok(found.players[0].minutes >= 1004.23 / 60);
+    // Spans of 34.6 and 41.1 minutes, tracked 16.7 and 16.3: the overlap of the spans (32.5 min)
+    // is scaled by the share of the spans that was tracked (33 of 75.7 minutes), so 33 - 14.2 = 19.
+    assert.equal(Math.round(found.players[0].minutes), 19, 'two figures on screen together read as about one');
+    assert.ok(found.players[0].minutes >= 1004.23 / 60 && found.players[0].minutes <= (1004.23 + 976.07) / 60);
     assert.equal(found.players[0].clash, true);
     // Figures apart in time still add up, and no clash is said.
     const apart = [{ cluster: { ...SAM_3, last_seen_s: 1000 }, minutes: 5 }, { cluster: { ...SAM_6, first_seen_s: 2000 }, minutes: 7 }];
     const sum = playerCoverage({ view: { main: apart }, roster: squad(8), ours: 'team_a', mapping: { 2: 'p0', 5: 'p0' } });
     assert.deepEqual([sum.players[0].minutes, sum.players[0].clash], [12, false]);
+    // One half apart, the second half's figure keeps its own minutes whatever the first half holds.
+    const SECOND = { cluster_id: 1003, team: 'team_a', first_seen_s: 4230, last_seen_s: 5300 };
+    const both = playerCoverage({
+        view: { main: [...rows, { cluster: SECOND, minutes: 16.3 }] }, roster: squad(8), ours: 'team_a',
+        mapping: { 2: 'p0', 5: 'p0', 1003: 'p0' },
+    });
+    const firstHalfOnly = found.players[0].minutes;
+    assert.ok(Math.abs(both.players[0].minutes - (firstHalfOnly + 16.3)) < 1e-9, 'the overlap in one half takes nothing off the other');
+    assert.ok(both.players[0].minutes > 33, 'was 17 when the floor and the overlap were taken over both halves together');
+    // Dense figures (minutes equal their spans, an old report) subtract the whole overlap.
+    const dense = [{ cluster: { cluster_id: 1, team: 'team_a', first_seen_s: 0, last_seen_s: 600 }, minutes: 10 },
+        { cluster: { cluster_id: 2, team: 'team_a', first_seen_s: 300, last_seen_s: 900 }, minutes: 10 },
+        { cluster: { cluster_id: 3, team: 'team_a', first_seen_s: 4000, last_seen_s: 4600 }, minutes: 10 }];
+    const old = playerCoverage({ view: { main: dense }, roster: squad(8), ours: 'team_a', mapping: { 1: 'p0', 2: 'p0', 3: 'p0' } });
+    assert.equal(old.players[0].minutes, 15 + 10);
     // Three dense figures stacked on one stretch are the time of one, not of two.
     const stacked = [0, 1, 2].map((i) => ({ cluster: { cluster_id: i, team: 'team_a', first_seen_s: 0, last_seen_s: 1800 }, minutes: 30 }));
     const three = playerCoverage({ view: { main: stacked }, roster: squad(8), ours: 'team_a', mapping: { 0: 'p0', 1: 'p0', 2: 'p0' } });
@@ -548,10 +569,45 @@ test('overlap: the same rule reaches the player table and the player\u2019s own 
     const out = cvStatsByPlayer(tracks, { 2: 'a', 5: 'a', 9: 'b' }, { clusters });
     assert.deepEqual([out.a.figuresClash, out.b.figuresClash], [true, false]);
     assert.equal(out.a.minutes_tracked, 33.01, 'the published minutes are left as they are');
+    // The player's own page shows the minutes with the clash counted once, from the same function.
+    assert.ok(Math.abs(out.a.minutesCovered - 19) < 0.5 && out.b.minutesCovered === undefined);
+    assert.equal(cvReportFields(out.a, null).cvMinutesCovered, out.a.minutesCovered);
+    assert.equal(cvReportFields(out.b, null).cvMinutesCovered, null);
+    assert.ok(Object.keys(cvReportFields(null)).includes('cvMinutesCovered'), 'unnaming must clear it');
+    assert.equal(figuresClashNote({ cvFiguresClash: true }, { own: true }), OVERLAP_SENTENCE_OWN);
+    assert.ok(!/this player/.test(OVERLAP_SENTENCE_OWN), 'said to the player, not about them');
     assert.equal(cvReportFields(out.a, null).cvFiguresClash, true);
     assert.equal(cvReportFields(out.b, null).cvFiguresClash, null);
     assert.ok(Object.keys(cvReportFields(null)).includes('cvFiguresClash'), 'unnaming must clear it');
     assert.equal(figuresClashNote({ cvFiguresClash: true }), OVERLAP_SENTENCE, 'the table row and the player page say it');
     assert.equal(figuresClashNote({ cvFiguresClash: null }), '');
     assert.match(OVERLAP_SENTENCE, /^Two of this player.s figures were on screen at the same time, so one of them may be someone else\.$/);
+});
+
+// ----------------------------------------------- a half the clock cannot place
+
+test('a half the clock cannot place: how many are linked, with no target', () => {
+    // A report of one half and no saved second-half kick-off: nothing says who played it, so the
+    // whole lineup (players who came on later included) is not the target.
+    const roster = [...squad(11), { id: 'p11', playerName: 'Player 11', stints: [{ inS: 3000, outS: null }] }];
+    const link = linkOwn(5);
+    const none = cover(link, roster, { clock: matchClockMap({ videoOffsetS: 0 }) });
+    assert.deepEqual([none.linked, none.total, none.ready, none.needsClock, none.source], [5, null, false, true, 'lineup']);
+    // Even with everyone linked: never "ready", and no target to reach with a wrong link.
+    const all = cover(linkOwn(11), roster, { clock: matchClockMap({ videoOffsetS: 0 }) });
+    assert.deepEqual([all.linked, all.total, all.ready], [11, null, false]);
+    // With the kick-off saved the half's own players are asked for (p11 comes on after it).
+    const clocked = cover(link, roster);
+    assert.deepEqual([clocked.total, clocked.needsClock], [11, false]);
+    // No window at all is the same: no way to say who was on.
+    assert.equal(cover(link, roster, { cv: null }).total, null);
+    // A whole game whose halves are known but whose clock is not says what it needs.
+    const clusters = figs([[630, 3330], [4230, 6985]]);
+    const cv = { halves: [{ start_s: 630, end_s: 3330 }, { start_s: 4230, end_s: 6985 }], window: { start_s: 630, end_s: 6985 } };
+    const found = coverOf(clusters, firstOnly(clusters), cv);
+    assert.deepEqual([found.needsClock, found.ready, found.total], [true, false, null]);
+    const known = coverOf(clusters, firstOnly(clusters), cv, matchClockMap({ videoOffsetS: 630, secondHalfVideoS: 4230, secondHalfClockS: 2700 }));
+    assert.equal(known.needsClock, false);
+    // Lineup too small to be a side: its own message, no kick-off line.
+    assert.equal(cover(link, squad(11, 3)).needsClock, false);
 });

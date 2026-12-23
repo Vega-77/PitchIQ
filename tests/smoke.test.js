@@ -2143,13 +2143,19 @@ function twoHalves() {
     };
 }
 
+// A report of the first 45 minutes with the second-half kick-off saved: the lineup says who played it.
+const HALF_ONE = {
+    matchFields: { secondHalfVideoS: 3300, halfTimeClockS: 2700 },
+    summary: { halves: undefined, window: { start_s: 0, end_s: 2700 }, durationS: 2700 },
+};
+
 test('the progress is a count first, then one note of three sentences or fewer', async () => {
     const figures = figuresOf('joined');
     const own = figures.clusters.filter((c) => c.team === 'team_a');
     const squad = squadDocs(12, 11);
     // Five figures, all of one player: five links but one player of the eleven who played.
     const five = Object.fromEntries(own.slice(0, 5).map((c) => [String(c.cluster_id), 'p0']));
-    await openFigures(figures, { ours: 'team_a', mapping: five, squad }, 'progress-few');
+    await openFigures(figures, { ours: 'team_a', mapping: five, squad, ...HALF_ONE }, 'progress-few');
 
     assert.equal(goalText(), '1 of 11 players linked');
     assert.equal(el('cv-link-goal').querySelector('[role=progressbar]').getAttribute('aria-valuenow'), '1');
@@ -2175,7 +2181,7 @@ test('the progress is a count first, then one note of three sentences or fewer',
 
     // One link each for the eleven: every player has one.
     const eleven = Object.fromEntries(own.slice(0, 11).map((c, i) => [String(c.cluster_id), `p${i}`]));
-    await openFigures(figures, { ours: 'team_a', mapping: eleven, squad }, 'progress-all');
+    await openFigures(figures, { ours: 'team_a', mapping: eleven, squad, ...HALF_ONE }, 'progress-all');
     assert.equal(goalText(), '11 of 11 players linked');
     assert.equal(noteText(),
         'Every player has a link. More links to the same player are optional. '
@@ -2184,7 +2190,7 @@ test('the progress is a count first, then one note of three sentences or fewer',
 
     // Ten of the eleven, and a twelfth who did not play: not every player, and not 11 of 11.
     const ten = Object.fromEntries(own.slice(0, 11).map((c, i) => [String(c.cluster_id), i < 10 ? `p${i}` : 'p11']));
-    await openFigures(figures, { ours: 'team_a', mapping: ten, squad }, 'progress-ten');
+    await openFigures(figures, { ours: 'team_a', mapping: ten, squad, ...HALF_ONE }, 'progress-ten');
     assert.equal(goalText(), '10 of 11 players linked');
     assert.ok(!/Every player/.test(noteText()));
 
@@ -2194,7 +2200,7 @@ test('the progress is a count first, then one note of three sentences or fewer',
         ...Object.fromEntries(own.slice(0, 3).map((c, i) => [String(c.cluster_id), `p${i}`])),
         [String(own[3].cluster_id)]: 'p-removed', [String(theirs[0].cluster_id)]: 'p5',
     };
-    await openFigures(figures, { ours: 'team_a', mapping: stray, squad }, 'progress-stray');
+    await openFigures(figures, { ours: 'team_a', mapping: stray, squad, ...HALF_ONE }, 'progress-stray');
     assert.equal(goalText(), '3 of 11 players linked');
     assert.equal(chipTexts().length, 3);
     assert.ok(chipTexts().every((c) => !/A player/.test(c)), chipTexts().join('|'));
@@ -2213,7 +2219,7 @@ test('the progress is a count first, then one note of three sentences or fewer',
     assert.ok(!/every player/i.test(noteText()));
 
     // Nothing linked yet: 0 of 11, no minutes list, and nothing promises minutes "below".
-    await openFigures(figures, { ours: 'team_a', mapping: {}, squad }, 'progress-none');
+    await openFigures(figures, { ours: 'team_a', mapping: {}, squad, ...HALF_ONE }, 'progress-none');
     assert.equal(goalText(), '0 of 11 players linked');
     assert.equal(noteText(),
         'Link each of your players to the longest figure you can tell is them. '
@@ -2263,11 +2269,28 @@ test('a whole game counts each half, and says why in a few words', async () => {
     // A gap the report cannot place and no kick-off: the plain number and "Each half needs its own links".
     await openFigures(game, { ours: 'team_a', mapping: first, squad, summary: { halves: undefined, window: {}, durationS: null } }, 'halves-blind');
     assert.equal(goalText(), '11 players linked');
-    assert.match(noteText(), /^Each half needs its own links\. More links/);
+    assert.equal(noteText(),
+        'Each half needs its own links. Save the kick-off times under Video link (Match video) and this page can show '
+        + 'when everyone is done. Publish the reports again to send these numbers to the players.');
+    // The place the line points to exists on this page: the "Match video" block, rail tab "Video link".
+    assert.equal(el('video-link-block').getAttribute('data-rail'), 'Video link');
+    assert.match(text('video-link-block'), /Match video/);
+    assert.ok(el('input-second-half'), 'the second-half kick-off field');
 
     // A report of one half shows a single count.
     await openFigures(figuresOf('joined'), { ours: 'team_a', mapping: {}, squad, matchFields, summary: { halves: undefined, window: { start_s: 0, end_s: 2400 }, durationS: 2400 } }, 'halves-single');
     assert.equal(goalText(), '0 of 11 players linked');
+    // The same half with no clock to place it: nothing says who played, so no target (not "0 of 11").
+    await openFigures(figuresOf('joined'), {
+        ours: 'team_a', mapping: {}, squad, matchFields: { secondHalfVideoS: null, halfTimeClockS: null },
+        summary: { halves: undefined, window: { start_s: 0, end_s: 2400 }, durationS: 2400 },
+    }, 'halves-single-noclock');
+    assert.equal(goalText(), '0 players linked');
+    assert.equal(el('cv-link-goal').querySelector('[role=progressbar]'), null);
+    assert.equal(noteText(),
+        'Link each of your players to the longest figure you can tell is them. Save the kick-off times under '
+        + 'Video link (Match video) and this page can show when everyone is done. '
+        + 'A figure left unmatched is simply not counted.');
 });
 
 test('the player table says small gaps in metres a minute between team-mates mean nothing', async () => {

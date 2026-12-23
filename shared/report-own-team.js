@@ -204,7 +204,11 @@ export function ownFor(match) {
  * asked for); without the match clock `total` is null and nothing is ever ready. When a break
  * is likely but cannot be placed, `unsure` is true: the plain number linked, never ready. A
  * report of one half asks for the players of that half only, when the clock can place it. Who
- * is on the pitch is a fact about the match, so teams changing ends change nothing here.
+ * is on the pitch is a fact about the match, so teams changing ends change nothing here. A
+ * one-half report whose half the clock cannot place (no saved second-half kick-off) has no target
+ * either: `total` is null and `ready` false, because the whole-match lineup would ask for players
+ * who came on later. `needsClock` is true whenever a target is withheld only for want of that
+ * saved kick-off, so the page can say where to save it.
  *
  * Minutes are the time the player's linked figures cover together, a moment counted once
  * (`coveredMinutes`, from each figure's `first_seen_s`..`last_seen_s`); `limitS`, the length
@@ -249,7 +253,7 @@ export function playerCoverage({
     if (played.size < MIN_LINEUP) {
         return {
             linked: players.length, total: SIDE_SIZE, source: 'side', lineupSize: played.size,
-            ready: false, halves: null, unsure: false, players,
+            ready: false, halves: null, unsure: false, needsClock: false, players,
         };
     }
 
@@ -263,6 +267,8 @@ export function playerCoverage({
         (s) => realStint(s) && Math.min(s.outS ?? Infinity, range[1]) > Math.max(s.inS, range[0]),
     );
     const base = { source: 'lineup', lineupSize: played.size, players };
+    // Who played which half is known only from the match clock (the saved second-half kick-off).
+    const noClock = !clock?.knowsSecondHalf;
 
     if (periods) {
         const rows = periods.map((range, i) => {
@@ -278,21 +284,31 @@ export function playerCoverage({
         });
         const known = rows.every((r) => r.total != null);
         return {
-            ...base, halves: rows, unsure: !known, linked: rows.reduce((s, r) => s + r.linked, 0),
+            ...base, halves: rows, unsure: !known, needsClock: !known, linked: rows.reduce((s, r) => s + r.linked, 0),
             total: known ? rows.reduce((s, r) => s + r.total, 0) : null,
             ready: known && rows.every((r) => r.ready),
         };
     }
     if (found.kind === 'unsure') {
-        return { ...base, halves: null, unsure: true, linked: players.length, total: null, ready: false };
+        return {
+            ...base, halves: null, unsure: true, needsClock: noClock, linked: players.length, total: null, ready: false,
+        };
     }
-    // One half: only that half's players, when the clock can place the window.
+    // One half: only that half's players, when the clock can place the window. When it cannot,
+    // nothing says who played this half (the lineup is the whole match, and a player who came on
+    // later is not in this half's footage), so there is no target: a count of links, never ready.
     const w = cv?.window;
     const range = finite(w?.start_s) && finite(w?.end_s) ? clockRange(w.start_s, w.end_s) : null;
-    const expected = range ? new Set(took.filter((r) => playedIn(r, range)).map((r) => r.id)) : played;
+    if (!range) {
+        return {
+            ...base, linked: players.length, total: null, halves: null, unsure: false,
+            needsClock: noClock, ready: false,
+        };
+    }
+    const expected = new Set(took.filter((r) => playedIn(r, range)).map((r) => r.id));
     const linked = players.filter((p) => expected.has(p.id)).length;
     return {
-        ...base, linked, total: expected.size, halves: null, unsure: false,
+        ...base, linked, total: expected.size, halves: null, unsure: false, needsClock: false,
         ready: expected.size > 0 && linked >= expected.size,
     };
 }

@@ -32,7 +32,7 @@ export {
     distanceShown, videoResultsShown, shownOutcome,
 } from './report-bar.js?v=172';
 
-export { OVERLAP_SENTENCE, pairOverlapS, overlapOf } from './report-overlap.js?v=172';
+export { OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN, pairOverlapS, overlapOf } from './report-overlap.js?v=172';
 export { reportHalves } from './report-halves.js?v=172';
 
 export {

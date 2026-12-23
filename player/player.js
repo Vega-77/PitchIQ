@@ -413,7 +413,7 @@ function renderCoverageNote(report) {
     // run's average — the pipeline withholds bursts per track.
     const wobble = playerWobbleNote(report.cvPositionNoiseM);
 
-    const clash = figuresClashNote(report);
+    const clash = figuresClashNote(report, { own: true });
     const full = [clock, text, clash, wobble, corrected].filter(Boolean).join(' ');
 
     note.textContent = full;
@@ -498,7 +498,7 @@ function renderPlayerHeatmap(report) {
     setText('md-heatmap-note',
         'Shaded where you spent the most time.'
         + (report.cvMinutesTracked
-            ? ` From ${Math.round(report.cvMinutesTracked)} minutes the video tracked you.`
+            ? ` From ${Math.round(report.cvMinutesCovered ?? report.cvMinutesTracked)} minutes the video tracked you.`
             : '')
         + (fragments > 2
             ? ` The video lost and refound you ${fragments} times, so this is`
@@ -796,7 +796,8 @@ function renderMatchRail() {
             if (report.cvMinutesTracked != null) {
                 facts.push({
                     label: 'Followed for',
-                    value: `${Math.round(report.cvMinutesTracked)}′`,
+                    // Figures on screen together count once (`coveredMinutes`).
+                    value: `${Math.round(report.cvMinutesCovered ?? report.cvMinutesTracked)}′`,
                     note: 'of video',
                 });
             }
