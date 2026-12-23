@@ -20,12 +20,6 @@ import { FIRST_HALF, SECOND_HALF } from './report-clock.js?v=172';
 export const TEAM_A = 'team_a';
 export const TEAM_B = 'team_b';
 
-// A team's listed time is "linked enough" at this share. Measured on a full half: the
-// longest 22 entries of one team cover 80% of its time with the people step, about 120 with
-// today's entries; the rest are short and optional either way. This is no longer the coach's
-// goal (that is one link per player, `playerCoverage`); the share is still reported.
-export const ENOUGH_SHARE = 0.8;
-
 // A side on the pitch, for a match whose lineup was never set (so nothing says who played).
 export const SIDE_SIZE = 11;
 
@@ -127,8 +121,8 @@ export function figureShown(cluster, ours, mapping) {
  * With no `ours` everything is in `main`, in the order the page always had (most frames
  * first). With one, `main` is ours plus anything already linked, longest first, and `others`
  * is the rest, longest first, with how many are the other team's and how many are unclear.
- * `share` is the part of `main`'s time linked to a player, and `enoughCount` how many rows
- * from the top it takes to reach `ENOUGH_SHARE` of that time.
+ * `share` is the part of `main`'s time linked to a player. (The coach's goal is not a share of
+ * the time: it is one link per player, `playerCoverage`.)
  */
 export function ownFigures({ figures, tracks, mapping, ours }) {
     const byId = new Map((tracks || []).map((t) => [String(t.cluster_id), t]));
@@ -290,18 +284,6 @@ function summary(main, others, mapping) {
     });
     const linked = matched.reduce((sum, r) => sum + r.minutes, 0);
 
-    let enoughCount = main.length;
-    let enoughShare = total > 0 ? 1 : 0;
-    let running = 0;
-    for (let i = 0; i < main.length; i += 1) {
-        running += main[i].minutes;
-        if (total > 0 && running >= ENOUGH_SHARE * total) {
-            enoughCount = i + 1;
-            enoughShare = running / total;
-            break;
-        }
-    }
-
     return {
         main,
         others,
@@ -311,7 +293,5 @@ function summary(main, others, mapping) {
         linkedMinutes: linked,
         matchedCount: matched.length,
         share: total > 0 ? linked / total : 0,
-        enoughCount,
-        enoughShare,
     };
 }

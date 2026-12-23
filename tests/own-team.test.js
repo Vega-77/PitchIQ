@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
+    ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure,
     NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
@@ -95,15 +95,6 @@ test('the people step\'s report: 44 listed, 42 behind the line, none unclear', (
     assert.equal(view.unclear, 0);
 });
 
-test('the two kinds of report need very different numbers of matches for "enough"', () => {
-    const enough = (kind) => ownFigures({
-        figures: figuresOf(kind).clusters, tracks: figuresOf(kind).tracks, mapping: {}, ours: 'team_a',
-    }).enoughCount;
-    assert.ok(enough('joined') < 25, `the people step needs ${enough('joined')}`);
-    assert.ok(enough('today') > 60, `today's entries need ${enough('today')}`);
-    assert.ok(enough('joined') < enough('today'));
-});
-
 test('an entry already matched is never hidden, whichever team it is on', () => {
     const { clusters, tracks } = figuresOf('today');
     const other = clusters.filter((c) => c.team === 'team_b').slice(0, 2).map((c) => c.cluster_id);
@@ -128,17 +119,10 @@ test('the share is the matched part of what is listed, by tracked time', () => {
     const total = view.totalMinutes;
     assert.ok(Math.abs(total - view.main.reduce((s, r) => s + r.minutes, 0)) < 1e-9);
 
-    // Match the longest figures until the share passes "enough".
-    const mapping = {};
-    let share = 0;
-    let count = 0;
-    while (share < ENOUGH_SHARE) {
-        mapping[String(view.main[count].cluster.cluster_id)] = 'p-rae';
-        count += 1;
-        share = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }).share;
-    }
-    assert.equal(count, view.enoughCount, 'the line the page draws is where the share is reached');
-    assert.ok(share >= ENOUGH_SHARE && share < ENOUGH_SHARE + 0.1);
+    // Matching the longest figure moves the share by that figure's part of the time.
+    const mapping = { [String(view.main[0].cluster.cluster_id)]: 'p-rae' };
+    const share = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }).share;
+    assert.ok(Math.abs(share - view.main[0].minutes / total) < 1e-9);
     // A ruled-out figure is not matched time.
     const withRuledOut = ownFigures({
         clusters, tracks, mapping: { [view.main[0].cluster.cluster_id]: NOT_A_PLAYER }, ours: 'team_a',

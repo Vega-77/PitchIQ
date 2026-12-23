@@ -37,7 +37,7 @@ export {
 } from './report-same-person.js?v=172';
 
 export {
-    TEAM_A, TEAM_B, ENOUGH_SHARE, SIDE_SIZE, MIN_LINEUP, playerCoverage, figureMinutes, hasBothTeams, teamFigure,
+    TEAM_A, TEAM_B, SIDE_SIZE, MIN_LINEUP, playerCoverage, figureMinutes, hasBothTeams, teamFigure,
     ownTeam, figureShown, ownFigures, ownFor,
 } from './report-own-team.js?v=172';
 

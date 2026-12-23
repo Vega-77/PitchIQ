@@ -586,12 +586,21 @@ describe('metresPerMinute', () => {
         assert.equal(report.metresPerMinute(6000, 60), 100);
     });
 
-    test('a substitute and a starter become comparable', () => {
-        // 2km in 20 tracked minutes beats 6km in 80. The kilometre column says
-        // the opposite, which is the whole reason this exists.
+    test('a short stint and a long one each give a rate of their own, which ranks nobody', () => {
+        // 2km in 20 tracked minutes is a faster rate than 6km in 80, though the kilometre
+        // column says the opposite. That is a statement about one player's own reading, not a
+        // ranking of team-mates: their rates differ by less than the figure wobbles
+        // (docs/stat-dictionary.md, Metres a minute).
         assert.ok(
             report.metresPerMinute(2000, 20) > report.metresPerMinute(6000, 80),
         );
+    });
+
+    test('nothing calls the rate a fair comparison, and the dead goal share is gone', async () => {
+        const { readFile } = await import('node:fs/promises');
+        const doc = await readFile(new URL('../docs/stat-dictionary.md', import.meta.url), 'utf8');
+        assert.doesNotMatch(doc, /fairer comparison/);
+        assert.equal(report.ENOUGH_SHARE, undefined);
     });
 
     test('no distance or no tracked time is null, never zero', () => {
