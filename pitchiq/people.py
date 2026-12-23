@@ -848,9 +848,9 @@ def _today_clusters(tag, arrays, seen_player):
     from types import SimpleNamespace
 
     from pitchiq.identity import cluster_of_track, merge_tracks, team_veto_sightings
-    from pitchiq.map_table import PLAYER_COLS, HalfTable
+    from pitchiq.map_table import PLAYER_COLS, HalfTable, half_kit_lab
 
-    kit = np.median(arrays['kit_lab'], axis=0) if 'kit_lab' in arrays else None
+    kit = half_kit_lab(arrays)
     half = HalfTable(
         tag,
         float(arrays['fps']),

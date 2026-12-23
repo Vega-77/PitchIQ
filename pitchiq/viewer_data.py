@@ -33,6 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pitchiq.map_table import half_kit_lab
 from pitchiq.report_export import IDENTITY_MODE_FIELD, MODE_CLUSTERS, identity_mode_of
 
 HZ = 5  # samples a second (6 frames at 30 fps): the page moves the dots between them
@@ -59,13 +60,18 @@ def save_holds(states, fps: float, path: Path) -> None:
     np.savez_compressed(path, frame=frame, team=team, holder=holder, fps=fps)
 
 
-def ours_team(kit_lab: np.ndarray, ours_kit: str) -> int:
-    """The map team that is team_a: the lighter or darker kit by median L over the windows,
-    as `map_table.HalfTable.teams` decides it for the stats."""
+def ours_team(kit_lab: np.ndarray, ours_kit: str, swap: np.ndarray | None = None) -> int:
+    """The map team that is team_a: the lighter or darker kit by median L over the windows
+    (after each window's `swap`), as `map_table.HalfTable.teams` decides it for the stats."""
     if ours_kit in ('0', '1'):
         return int(ours_kit)
-    lighter = int(np.argmax(np.median(kit_lab, axis=0)[:, 0]))
+    lighter = int(np.argmax(half_kit_lab(_kit_arrays(kit_lab, swap))[:, 0]))
     return lighter if ours_kit == 'lighter' else 1 - lighter
+
+
+def _kit_arrays(kit_lab: np.ndarray, swap: np.ndarray | None) -> dict:
+    """The map arrays `half_kit_lab` reads, with `swap` only when the map has one."""
+    return {'kit_lab': kit_lab} if swap is None else {'kit_lab': kit_lab, 'swap': swap}
 
 
 def kit_hex(lab) -> str:
@@ -166,15 +172,16 @@ def load_half(inp: HalfInputs, period: int, ours_kit: str) -> Half:
         mteam, role = m['team'].astype(np.int64), m['role'].astype(np.int64)
         fps, L, W = float(m['fps']), float(m['length_m']), float(m['width_m'])
         kit_lab = np.asarray(m['kit_lab'], np.float64)
+        swap = np.asarray(m['swap'], bool) if 'swap' in m.files else None
     if np.any(np.diff(f) < 0):
         raise ValueError(f'{inp.map_path}: rows are not in frame order')
-    ours = ours_team(kit_lab, ours_kit)
+    ours = ours_team(kit_lab, ours_kit, swap)
     team = np.where(mteam == 2, 2, np.where(mteam == ours, 0, 1))
     sure = np.where(seen, SEEN, np.clip(np.round(np.nan_to_num(alpha) * 14), 0, 14)).astype(
         np.int64
     )
     code = (team | (role << 2) | (sure << 4)).astype(np.uint8)
-    lab = np.median(kit_lab, axis=0)
+    lab = half_kit_lab(_kit_arrays(kit_lab, swap))
     kits = {'team_a': kit_hex(lab[ours]), 'team_b': kit_hex(lab[1 - ours])}
 
     with np.load(inp.ball_path) as z:

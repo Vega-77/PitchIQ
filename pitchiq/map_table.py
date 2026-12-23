@@ -56,6 +56,21 @@ TEAMS_PER_TRACK = 3  # a frame track id is trk * 3 + team (0, 1, 2 grey)
 MAP_ROLES = {0: 'player', 1: 'player', 2: 'official', 3: 'offfield'}
 
 
+def half_kit_lab(m) -> np.ndarray | None:
+    """(2, 3) each map team's kit, OpenCV Lab: the median over the half's windows of the kit
+    each window saw, after that window's `swap` (its team_a is the half's team_b), so row t is
+    the half's team t in every window. None when the map has no `kit_lab`; a map without
+    `swap` is read as no window swapped. `m` is an open npz or a dict of arrays. Every reader
+    of a half's kit (which team is lighter, the identity colours, the viewer) goes through
+    this one function, so team_a means the same shirts everywhere."""
+    if 'kit_lab' not in m:
+        return None
+    kit = m['kit_lab']
+    if 'swap' in m:
+        kit = np.where(np.asarray(m['swap'], bool)[:, None, None], kit[:, ::-1], kit)
+    return np.nanmedian(kit, axis=0)
+
+
 def look_join_on() -> bool:
     """PIQ_LOOK_JOIN=1: the stats read the people step's cut maps and entries (off by default)."""
     return os.environ.get('PIQ_LOOK_JOIN', '0') == '1'
@@ -107,7 +122,7 @@ class HalfTable:
         with np.load(mp) as m:
             players = {k: m[k] for k in PLAYER_COLS}
             fps, L, W = float(m['fps']), float(m['length_m']), float(m['width_m'])
-            kit = np.median(m['kit_lab'], axis=0) if 'kit_lab' in m.files else None
+            kit = half_kit_lab(m)
             entries = None
             if 'entry_tid' in m.files:
                 if 'entry_base_tid' not in m.files:

@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .map_table import half_kit_lab
 from .metrics import MIN_LINE_OUTFIELDERS, line_players
 
 MIN_SHAPE = 3  # two players have a width but not a shape (metrics.shape_samples)
@@ -414,11 +415,10 @@ def _shares_or_none(d: dict[str, float]) -> dict[str, float | None] | None:
 
 def lighter_team(path) -> int:
     """Which map team wore the lighter shirts: the median kit L over the half's
-    windows, after each window's team swap (as `experiments/heat_sheet.kits`)."""
-    z = np.load(path)
-    kit = np.where(z['swap'][:, None, None], z['kit_lab'][:, ::-1], z['kit_lab'])
-    light = [float(np.nanmedian(kit[:, team, 0])) for team in TEAMS]
-    return int(np.argmax(light))
+    windows, after each window's team swap (`map_table.half_kit_lab`, which the identity
+    merge reads too)."""
+    with np.load(path) as z:
+        return int(np.argmax(half_kit_lab(z)[:, 0]))
 
 
 def report_block(t: MapTable, ours: int) -> dict[str, dict]:

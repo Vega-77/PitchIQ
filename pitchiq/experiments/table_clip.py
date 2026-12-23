@@ -24,7 +24,7 @@ import numpy as np
 
 from pitchiq.balltrack import camera
 from pitchiq.experiments.wholemap import video_of
-from pitchiq.map_table import MAPS, HalfTable
+from pitchiq.map_table import MAPS, HalfTable, half_kit_lab
 
 OUT = Path(__file__).resolve().parents[2].parent / 'PitchIQ-data' / 'stats' / 'table_clips'
 W = 960  # panel width
@@ -38,7 +38,7 @@ TEAM = {0: (60, 60, 235), 1: (235, 170, 50), 2: OTHER}  # until kit_colours repl
 def kit_colours(tag: str) -> dict:
     """Team -> BGR from the map's kit colours (OpenCV Lab, per window; the median)."""
     with np.load(MAPS / f'{tag}.npz') as m:
-        lab = np.median(m['kit_lab'], axis=0)  # (2 teams, 3)
+        lab = half_kit_lab(m)  # (2 teams, 3), after each window's swap
     bgr = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8)[None], cv2.COLOR_LAB2BGR)[0]
     return {0: tuple(int(v) for v in bgr[0]), 1: tuple(int(v) for v in bgr[1]), 2: OTHER}
 

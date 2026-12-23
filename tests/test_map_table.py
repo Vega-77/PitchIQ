@@ -286,3 +286,28 @@ def test_two_tracks_that_float32_would_make_one_number_are_refused(tmp_path):
         check_float32_ids([FLOAT32_EXACT_MAX, FLOAT32_EXACT_MAX + 1])
     with pytest.raises(ValueError, match='-4'):
         check_float32_ids([3, -4])
+
+
+def test_the_half_kit_follows_each_windows_swap_like_the_reports_lighter_team(tmp_path):
+    """Two of three windows call the half's team 0 their team_b, so the raw kits' median says
+    team 1 is lighter; after the swaps team 0 is, and the identity's team_a and the report's
+    team block must name the same shirts."""
+    from pitchiq import map_stats
+
+    mp, track = _half(tmp_path)
+    with np.load(mp) as z:
+        arrays = {k: z[k] for k in z.files}
+    light, dark = [200, 128, 128], [60, 150, 150]
+    arrays['kit_lab'] = np.array([[light, dark], [dark, light], [dark, light]], float)
+    arrays['swap'] = np.array([False, True, True])
+    np.savez(mp, **arrays)
+    half = HalfTable.load('zz1', mp, track)
+    assert half.kit_lab.tolist() == [light, dark]
+    by_track, _, _ = half.teams(half.frame_table(calibration=object()), 'lighter')
+    assert {t: n for t, n in by_track.items() if t % 3 == 0} == {
+        t: TEAM_A for t in by_track if t % 3 == 0
+    }
+    assert any(t % 3 == 0 for t in by_track)
+    assert map_stats.lighter_team(mp) == 0
+    assert map_table.half_kit_lab({'kit_lab': arrays['kit_lab']}) is not None
+    assert map_table.half_kit_lab({}) is None
