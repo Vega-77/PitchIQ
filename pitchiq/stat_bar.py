@@ -135,7 +135,10 @@ def _gates(report: dict, checks: dict) -> dict[str, str]:
     if goals and goals.get('ok') is False:
         out['family:goals'] = _sentence(goals['text'])
     if poss and poss.get('ok') is False:
-        out['family:possession'] = _sentence('possession spells: ' + poss['text'])
+        # The check's own sentence, its colon turned to a dash so the line reads as one.
+        why = poss['text'].replace(': ', ' — ', 1)
+        out['family:possession'] = _sentence('this run’s own check failed, so possession is not '
+                                             'trusted here: ' + why)  # fmt: skip
     if cam and cam.get('ok') is False:
         out['placed'] = _sentence('the camera check failed: ' + cam['text'])
     teams = [(report.get('teams') or {}).get(t) or {} for t in ('team_a', 'team_b')]
@@ -168,12 +171,17 @@ def stat_bar(report: dict, self_checks: list[dict] | None = None) -> dict:
 
     `self_checks` is `run_checks.as_json(...)`. A stat's own bar decides first, since no
     match can bring back a stat that has not been checked; a gate that fails hides a stat
-    its bar would show, and its sentence becomes the reason."""
+    its bar would show, and its sentence becomes the reason. A stat of the possession family
+    that its bar already hides takes the possession gate's sentence too when it fails: that
+    is the reason the coach can act on (the video lost the ball), and it is true as well as
+    "not checked yet"."""
     checks = {c['key']: c for c in self_checks or []}
     gates = _gates(report, checks)
     stats = {}
     for key, bar in BARS.items():
         state, text = bar.state, bar.text
+        if state == HIDDEN and bar.family == 'possession' and gates.get('family:possession'):
+            text = gates['family:possession']
         if state != HIDDEN:
             why = (gates.get(key) or (bar.family and gates.get(f'family:{bar.family}'))
                    or (bar.placed and gates.get('placed')))  # fmt: skip

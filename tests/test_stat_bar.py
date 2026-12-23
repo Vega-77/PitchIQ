@@ -101,12 +101,35 @@ def test_the_gates_that_wait_behind_a_bar_still_work(monkeypatch):
     assert 'PPDA of 1.9' in bar['stats']['ppda']['text']
 
 
-def test_a_stat_hidden_by_its_bar_keeps_the_bars_reason():
-    spells = [c for c in ALL_OK if c['key'] != 'possession'] + [
-        check('possession', False, '524 spells, 3.6 s each on average')
-    ]
-    bar = sb.stat_bar(report(), spells)
+def test_a_stat_hidden_by_its_bar_keeps_the_bars_reason_while_the_run_passes_its_check():
+    bar = sb.stat_bar(report(), ALL_OK)
     assert bar['stats']['possession'] == {'state': sb.HIDDEN, 'text': sb.POSSESSION}
+    assert bar['stats']['touches']['text'] == sb.UNCHECKED
+    assert bar['stats']['passes']['text'] == sb.UNCHECKED
+
+
+def test_a_failed_possession_check_is_the_reason_where_possession_is_missing():
+    lost = '594 spells, 4.5 s each on average: under 5 s, the ball is lost too often to follow'
+    spells = [c for c in ALL_OK if c['key'] != 'possession'] + [check('possession', False, lost)]
+    bar = sb.stat_bar(report(), spells)
+    said = bar['stats']['possession']
+    assert said['state'] == sb.HIDDEN
+    assert said['text'] == (
+        'This run’s own check failed, so possession is not trusted here: '
+        '594 spells, 4.5 s each on average — under 5 s, the ball is lost too often to follow.'
+    )
+    # Everything that stands on possession says the same, once, and nothing else changes.
+    for key in ('possessions', 'touches', 'territory'):
+        assert bar['stats'][key] == said, key
+    assert bar['stats']['passes']['text'] == sb.UNCHECKED
+    assert bar['stats']['pass_accuracy']['text'] == sb.PASSES
+    before = sb.stat_bar(report(), ALL_OK)
+    assert {k: v['state'] for k, v in bar['stats'].items()} == {
+        k: v['state'] for k, v in before['stats'].items()
+    }
+    # A check that did not run (None) says nothing: the bar's own reason stands.
+    unknown = [c for c in ALL_OK if c['key'] != 'possession'] + [check('possession', None)]
+    assert sb.stat_bar(report(), unknown)['stats']['possession']['text'] == sb.POSSESSION
 
 
 def _site(path):
