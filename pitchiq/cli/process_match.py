@@ -2027,6 +2027,41 @@ def main(argv: list[str] | None = None) -> int:
         resume.clear(r.out)
 
 
+ANOTHER_RUN = 'another pipeline process is running'  # preflight's words for a run already going
+
+
+def bind_card_for_early_stop(r: Run, stop: Stop) -> None:
+    """Point the coach's progress card at the match when a check stopped the run before
+    `check_site` did (the video, the inputs, the disk and memory, the look model): without it
+    `r.progress.stopped` writes nowhere and the coach's card keeps its old state, even "done".
+
+    Read-only but for the one 'stopped' write that follows. Nothing is written for a match that
+    does not exist, or when the stop is that another run is going (its card is the live one).
+    Anything that goes wrong is said in the log and leaves the card alone."""
+    a = r.a
+    team, match = getattr(a, 'team', None), getattr(a, 'match', None)
+    if getattr(r.progress, 'ref', 0) is not None or not (team and match) or a.plan:
+        return  # already bound, or no site to tell
+    if ANOTHER_RUN in str(stop):
+        return
+    try:
+        from pitchiq.publish_to_firestore import _client
+
+        db = _client()
+        if (
+            not db.collection('teams')
+            .document(team)
+            .collection('matches')
+            .document(match)
+            .get()
+            .exists
+        ):
+            return
+        r.progress = Progress(db, team, match)
+    except Exception as e:  # the stop itself is what matters; the card is a courtesy
+        r.say(f'the coach page could not be told why the run stopped: {type(e).__name__}: {e}')
+
+
 def run_steps(r: Run) -> int:
     """The checks, then every step; 1 when one stopped."""
     a = r.a
@@ -2045,6 +2080,7 @@ def run_steps(r: Run) -> int:
             step(r)
     except Stop as e:
         r.say(f'STOPPED: {e}')
+        bind_card_for_early_stop(r, e)
         r.progress.stopped(e.coach)
         r.tell('stopped', f'{e}\n\nRun the same command again once it is fixed.', 'high')
         print('Run the same command again once that is fixed: finished steps are skipped.')
