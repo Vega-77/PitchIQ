@@ -22,7 +22,9 @@ Shirt shade is read per half, as each half's map numbers its teams on its own.
 for the stats per position (`pitchiq/positions.py`): their events, clusters and touches
 use the maps' own track ids, which the merged report has moved for the second half. The
 clusters are renumbered as `cached_report.merge` renumbers them (`id_shifts`), and with
-`--into`, only the clusters it kept are named.
+`--into`, only the clusters it kept are named. With `PIQ_TEAM_SHAPE=1` and `--halves`, the
+coach's team also gets `team_shape` (`pitchiq/team_shape.py`): each figure's usual place in
+the team, per half. Without the switch the report is as it was.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ import json
 import sys
 from pathlib import Path
 
-from pitchiq import map_stats, positions
+from pitchiq import map_stats, positions, team_shape
 from pitchiq.experiments.cached_report import id_shifts
 from pitchiq.report_export import OURS_TEAM_FIELD, attach_map, map_report_json
 
@@ -88,6 +90,28 @@ def position_block(
     return positions.match_block(blocks)
 
 
+def team_shape_block(
+    tables: list, ours: list[int], halves: list[dict], into: dict | None, period: int | None
+) -> dict:
+    """Each figure's usual place in our team, per half, by `team_shape.py`."""
+    named = None
+    if into is not None:
+        named = {int(c['cluster_id']) for c in into.get('clusters') or []}
+    out = []
+    for i, (t, k, rep, (shift_c, _)) in enumerate(zip(tables, ours, halves, id_shifts(halves))):
+        out.append(
+            team_shape.half_places(
+                t,
+                rep.get('clusters') or [],
+                k,
+                half=period or i + 1,
+                cluster_shift=shift_c,
+                named=named,
+            )
+        )
+    return team_shape.match_block(out)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     for path in args.maps:
@@ -120,6 +144,12 @@ def main(argv: list[str] | None = None) -> int:
         by_role = position_block(tables, ours, halves, into)
         for team in ('team_a', 'team_b'):
             block[team]['positions'] = by_role[team]
+        if team_shape.enabled():
+            block['team_a']['team_shape'] = team_shape_block(
+                tables, ours, halves, into, args.period
+            )
+    elif team_shape.enabled():
+        print(f'{team_shape.SWITCH}=1 needs --halves; no team shape written', file=sys.stderr)
     if into is not None:
         report = attach_map(into, block)
     else:

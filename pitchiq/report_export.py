@@ -1245,5 +1245,7 @@ def attach_map(report_json: dict, block: dict[str, dict]) -> dict:
             side[key] = block[team][key]
         if 'positions' in block[team]:
             side['positions'] = block[team]['positions']
+        if 'team_shape' in block[team]:
+            side['team_shape'] = block[team]['team_shape']
     out['schema_version'] = SCHEMA_VERSION
     return out

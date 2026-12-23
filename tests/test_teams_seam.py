@@ -91,6 +91,14 @@ UNREAD_BY_DESIGN = {
 }
 
 
+# Written onto `teams.team_a` by `attach_map` (map_report) when PIQ_TEAM_SHAPE=1, not by
+# `TeamStats.to_json`: a report made without the switch must stay byte for byte as it was, so
+# the key cannot be one of TeamStats's always-present fields. A page reads it; nothing else may.
+WRITTEN_BY_THE_MAP_ONLY = {
+    'team_shape': 'pitchiq/team_shape.py, put in by pitchiq/cli/map_report.py behind PIQ_TEAM_SHAPE=1',
+}
+
+
 def produced() -> list[str]:
     """Every key `TeamStats.to_json` puts in one side of the block."""
     text = (ROOT / 'pitchiq' / 'report_export.py').read_text(encoding='utf-8')
@@ -254,12 +262,22 @@ class TestEveryFigureLands:
         # The strict scan on purpose: a false ghost accuses a page of a bug it
         # does not have, and the arrow-parameter guess is not certain enough to
         # make that accusation with.
-        known = set(made) | {camel(k) for k in made}
+        known = set(made) | {camel(k) for k in made} | set(WRITTEN_BY_THE_MAP_ONLY)
         ghosts = sorted(k for k in named if k not in known)
         assert not ghosts, (
             'a page reads teams.team_a.%s, which TeamStats never writes — it '
             'will be undefined on every real match' % ', teams.team_a.'.join(ghosts)
         )
+
+
+class TestTheOptionalBlock:
+    def test_the_map_report_really_writes_what_the_page_may_read(self, made):
+        text = (ROOT / 'pitchiq' / 'cli' / 'map_report.py').read_text(encoding='utf-8')
+        attach = (ROOT / 'pitchiq' / 'report_export.py').read_text(encoding='utf-8')
+        for key in WRITTEN_BY_THE_MAP_ONLY:
+            assert "['%s']" % key in text, key
+            assert "'%s' in block[team]" % key in attach, key
+            assert key not in made, key + ' is a TeamStats field: drop it from the list'
 
 
 class TestTheExcuseList:

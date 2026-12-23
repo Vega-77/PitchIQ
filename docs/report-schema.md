@@ -82,6 +82,19 @@ layout of every other grid), `seen_share` and `kept_share`. A report written by
 `width_m` and `depth_m` null, and every event figure null with a warning saying
 why. See `pitchiq/map_stats.py::report_block` and `docs/design/map_stats.md`.
 
+`team_shape` (optional, no version bump) is on `teams.team_a` only, and only when
+`map_report` ran with `--halves` and `PIQ_TEAM_SHAPE=1`; without the switch the report is
+byte for byte what it was, and the key is absent (not null) so the pages draw nothing.
+`method`, `min_minutes` (5), `min_others` (5), `band_cut_m` (4) and `halves`, one per map
+in order: `half` (1 or 2; `--period` names it), `direction_known`, `attacking_end`
+(`'right'` or `'left'`, null when unknown), `cluster_ids` (every one of our figures seen in
+the half, as published) and `figures`: per figure with at least 5 usable minutes its
+`cluster_id`, `minutes` (moments with 5 or more team-mates in view), `depth_m` and `width_m`
+(median metres from the centre of the team-mates in view, depth turned to the team's own
+attack, so a change of ends reads the same) and `band` (`back`, `middle`, `front`, or null
+within 1.5 m of a cut). A half with no known direction has no figures. The pages read it
+through `shared/team-shape.js`; see `docs/design/team_shape.md` for what it supports.
+
 The stat definitions (version 18) follow the owner's answers in
 `docs/stat-dictionary.md`. `passes_unknown` (per team, track, phase third and
 position) counts passes whose result was never seen. Every pass accuracy is
