@@ -2170,6 +2170,8 @@ test('the progress is a count first, then one note of three sentences or fewer',
     }))));
     assert.deepEqual(chipTexts(), [`Sam Alder · ${minutes(own.slice(0, 5))} min`]);
     assert.ok(minutes(own.slice(0, 5)) <= 40, 'a player cannot be followed for longer than the half');
+    // Figures of one player on screen together: the one plain sentence, under the chips.
+    assert.match(text('cv-link-minutes'), /Sam Alder: Two of this player.s figures were on screen at the same time, so one of them may be someone else\./);
 
     // One link each for the eleven: every player has one.
     const eleven = Object.fromEntries(own.slice(0, 11).map((c, i) => [String(c.cluster_id), `p${i}`]));

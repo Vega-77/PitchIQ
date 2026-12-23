@@ -600,6 +600,9 @@ describe('metresPerMinute', () => {
         const { readFile } = await import('node:fs/promises');
         const doc = await readFile(new URL('../docs/stat-dictionary.md', import.meta.url), 'utf8');
         assert.doesNotMatch(doc, /fairer comparison/);
+        for (const file of ['../shared/report-clock.js', '../player/player.js']) {
+            assert.doesNotMatch(await readFile(new URL(file, import.meta.url), 'utf8'), /fairer comparison|compared against a team-mate/, file);
+        }
         assert.equal(report.ENOUGH_SHARE, undefined);
     });
 

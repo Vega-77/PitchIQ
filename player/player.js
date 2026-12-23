@@ -24,7 +24,7 @@ import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=172';
 import { distanceShown } from '../shared/report-bar.js?v=172';
 import {
     xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
-    playerWobbleNote,
+    playerWobbleNote, OVERLAP_SENTENCE,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
 } from '../shared/report.js?v=172';
 import {
@@ -333,8 +333,8 @@ function renderMatchStats(report) {
     }
     // Beside the total rather than instead of it. The kilometres are the figure
     // a player wants and the one that shrinks when the tracker loses them; the
-    // rate is the one that survives, and the one that can be compared against a
-    // team-mate who played a different number of minutes.
+    // rate is the one that survives, a reading of this player's own time and not a way to
+    // rank them against a team-mate.
     const rate = metresPerMinute(report.cvDistanceM, report.cvMinutesTracked);
     if (rate != null) {
         grid.append(statCard(Math.round(rate), 'Metres a minute', 'is-muted', trust));
@@ -413,7 +413,8 @@ function renderCoverageNote(report) {
     // run's average — the pipeline withholds bursts per track.
     const wobble = playerWobbleNote(report.cvPositionNoiseM);
 
-    const full = [clock, text, wobble, corrected].filter(Boolean).join(' ');
+    const clash = report.cvFiguresClash ? OVERLAP_SENTENCE : '';
+    const full = [clock, text, clash, wobble, corrected].filter(Boolean).join(' ');
 
     note.textContent = full;
     note.classList.toggle('hidden', !full);

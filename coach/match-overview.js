@@ -9,7 +9,7 @@ import {
     cvQualityNotes, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
-    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor,
+    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, OVERLAP_SENTENCE,
 } from '../shared/report.js?v=172';
 import { CARD_COLOURS } from '../shared/events.js?v=172';
 import { barRows } from '../shared/report-bar.js?v=172';
@@ -487,8 +487,15 @@ export function renderPlayerTable(players) {
         }),
         coverageSummary(players),
         rateNote(players),
+        overlapNote(players),
         keeperNote(ordered),
     ].filter(Boolean).join(' '));
+}
+
+/** The one sentence about each player whose two figures were on screen together. */
+function overlapNote(players) {
+    return players.filter((p) => p.cvFiguresClash)
+        .map((p) => `${p.playerName}: ${OVERLAP_SENTENCE}`).join(' ');
 }
 
 /**

@@ -589,6 +589,5 @@ export function coverageNote(coverage, options = {}) {
             + (played == null ? ' minutes' : ` of the ${played} minutes ${they} played`);
 
     if (share >= TRACKED_SHARE_FLOOR) return `${head}.`;
-    return `${head} — so the totals here are part of the match rather than all`
-        + ' of it, and the rate is the fairer comparison.';
+    return `${head} — so the totals here are part of the match rather than all of it.`;
 }

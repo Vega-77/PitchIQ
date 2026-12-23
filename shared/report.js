@@ -32,6 +32,7 @@ export {
     distanceShown, videoResultsShown, shownOutcome,
 } from './report-bar.js?v=172';
 
+export { OVERLAP_SENTENCE, pairOverlapS, overlapOf } from './report-overlap.js?v=172';
 export { MIN_BREAK_S, reportHalves, periodIndexOf, PERIOD_LABELS } from './report-halves.js?v=172';
 
 export {

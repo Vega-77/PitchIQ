@@ -4,6 +4,7 @@
 
 import { stintOverlapS, clockOf } from './report-clock.js?v=172';
 import { NOT_A_PLAYER } from './report-player.js?v=172';
+import { BRIDGE_S, pairOverlapS } from './report-overlap.js?v=172';
 
 // ----------------------------------------- the same person, tracked twice over
 //
@@ -44,8 +45,9 @@ import { NOT_A_PLAYER } from './report-player.js?v=172';
 // would hide the right answer on the day that number is wrong.
 
 // The longest gap `pitchiq/identity.py` will bridge, and so the largest overlap two
-// intervals can show while still being one person seen either side of it.
-export const BRIDGE_S = 2.0;
+// intervals can show while still being one person seen either side of it. Defined with the
+// rest of the overlap rule in report-overlap.js.
+export { BRIDGE_S };
 
 // Lab chroma distance beyond which two figures are wearing different shirts.
 // Mirrors MAX_CHROMA_DISTANCE in pitchiq/identity.py, which is the source of truth;
@@ -100,10 +102,7 @@ export function sameFigureCandidates(clusters, cluster, options = {}) {
         .filter((other) => other && other.cluster_id !== id)
         .map((other) => {
             const theirs = seenSpan(other);
-            const overlapS = Math.max(
-                0,
-                Math.min(mine.endS, theirs.endS) - Math.max(mine.startS, theirs.startS),
-            );
+            const overlapS = pairOverlapS(cluster, other);
             const gapS = overlapS > 0
                 ? 0
                 : Math.max(theirs.startS - mine.endS, mine.startS - theirs.endS);

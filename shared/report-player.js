@@ -7,6 +7,7 @@ import { knownMinutes } from './report-clock.js?v=172';
 import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=172';
 import { correctedShotMarks } from './report-shots.js?v=172';
 import { barPlayerFields } from './report-bar.js?v=172';
+import { overlapOf } from './report-overlap.js?v=172';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -76,8 +77,9 @@ const MAXED = ['top_speed_kmh', 'position_noise_m', 'top_acceleration_ms2'];
  * `parts` is one `{ minutes, startS, endS }` per figure: the minutes it was tracked and the
  * span it was seen over (`first_seen_s`..`last_seen_s` of its cluster row). Two figures of one
  * player that were on screen together cover the time once, not twice: the spans are merged
- * and the figures' own minutes are added only up to what that union allows (a people entry
- * spans a stretch it was seen for only part of, so its minutes may be less than its span).
+ * and the time they were on screen together is taken off the sum of the figures' own minutes
+ * (a people entry spans a stretch it was seen for only part of, so its minutes may be less than
+ * its span, and a union of spans would remove nothing). Never less than the longest figure.
  * A figure with no span (an old report) adds its minutes as they are. `limitS`, the length of
  * the footage the report covers, is a ceiling on the answer: nobody was followed for longer
  * than the report ran.
@@ -87,33 +89,24 @@ const MAXED = ['top_speed_kmh', 'position_noise_m', 'top_acceleration_ms2'];
  * the player's own page says when their figures were on screen together (`coverageNote`).
  */
 export function coveredMinutes(parts, limitS = null) {
-    const spans = [];
-    let spannedMinutes = 0;
+    const spanned = [];
     let loose = 0;
     for (const part of parts || []) {
         const minutes = Number.isFinite(part?.minutes) ? part.minutes : 0;
         if (Number.isFinite(part?.startS) && Number.isFinite(part?.endS) && part.endS > part.startS) {
-            spans.push([part.startS, part.endS]);
-            spannedMinutes += minutes;
+            spanned.push({ minutes, first_seen_s: part.startS, last_seen_s: part.endS });
         } else {
             loose += minutes;
         }
     }
-    spans.sort((a, b) => a[0] - b[0]);
-    let unionS = 0;
-    let from = null;
-    let to = null;
-    for (const [a, b] of spans) {
-        if (to == null || a > to) {
-            if (to != null) unionS += to - from;
-            from = a;
-            to = b;
-        } else {
-            to = Math.max(to, b);
-        }
-    }
-    if (to != null) unionS += to - from;
-    const minutes = (spans.length ? Math.min(spannedMinutes, unionS / 60) : 0) + loose;
+    // The time on screen together, which the warning under a figure also works out. A figure's
+    // tracked minutes can be far fewer than its span, so this is taken off the sum rather than
+    // the sum capped by the spans' union; a player is never followed for less than their
+    // longest single figure.
+    const together = overlapOf(spanned).overlapS / 60;
+    const sum = spanned.reduce((s, f) => s + f.minutes, 0);
+    const longest = spanned.reduce((m, f) => Math.max(m, f.minutes), 0);
+    const minutes = (spanned.length ? Math.max(longest, sum - together) : 0) + loose;
     return Number.isFinite(limitS) && limitS > 0 ? Math.min(minutes, limitS / 60) : minutes;
 }
 
@@ -182,6 +175,11 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
                 attackingEnd: track.attacking_end,
             });
         }
+    }
+
+    const seen = new Map((options.clusters || []).map((c) => [String(c.cluster_id), c]));
+    for (const acc of Object.values(out)) {
+        acc.figuresClash = overlapOf(acc.clusters.map((id) => seen.get(String(id)))).clash;
     }
 
     for (const acc of Object.values(out)) {
@@ -369,7 +367,7 @@ const CV_REPORT_KEYS = [
     'cvTopSpeedKmh', 'cvSprintCount', 'cvAccelerations', 'cvTopAcceleration',
     'cvPositionNoiseM',
     'cvMinutesTracked', 'cvTouchTimes',
-    'cvClusterCount', 'cvShotMap', 'cvReviewed',
+    'cvClusterCount', 'cvShotMap', 'cvReviewed', 'cvFiguresClash',
     // Written only by the pipeline, cleared only here.
     'cvHeatmap', 'cvAttackingEnd', 'cvCalibrationErrorM',
 ];
@@ -455,6 +453,9 @@ export function cvReportFields(stats, coverage = null, shotRows = null, bar = nu
         // the coach, because a player stitched out of nine pieces is a weaker
         // claim than one tracked cleanly throughout.
         cvClusterCount: (stats.clusters || []).length,
+        // Whether two of the player's figures were on screen together (`overlapOf`), so a page
+        // can say one of them may be someone else. Absent, not false, when they were not.
+        cvFiguresClash: stats.figuresClash ? true : null,
         // Whether a human moved any of the counts above. A figure that changed
         // between two visits looks like a bug unless something says a coach
         // changed it — and it travels to the player's own report for the same

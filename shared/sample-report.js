@@ -987,6 +987,8 @@ export function samplePlayerReport() {
         // browser writes this field on every publish: a fixture missing it
         // is a fixture one key short of the document it stands in for.
         cvReviewed: false,
+        // Nobody was linked to two figures on screen at once in a match that never happened.
+        cvFiguresClash: null,
     };
 }
 

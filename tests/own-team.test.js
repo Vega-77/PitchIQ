@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure,
-    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves,
+    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves, pairOverlapS, overlapOf, OVERLAP_SENTENCE,
+    cvStatsByPlayer, cvReportFields,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -507,4 +508,48 @@ test('halves: extra time is a period of its own, and a player who is only on aft
     // Three periods (extra time stamped in the report) get three rows.
     const more = { ...cv, halves: [...cv.halves, { start_s: 5400, end_s: 6000 }] };
     assert.deepEqual(reportHalves({ cv: more, clusters, clock }).ranges.length, 3);
+});
+
+// ------------------------------------------- figures that were on screen together
+
+// The joiner report's figures 3 and 6 (cluster ids 2 and 5): seen for 16.74 and 16.27 minutes
+// inside spans of 34.6 and 41.1 minutes that overlap for 32m30s. Summing the tracked minutes
+// gave 33; the people they cover are one at most 17 minutes of footage.
+const SAM_3 = { cluster_id: 2, team: 'team_a', first_seen_s: 668.03, last_seen_s: 2742.87 };
+const SAM_6 = { cluster_id: 5, team: 'team_a', first_seen_s: 792.63, last_seen_s: 3258.3 };
+
+test('overlap: the chip takes off the overlap the row warning works out, never below the longest figure', () => {
+    assert.ok(Math.abs(pairOverlapS(SAM_3, SAM_6) - 1950.24) < 0.01);
+    const sam = overlapOf([SAM_3, SAM_6]);
+    assert.deepEqual([sam.clash, Math.round(sam.overlapS)], [true, 1950]);
+    const rows = [{ cluster: SAM_3, minutes: 1004.23 / 60 }, { cluster: SAM_6, minutes: 976.07 / 60 }];
+    const found = playerCoverage({
+        view: { main: rows }, roster: squad(8), ours: 'team_a',
+        mapping: { 2: 'p0', 5: 'p0' },
+    });
+    assert.equal(Math.round(found.players[0].minutes), 17, 'two figures on screen together read as one');
+    assert.ok(found.players[0].minutes >= 1004.23 / 60);
+    assert.equal(found.players[0].clash, true);
+    // Figures apart in time still add up, and no clash is said.
+    const apart = [{ cluster: { ...SAM_3, last_seen_s: 1000 }, minutes: 5 }, { cluster: { ...SAM_6, first_seen_s: 2000 }, minutes: 7 }];
+    const sum = playerCoverage({ view: { main: apart }, roster: squad(8), ours: 'team_a', mapping: { 2: 'p0', 5: 'p0' } });
+    assert.deepEqual([sum.players[0].minutes, sum.players[0].clash], [12, false]);
+    // Three dense figures stacked on one stretch are the time of one, not of two.
+    const stacked = [0, 1, 2].map((i) => ({ cluster: { cluster_id: i, team: 'team_a', first_seen_s: 0, last_seen_s: 1800 }, minutes: 30 }));
+    const three = playerCoverage({ view: { main: stacked }, roster: squad(8), ours: 'team_a', mapping: { 0: 'p0', 1: 'p0', 2: 'p0' } });
+    assert.equal(three.players[0].minutes, 30);
+    // A seam of two seconds or less is not a clash (the row warning's threshold).
+    assert.equal(overlapOf([{ first_seen_s: 0, last_seen_s: 100 }, { first_seen_s: 98.5, last_seen_s: 200 }]).clash, false);
+});
+
+test('overlap: the same rule reaches the player table and the player\u2019s own page', () => {
+    const tracks = [{ cluster_id: 2, minutes_tracked: 16.74 }, { cluster_id: 5, minutes_tracked: 16.27 }, { cluster_id: 9, minutes_tracked: 5 }];
+    const clusters = [SAM_3, SAM_6, { cluster_id: 9, first_seen_s: 10, last_seen_s: 20 }];
+    const out = cvStatsByPlayer(tracks, { 2: 'a', 5: 'a', 9: 'b' }, { clusters });
+    assert.deepEqual([out.a.figuresClash, out.b.figuresClash], [true, false]);
+    assert.equal(out.a.minutes_tracked, 33.01, 'the published minutes are left as they are');
+    assert.equal(cvReportFields(out.a, null).cvFiguresClash, true);
+    assert.equal(cvReportFields(out.b, null).cvFiguresClash, null);
+    assert.ok(Object.keys(cvReportFields(null)).includes('cvFiguresClash'), 'unnaming must clear it');
+    assert.match(OVERLAP_SENTENCE, /^Two of this player.s figures were on screen at the same time, so one of them may be someone else\.$/);
 });

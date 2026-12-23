@@ -6,7 +6,7 @@
 import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=172';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
-    currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS,
+    currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS, OVERLAP_SENTENCE,
     teamFigure,
 } from '../shared/report.js?v=172';
 import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=172';
@@ -756,7 +756,15 @@ function renderLinkMinutes(cover) {
         chip.className = 'link-minute';
         const minutes = player.minutes < 1 ? 'under a minute' : `${Math.round(player.minutes)} min`;
         chip.textContent = `${names.get(player.id)} · ${minutes}`;
+        chip.classList.toggle('is-clash', player.clash);
         host.append(chip);
+    }
+    // One plain sentence for each player whose figures cannot both be right.
+    for (const player of cover.players.filter((p) => p.clash)) {
+        const note = document.createElement('p');
+        note.className = 'link-overlap-note muted';
+        note.textContent = `${names.get(player.id)}: ${OVERLAP_SENTENCE}`;
+        host.append(note);
     }
 }
 

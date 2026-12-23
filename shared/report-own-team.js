@@ -4,6 +4,7 @@
 
 import { NOT_A_PLAYER, coveredMinutes } from './report-player.js?v=172';
 import { reportHalves, periodIndexOf, PERIOD_LABELS } from './report-halves.js?v=172';
+import { overlapOf } from './report-overlap.js?v=172';
 
 const finite = Number.isFinite;
 
@@ -225,7 +226,8 @@ export function playerCoverage({
         const player = (mapping || {})[String(row.cluster.cluster_id)];
         if (!player || player === NOT_A_PLAYER || !onRoster.has(player)) continue;
         if (isTeam(ours) && isTeam(row.cluster.team) && row.cluster.team !== ours) continue;
-        const have = byPlayer.get(player) || { id: player, parts: [], figures: 0, halves: new Set() };
+        const have = byPlayer.get(player) || { id: player, parts: [], figures: 0, halves: new Set(), seen: [] };
+        have.seen.push(row.cluster);
         have.halves.add(periodOf(row.cluster));
         have.parts.push({
             minutes: row.minutes, startS: row.cluster.first_seen_s, endS: row.cluster.last_seen_s,
@@ -234,8 +236,12 @@ export function playerCoverage({
         byPlayer.set(player, have);
     }
     const players = [...byPlayer.values()]
-        .map(({ id, parts, figures, halves }) => (
-            { id, figures, halves, minutes: coveredMinutes(parts, limitS) }))
+        .map(({ id, parts, figures, halves, seen }) => (
+            {
+                id, figures, halves, minutes: coveredMinutes(parts, limitS),
+                // Two of the figures were on screen together: one of them may be someone else.
+                clash: overlapOf(seen).clash,
+            }))
         .sort((a, b) => b.minutes - a.minutes);
 
     const took = (roster || []).filter((r) => r?.id != null && (r.stints || []).some(realStint));

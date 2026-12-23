@@ -625,6 +625,8 @@ button.tl-row {
 .link-goal.is-ready .coverage-bar { background: var(--good); }
 .link-minutes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .link-minutes:empty { display: none; }
+.link-overlap-note { flex-basis: 100%; margin: 0; font-size: 12px; }
+.link-minute.is-clash { border-color: var(--warn); }
 .link-minute {
     padding: 3px 10px;
     border: 1px solid var(--line-hi);
