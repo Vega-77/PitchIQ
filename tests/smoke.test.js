@@ -2126,7 +2126,14 @@ const sentences = (s) => s.split(/(?<=[.!?])\s+/).filter(Boolean);
 
 /** The joined half and a copy of it as the second half (ids +1000, video 3000 s on). */
 function twoHalves() {
-    const half = figuresOf('joined');
+    const joined = figuresOf('joined');
+    // Each half's figures end with the half (the fixture's other-team figures run on past it).
+    const half = {
+        ...joined,
+        clusters: joined.clusters.map((c) => ({
+            ...c, first_seen_s: Math.min(c.first_seen_s, 2300), last_seen_s: Math.min(c.last_seen_s, 2400),
+        })),
+    };
     const later = (c) => ({ ...c, cluster_id: c.cluster_id + 1000, track_ids: [c.track_ids[0] + 5000] });
     return {
         clusters: [...half.clusters, ...half.clusters.map((c) => ({
@@ -2219,10 +2226,15 @@ test('a whole game counts each half, and says why in a few words', async () => {
     const firstHalf = own.filter((c) => c.cluster_id < 1000);
     const secondHalf = own.filter((c) => c.cluster_id >= 1000);
     const squad = squadDocs(12, 11);
+    // The report says where its halves are (a merged report): no kick-off is saved on the match.
+    const summary = {
+        halves: [{ start_s: 0, end_s: 2400 }, { start_s: 3000, end_s: 5400 }],
+        window: { start_s: 0, end_s: 5400 }, durationS: 4800,
+    };
     const matchFields = { secondHalfVideoS: 3000 };
     // Eleven players linked in the first half only: not done, the second half has none.
     const first = Object.fromEntries(firstHalf.slice(0, 11).map((c, i) => [String(c.cluster_id), `p${i}`]));
-    await openFigures(game, { ours: 'team_a', mapping: first, squad, matchFields }, 'halves-one');
+    await openFigures(game, { ours: 'team_a', mapping: first, squad, matchFields, summary }, 'halves-one');
     assert.equal(goalText(), 'First half 11 of 11 players linkedSecond half 0 of 11 players linked');
     assert.equal(noteText(),
         'A figure ends at half-time, so link each player once in each half they played. '
@@ -2234,17 +2246,25 @@ test('a whole game counts each half, and says why in a few words', async () => {
         ...first,
         ...Object.fromEntries(secondHalf.slice(0, 11).map((c, i) => [String(c.cluster_id), `p${i}`])),
     };
-    await openFigures(game, { ours: 'team_a', mapping: both, squad, matchFields }, 'halves-both');
+    await openFigures(game, { ours: 'team_a', mapping: both, squad, matchFields, summary }, 'halves-both');
     assert.equal(goalText(), 'First half 11 of 11 players linkedSecond half 11 of 11 players linked');
     assert.match(noteText(), /^Every player has a link in each half they played\. More links/);
 
-    // The same figures with no second-half kick-off on the match: the halves cannot be told apart,
-    // so there is one count and no claim about halves.
-    await openFigures(game, { ours: 'team_a', mapping: first, squad }, 'halves-blind');
-    assert.equal(goalText(), '11 of 11 players linked');
+    // An old report (no halves) and no kick-off saved: the window and the gap between the figures
+    // still show the break, so the first-half links are not "every player".
+    const old = { window: summary.window, durationS: summary.durationS };
+    await openFigures(game, { ours: 'team_a', mapping: first, squad, summary: { ...old, halves: undefined } }, 'halves-old');
+    // The halves are found, the totals are not (no kick-off to place the stints): counts only.
+    assert.equal(goalText(), 'First half 11 players linkedSecond half 0 players linked');
+    assert.match(noteText(), /^Each half needs its own links\. /);
+    assert.ok(!/Every player/.test(noteText()), noteText());
+    // A gap the report cannot place and no kick-off: the plain number and "Each half needs its own links".
+    await openFigures(game, { ours: 'team_a', mapping: first, squad, summary: { halves: undefined, window: {}, durationS: null } }, 'halves-blind');
+    assert.equal(goalText(), '11 players linked');
+    assert.match(noteText(), /^Each half needs its own links\. More links/);
 
     // A report of one half shows a single count.
-    await openFigures(figuresOf('joined'), { ours: 'team_a', mapping: {}, squad, matchFields }, 'halves-single');
+    await openFigures(figuresOf('joined'), { ours: 'team_a', mapping: {}, squad, matchFields, summary: { halves: undefined, window: { start_s: 0, end_s: 2400 }, durationS: 2400 } }, 'halves-single');
     assert.equal(goalText(), '0 of 11 players linked');
 });
 

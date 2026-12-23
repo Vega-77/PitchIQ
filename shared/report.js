@@ -32,6 +32,8 @@ export {
     distanceShown, videoResultsShown, shownOutcome,
 } from './report-bar.js?v=172';
 
+export { MIN_BREAK_S, reportHalves, periodIndexOf, PERIOD_LABELS } from './report-halves.js?v=172';
+
 export {
     SAME_KIT_CHROMA, BRIDGE_S, kitDistance, sameFigureCandidates,
 } from './report-same-person.js?v=172';

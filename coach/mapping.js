@@ -653,7 +653,7 @@ function updateMappingNote() {
     if (own.shirts) {
         const cover = playerCoverage({
             view, mapping: state.match?.cvMapping, roster: state.match?.roster, ours: own.shirts,
-            limitS: reportLengthS(state.match?.cv), clusters, clock: clockMap(),
+            limitS: reportLengthS(state.match?.cv), clusters, clock: clockMap(), cv: state.match?.cv,
         });
         // The count comes first and is drawn as a number and a bar; the note says what to do
         // in three sentences or fewer. With a lineup the goal is the players who played, and in
@@ -662,6 +662,8 @@ function updateMappingNote() {
         renderLinkGoal(cover, tail);
         const first = cover.ready
             ? (cover.halves ? 'Every player has a link in each half they played.' : 'Every player has a link.')
+            : cover.unsure
+                ? 'Each half needs its own links.'
             : cover.halves
                 ? 'A figure ends at half-time, so link each player once in each half they played.'
                 : cover.source === 'lineup'
@@ -702,7 +704,7 @@ function renderLinkGoal(cover, tail = '') {
     if (!cover) return;
     const rows = cover.halves
         ? cover.halves.map((h) => ({ label: h.label, linked: h.linked, total: h.total }))
-        : [{ label: '', linked: cover.linked, total: cover.source === 'lineup' ? cover.total : null }];
+        : [{ label: '', linked: cover.linked, total: cover.source === 'lineup' && cover.total != null ? cover.total : null }];
     for (const row of rows) {
         const line = document.createElement('p');
         line.className = 'link-goal-count';

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure,
-    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap,
+    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -359,9 +359,9 @@ function wholeGame() {
     return { clock, clusters, tracks, roster };
 }
 
-const coverHalves = ({ clock, clusters, tracks, roster }, mapping) => playerCoverage({
+const coverHalves = ({ clock, clusters, tracks, roster }, mapping, cv = null) => playerCoverage({
     view: ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }),
-    mapping, roster, ours: 'team_a', clusters, clock,
+    mapping, roster, ours: 'team_a', clusters, clock, cv,
 });
 
 test('two halves: a figure sits in one half, so one link leaves the player unknown in the other', () => {
@@ -406,16 +406,105 @@ test('two halves: teams changing ends, the other team, and a report of one half 
         ...game, clusters: game.clusters.filter((c) => c.cluster_id >= 200),
         tracks: game.tracks.filter((c) => c.cluster_id >= 200),
     };
-    const single = coverHalves(second, { '200': 'p0', '201': 'p11' });
+    const single = coverHalves(second, { '200': 'p0', '201': 'p11' }, { window: { start_s: 3000, end_s: 5400 }, durationS: 2400 });
     assert.equal(single.halves, null);
     assert.deepEqual([single.linked, single.total], [2, 11], 'p10 went off before this half');
     assert.equal(single.ready, false);
-    // No second-half kick-off on the clock: the halves cannot be told, so one count of all who played.
+    // No kick-off saved and no halves in the report: a gap that cannot be placed.
     const blind = playerCoverage({
         view: ownFigures({ figures: game.clusters, tracks: game.tracks, mapping, ours: 'team_a' }),
         mapping, roster: game.roster, ours: 'team_a', clusters: game.clusters,
         clock: matchClockMap({ videoOffsetS: 0 }),
     });
-    assert.equal(blind.halves, null);
-    assert.equal(blind.total, 12);
+    // The figures show a ten minute gap, and nothing places it: unsure, never ready.
+    assert.deepEqual([blind.halves, blind.unsure, blind.ready, blind.total], [null, true, false, null]);
+});
+
+// ------------------------------------------- finding the halves from the report itself
+
+/** Figures spanning `[from, to]` of video, one per second-stretch, for the coach's team. */
+const figs = (ranges) => ranges.flatMap(([from, to], r) => Array.from({ length: 11 }, (_, i) => ({
+    cluster_id: r * 100 + i, team: 'team_a', first_seen_s: from + i * 20, last_seen_s: to - i * 20,
+})));
+const pieces = (clusters) => clusters.map((c) => ({
+    cluster_id: c.cluster_id, team: c.team, minutes_tracked: (c.last_seen_s - c.first_seen_s) / 60,
+}));
+// A full lineup of eleven, all on the whole match.
+const lineup = () => squad(11);
+const noClock = matchClockMap({ videoOffsetS: 0 });
+const coverOf = (clusters, mapping, cv, clock = noClock, roster = lineup()) => playerCoverage({
+    view: ownFigures({ figures: clusters, tracks: pieces(clusters), mapping, ours: 'team_a' }),
+    mapping, roster, ours: 'team_a', clusters, clock, cv,
+});
+const firstOnly = (clusters) => Object.fromEntries(
+    clusters.filter((c) => c.cluster_id < 100).map((c, i) => [String(c.cluster_id), `p${i}`]));
+
+test('halves: a new report says where they are, and no saved kick-off is needed', () => {
+    const clusters = figs([[630, 3330], [4230, 6985]]);
+    const cv = { halves: [{ start_s: 630, end_s: 3330 }, { start_s: 4230, end_s: 6985 }], window: { start_s: 630, end_s: 6985 } };
+    assert.deepEqual(reportHalves({ cv, clusters, clock: noClock }), {
+        kind: 'periods', ranges: [[630, 3330], [4230, 6985]], source: 'report',
+    });
+    // Eleven linked in the first half only: no kick-off saved, and the page does not say every player.
+    const found = coverOf(clusters, firstOnly(clusters), cv);
+    assert.equal(found.ready, false);
+    assert.deepEqual(found.halves.map((h) => [h.label, h.linked]), [['First half', 11], ['Second half', 0]]);
+    assert.equal(found.unsure, true, 'with no match clock the per-half totals are unknown');
+});
+
+test('halves: an old report is read from the window, the durationS and the gap between figures', () => {
+    const clusters = figs([[630, 3330], [4230, 6985]]);
+    // Window 630..6985 = 6355 s over 5455 s of footage: a 900 s break, and the figures show it.
+    const cv = { window: { start_s: 630, end_s: 6985 }, durationS: 5455 };
+    const found = reportHalves({ cv, clusters, clock: noClock });
+    assert.equal(found.kind, 'periods');
+    assert.equal(found.source, 'window');
+    assert.ok(found.ranges[0][1] < 3400 && found.ranges[1][0] > 4100);
+    assert.equal(coverOf(clusters, firstOnly(clusters), cv).ready, false);
+    // A short (five minute) break is found too.
+    const short = figs([[0, 2400], [2700, 5100]]);
+    const brief = reportHalves({ cv: { window: { start_s: 0, end_s: 5100 }, durationS: 4800 }, clusters: short, clock: noClock });
+    assert.equal(brief.kind, 'periods');
+});
+
+test('halves: one half, and a long stoppage inside a half, are not half-time', () => {
+    const one = figs([[0, 2700]]);
+    assert.equal(reportHalves({ cv: { window: { start_s: 0, end_s: 2700 }, durationS: 2700 }, clusters: one, clock: noClock }).kind, 'one');
+    // Seven minutes with no figures at all inside one half: the window is as long as the footage.
+    const stoppage = figs([[0, 1200], [1620, 2700]]);
+    const cv = { window: { start_s: 0, end_s: 2700 }, durationS: 2700 };
+    assert.equal(reportHalves({ cv, clusters: stoppage, clock: noClock }).kind, 'one');
+    const found = coverOf(stoppage, firstOnly(stoppage), cv);
+    assert.equal(found.halves, null);
+});
+
+test('halves: when a break is likely but cannot be placed the page is unsure, and never ready', () => {
+    // A gap of ten minutes and nothing to weigh it against: no window length, no saved kick-off.
+    const clusters = figs([[0, 1200], [1800, 3000]]);
+    const found = reportHalves({ cv: {}, clusters, clock: noClock });
+    assert.equal(found.kind, 'unsure');
+    const all = Object.fromEntries(clusters.filter((c) => c.cluster_id < 100).map((c, i) => [String(c.cluster_id), `p${i}`]));
+    const cover = coverOf(clusters, all, {});
+    assert.deepEqual([cover.unsure, cover.ready, cover.linked, cover.total], [true, false, 11, null]);
+    // The saved kick-off is the last resort, and then it decides.
+    const clock = matchClockMap({ videoOffsetS: 0, secondHalfVideoS: 1500, secondHalfClockS: 1200 });
+    assert.equal(reportHalves({ cv: {}, clusters, clock }).source, 'saved');
+});
+
+test('halves: extra time is a period of its own, and a player who is only on after the footage is not asked for', () => {
+    const clusters = figs([[0, 2400], [3000, 5400]]);
+    const cv = {
+        halves: [{ start_s: 0, end_s: 2400 }, { start_s: 3000, end_s: 5400 }],
+        window: { start_s: 0, end_s: 5400 }, durationS: 4800,
+    };
+    const clock = matchClockMap({ videoOffsetS: 0, secondHalfVideoS: 3000, secondHalfClockS: 2400 });
+    // Twelve on the roster: eleven play the match, the twelfth is on only from 4900 s of clock.
+    const roster = [...squad(11), { id: 'p11', playerName: 'Player 11', stints: [{ inS: 4900, outS: 5200 }] }];
+    const mapping = Object.fromEntries(clusters.map((c, i) => [String(c.cluster_id), `p${i % 11}`]));
+    const found = coverOf(clusters, mapping, cv, clock, roster);
+    assert.deepEqual(found.halves.map((h) => h.total), [11, 11], 'asked for a player the footage never shows');
+    assert.equal(found.ready, true);
+    // Three periods (extra time stamped in the report) get three rows.
+    const more = { ...cv, halves: [...cv.halves, { start_s: 5400, end_s: 6000 }] };
+    assert.deepEqual(reportHalves({ cv: more, clusters, clock }).ranges.length, 3);
 });

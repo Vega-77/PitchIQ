@@ -403,7 +403,7 @@ export function squadDocs(n, played = n, stints = {}) {
 }
 
 export function withFigures(
-    documents, { clusters, tracks, mapping = {}, ours, reported, squad = null, matchFields = null },
+    documents, { clusters, tracks, mapping = {}, ours, reported, squad = null, matchFields = null, summary = null },
 ) {
     const base = `teams/${TEAM_ID}/matches/${MATCH_ID}`;
     const out = { ...documents };
@@ -414,6 +414,7 @@ export function withFigures(
         for (const [id, doc] of Object.entries(squad)) out[`${base}/roster/${id}`] = doc;
     }
     if (matchFields) out[base] = { ...out[base], ...matchFields };
+    if (summary) out[`${base}/cvStats/summary`] = { ...out[`${base}/cvStats/summary`], ...summary };
     out[`${base}/cvStats/identity`] = {
         ...documents[`${base}/cvStats/identity`],
         clusters,

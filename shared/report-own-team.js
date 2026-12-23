@@ -3,7 +3,9 @@
 // Part of `report.js`, which re-exports it.
 
 import { NOT_A_PLAYER, coveredMinutes } from './report-player.js?v=172';
-import { FIRST_HALF, SECOND_HALF } from './report-clock.js?v=172';
+import { reportHalves, periodIndexOf, PERIOD_LABELS } from './report-halves.js?v=172';
+
+const finite = Number.isFinite;
 
 // A coach links figures to put their own players to their profiles, so they know who they
 // are. The other team's figures are never asked for: a full half lists hundreds of figures
@@ -192,13 +194,16 @@ export function ownFor(match) {
  * Two halves. A report of a whole game is the two halves' reports joined (`cached_report.merge`
  * keeps every figure in the half it was tracked in, ids moved clear), so a figure belongs to
  * one half only and a link in one half says nothing of the other: a player linked only in the
- * first half is still unknown in the second. When `clusters` (all the report's figures) fall
- * in both halves of the match `clock` (`matchClockMap`, which needs the second-half kick-off)
- * describes, the goal is one link per player in each half they played, and `halves` says how
- * far each half is: `[{ key, label, linked, total, ready }]`. A half's players are those with
- * a stint overlapping it (a stint still open runs to the end). A report of one half asks for
- * the players of that half only, when the clock can say which half it is. Who is on the pitch
- * is a fact about the match, so teams that change ends at half-time change nothing here.
+ * first half is still unknown in the second. Where the halves are comes from the report
+ * (`reportHalves`, shared/report-halves.js: `cv.halves`, else the break read off the window and
+ * the figures' spans, else the saved kick-off as a last resort). With two or more periods the
+ * goal is one link per player in each half they played, and `halves` says how far each is:
+ * `[{ key, label, linked, total, ready }]`. A half's players are those with a stint overlapping
+ * the footage of that half (a stint still open runs to the end, one after the footage is not
+ * asked for); without the match clock `total` is null and nothing is ever ready. When a break
+ * is likely but cannot be placed, `unsure` is true: the plain number linked, never ready. A
+ * report of one half asks for the players of that half only, when the clock can place it. Who
+ * is on the pitch is a fact about the match, so teams changing ends change nothing here.
  *
  * Minutes are the time the player's linked figures cover together, a moment counted once
  * (`coveredMinutes`, from each figure's `first_seen_s`..`last_seen_s`); `limitS`, the length
@@ -208,13 +213,12 @@ export function ownFor(match) {
  * players longest first; `halves` is null unless the goal is counted half by half.
  */
 export function playerCoverage({
-    view, mapping, roster, ours = null, limitS = null, clusters = null, clock = null,
+    view, mapping, roster, ours = null, limitS = null, clusters = null, clock = null, cv = null,
 }) {
-    const halfOf = (cluster) => {
-        if (!clock?.knowsSecondHalf) return null;
-        const period = clock.periodAt(cluster?.first_seen_s ?? 0);
-        return period === FIRST_HALF || period === SECOND_HALF ? period : null;
-    };
+    // Which half (period of the video) the report's figures sit in: from the report itself.
+    const found = reportHalves({ cv, clusters, clock });
+    const periods = found.kind === 'periods' ? found.ranges : null;
+    const periodOf = (cluster) => (periods ? periodIndexOf(periods, cluster) : -1);
     const onRoster = new Set((roster || []).filter((r) => r?.id != null).map((r) => r.id));
     const byPlayer = new Map();
     for (const row of view?.main || []) {
@@ -222,7 +226,7 @@ export function playerCoverage({
         if (!player || player === NOT_A_PLAYER || !onRoster.has(player)) continue;
         if (isTeam(ours) && isTeam(row.cluster.team) && row.cluster.team !== ours) continue;
         const have = byPlayer.get(player) || { id: player, parts: [], figures: 0, halves: new Set() };
-        have.halves.add(halfOf(row.cluster));
+        have.halves.add(periodOf(row.cluster));
         have.parts.push({
             minutes: row.minutes, startS: row.cluster.first_seen_s, endS: row.cluster.last_seen_s,
         });
@@ -239,40 +243,51 @@ export function playerCoverage({
     if (played.size < MIN_LINEUP) {
         return {
             linked: players.length, total: SIDE_SIZE, source: 'side', lineupSize: played.size,
-            ready: false, halves: null, players,
+            ready: false, halves: null, unsure: false, players,
         };
     }
 
-    // Which halves the report holds: both only when its figures sit on both sides of the kick-off.
-    const held = new Set((clusters || []).map(halfOf).filter(Boolean));
-    const playedIn = (entry, half) => {
-        const lo = half === FIRST_HALF ? 0 : clock.secondHalfClockS;
-        const hi = half === FIRST_HALF ? clock.secondHalfClockS : Infinity;
-        return (entry.stints || []).some(
-            (s) => realStint(s) && Math.min(s.outS ?? Infinity, hi) > Math.max(s.inS, lo),
-        );
-    };
-    const expectedIn = (half) => new Set(took.filter((r) => playedIn(r, half)).map((r) => r.id));
-    const label = { [FIRST_HALF]: 'First half', [SECOND_HALF]: 'Second half' };
+    // A stint counts for a period of the video only where the footage is: the match clock over
+    // that period (a player who came on after the footage ends is not asked for).
+    const clockRange = (a, b) => (clock?.knowsSecondHalf ? [
+        clock.toClock(Math.max(a, finite(clock.videoOffsetS) ? clock.videoOffsetS : a)).clockS,
+        clock.toClock(b === Infinity ? 1e9 : b).clockS,
+    ] : null);
+    const playedIn = (entry, range) => range && (entry.stints || []).some(
+        (s) => realStint(s) && Math.min(s.outS ?? Infinity, range[1]) > Math.max(s.inS, range[0]),
+    );
+    const base = { source: 'lineup', lineupSize: played.size, players };
 
-    if (held.has(FIRST_HALF) && held.has(SECOND_HALF)) {
-        const halves = [FIRST_HALF, SECOND_HALF].map((half) => {
-            const expected = expectedIn(half);
-            const linked = players.filter((p) => expected.has(p.id) && p.halves.has(half)).length;
-            return { key: half, label: label[half], linked, total: expected.size, ready: linked >= expected.size };
+    if (periods) {
+        const rows = periods.map((range, i) => {
+            const clocked = clockRange(range[0], range[1]);
+            const expected = clocked
+                ? new Set(took.filter((r) => playedIn(r, clocked)).map((r) => r.id)) : null;
+            const here = players.filter((p) => p.halves.has(i) && (!expected || expected.has(p.id)));
+            return {
+                key: `period-${i}`, label: PERIOD_LABELS[i] || `Period ${i + 1}`, linked: here.length,
+                total: expected ? expected.size : null,
+                ready: expected ? expected.size > 0 && here.length >= expected.size : false,
+            };
         });
+        const known = rows.every((r) => r.total != null);
         return {
-            linked: halves.reduce((s, h) => s + h.linked, 0), total: halves.reduce((s, h) => s + h.total, 0),
-            source: 'lineup', lineupSize: played.size, ready: halves.every((h) => h.ready), halves, players,
+            ...base, halves: rows, unsure: !known, linked: rows.reduce((s, r) => s + r.linked, 0),
+            total: known ? rows.reduce((s, r) => s + r.total, 0) : null,
+            ready: known && rows.every((r) => r.ready),
         };
     }
-    // One half held, and the clock says which: only that half's players are asked for.
-    const only = held.size === 1 ? [...held][0] : null;
-    const expected = only ? expectedIn(only) : played;
+    if (found.kind === 'unsure') {
+        return { ...base, halves: null, unsure: true, linked: players.length, total: null, ready: false };
+    }
+    // One half: only that half's players, when the clock can place the window.
+    const w = cv?.window;
+    const range = finite(w?.start_s) && finite(w?.end_s) ? clockRange(w.start_s, w.end_s) : null;
+    const expected = range ? new Set(took.filter((r) => playedIn(r, range)).map((r) => r.id)) : played;
     const linked = players.filter((p) => expected.has(p.id)).length;
     return {
-        linked, total: expected.size, source: 'lineup', lineupSize: played.size,
-        ready: expected.size > 0 && linked >= expected.size, halves: null, players,
+        ...base, linked, total: expected.size, halves: null, unsure: false,
+        ready: expected.size > 0 && linked >= expected.size,
     };
 }
 
