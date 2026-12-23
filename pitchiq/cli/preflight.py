@@ -24,8 +24,9 @@ FIT = DATA / 'pipeline' / 'ballfit'
 
 # A game keeps about 12 GB (9 GB of it player features), the map step unpacks one half's
 # features (about 5 GB, removed after), and Windows wants about 10 GB of room for the
-# pagefile: the silent crashes of October were a full disk.
-DISK_GB = 35
+# pagefile: the silent crashes of October were a full disk. The features step also holds one half's
+# raw features (7-9 GB, a file-backed copy it deflates and then deletes) beside its pieces.
+DISK_GB = 45
 DISK_GB_LATE = 5  # once both passes are done: maps, stats and the report
 RAM_GB = 12  # free at the start (this 32 GB PC shows about 19 with the desktop open)
 GPU_MB = 3000  # in use already (the desktop alone uses about 1.2 GB of the 8 GB card)

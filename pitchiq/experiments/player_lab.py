@@ -425,27 +425,68 @@ def features(tag: str) -> None:
         )
     )
     ex = Extractor()
-    out = np.zeros((len(det), 128 * 8), np.float16)
+    path = _paths(tag)['feat']
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Each 5-minute piece goes into a file-backed array (not committed memory), then that file is
+    # deflated into the .npz a piece of rows at a time: nothing holds the whole half (9 GB at
+    # 4.5 M rows, which ran this PC out of commit on ww1 in 2026-12). Same file contents as before.
+    raw = path.with_name(path.name + '.raw.part.npy')
+    tmp = path.with_name(path.name + '.part.npz')
+    shape = (len(det), 128 * 8)
     t0 = time.time()
     parts = []
-    for a, b in _chunks(int(det.frame.min()), int(det.frame.max())):
-        rows = np.flatnonzero((det.frame >= a) & (det.frame <= b))
-        sub = Detections(
-            frame=det.frame[rows],
-            box=det.box[rows],
-            conf=det.conf[rows],
-            team=det.team[rows],
-            desc=det.desc[rows],
-        )
-        parts.append(ex.feat_part(tag, a, b, rows, sub))
-        with np.load(parts[-1]) as p:
-            out[rows] = p['feat']
-        print(f'{a}..{b}', '%.0fs' % (time.time() - t0), flush=True)
-    path = _paths(tag)['feat']
-    _save_atomic(path, feat=out, layer=FEATURE_LAYER)
+    out = None
+    try:
+        out = np.lib.format.open_memmap(raw, mode='w+', dtype=np.float16, shape=shape)
+        for a, b in _chunks(int(det.frame.min()), int(det.frame.max())):
+            rows = np.flatnonzero((det.frame >= a) & (det.frame <= b))
+            sub = Detections(
+                frame=det.frame[rows],
+                box=det.box[rows],
+                conf=det.conf[rows],
+                team=det.team[rows],
+                desc=det.desc[rows],
+            )
+            parts.append(ex.feat_part(tag, a, b, rows, sub))
+            with np.load(parts[-1]) as p:
+                out[rows] = p['feat']
+            out.flush()
+            print(f'{a}..{b}', '%.0fs' % (time.time() - t0), flush=True)
+        out = None  # closes the map (Windows will not delete a mapped file)
+        _deflate_features(raw, tmp, FEATURE_LAYER)
+        os.replace(tmp, path)  # only a whole file ever has the real name
+    finally:
+        out = None
+        tmp.unlink(missing_ok=True)
+        raw.unlink(missing_ok=True)
     for p in parts:
         os.remove(p)
-    print('wrote', path, out.shape, '%.0fs' % (time.time() - t0))
+    print('wrote', path, shape, '%.0fs' % (time.time() - t0))
+
+
+FEATURE_ROWS_PER_WRITE = 8192  # 16 MB of float16 at a time
+
+
+def _deflate_features(raw: Path, dest: Path, layer: int) -> None:
+    """`np.savez_compressed(dest, feat=<raw .npy>, layer=layer)` written FEATURE_ROWS_PER_WRITE
+    rows at a time, so the array is read through a memory map and never held whole."""
+    import zipfile
+
+    feat = np.load(raw, mmap_mode='r')
+    try:
+        with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            with zf.open('feat.npy', 'w', force_zip64=True) as fh:
+                np.lib.format.write_array_header_1_0(
+                    fh,
+                    {'descr': np.lib.format.dtype_to_descr(feat.dtype), 'fortran_order': False,
+                     'shape': feat.shape},
+                )  # fmt: skip
+                for i in range(0, len(feat), FEATURE_ROWS_PER_WRITE):
+                    fh.write(np.ascontiguousarray(feat[i : i + FEATURE_ROWS_PER_WRITE]).tobytes())
+            with zf.open('layer.npy', 'w', force_zip64=True) as fh:
+                np.lib.format.write_array(fh, np.asanyarray(layer), allow_pickle=False)
+    finally:
+        del feat
 
 
 def load_detections(tag: str, dedupe: bool = True, with_features: bool = True):
