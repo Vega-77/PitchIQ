@@ -9,7 +9,7 @@ import {
     cvQualityNotes, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
-    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, OVERLAP_SENTENCE,
+    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, figuresClashNote,
 } from '../shared/report.js?v=172';
 import { CARD_COLOURS } from '../shared/events.js?v=172';
 import { barRows } from '../shared/report-bar.js?v=172';
@@ -487,15 +487,8 @@ export function renderPlayerTable(players) {
         }),
         coverageSummary(players),
         rateNote(players),
-        overlapNote(players),
         keeperNote(ordered),
     ].filter(Boolean).join(' '));
-}
-
-/** The one sentence about each player whose two figures were on screen together. */
-function overlapNote(players) {
-    return players.filter((p) => p.cvFiguresClash)
-        .map((p) => `${p.playerName}: ${OVERLAP_SENTENCE}`).join(' ');
 }
 
 /**
@@ -612,6 +605,14 @@ function playerTableRow(player, fullMinutes) {
     const cells = tr.querySelectorAll('td');
     cells[0].textContent = player.jerseyNumber ?? '—';
     cells[1].textContent = player.playerName;
+    // Two of this player's figures on screen together: say so beside their minutes and rate.
+    const said = figuresClashNote(player);
+    if (said) {
+        const aside = document.createElement('div');
+        aside.className = 'muted';
+        aside.textContent = said;
+        cells[1].append(aside);
+    }
 
     tagged.forEach((value, i) => {
         const cell = cells[i + 2];

@@ -3,7 +3,7 @@
 // Part of `report.js`, which re-exports it.
 
 import { NOT_A_PLAYER, coveredMinutes } from './report-player.js?v=172';
-import { reportHalves, periodIndexOf, PERIOD_LABELS } from './report-halves.js?v=172';
+import { reportHalves, periodIndexOf, HALF_ROW_LABELS } from './report-halves.js?v=172';
 import { overlapOf } from './report-overlap.js?v=172';
 
 const finite = Number.isFinite;
@@ -271,7 +271,7 @@ export function playerCoverage({
                 ? new Set(took.filter((r) => playedIn(r, clocked)).map((r) => r.id)) : null;
             const here = players.filter((p) => p.halves.has(i) && (!expected || expected.has(p.id)));
             return {
-                key: `period-${i}`, label: PERIOD_LABELS[i] || `Period ${i + 1}`, linked: here.length,
+                key: `period-${i}`, label: HALF_ROW_LABELS[i] || `Period ${i + 1}`, linked: here.length,
                 total: expected ? expected.size : null,
                 ready: expected ? expected.size > 0 && here.length >= expected.size : false,
             };

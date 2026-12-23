@@ -24,7 +24,7 @@ export {
 } from './report-shots.js?v=172';
 
 export {
-    MAX_TOUCH_TIMES, NOT_A_PLAYER, coveredMinutes, reportLengthS, cvStatsByPlayer, cvReportFields, matchLine, playerTimeline,
+    MAX_TOUCH_TIMES, NOT_A_PLAYER, figuresClashNote, coveredMinutes, reportLengthS, cvStatsByPlayer, cvReportFields, matchLine, playerTimeline,
 } from './report-player.js?v=172';
 
 export {
@@ -33,7 +33,7 @@ export {
 } from './report-bar.js?v=172';
 
 export { OVERLAP_SENTENCE, pairOverlapS, overlapOf } from './report-overlap.js?v=172';
-export { MIN_BREAK_S, reportHalves, periodIndexOf, PERIOD_LABELS } from './report-halves.js?v=172';
+export { reportHalves } from './report-halves.js?v=172';
 
 export {
     SAME_KIT_CHROMA, BRIDGE_S, kitDistance, sameFigureCandidates,

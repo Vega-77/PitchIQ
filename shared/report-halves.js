@@ -16,7 +16,7 @@
 //   4. Otherwise `unsure`, and the page says each half needs its own links, never "every player".
 
 // The shortest break taken as half-time. Shorter gaps are a stoppage or a lost camera.
-export const MIN_BREAK_S = 240;
+const MIN_BREAK_S = 240;
 // A window this much longer than the footage it holds is a window over a break.
 const SPAN_SLACK_S = 60;
 
@@ -95,4 +95,4 @@ export function periodIndexOf(ranges, cluster) {
     return ranges.findIndex(([a, b]) => at >= a - 1 && at < b);
 }
 
-export const PERIOD_LABELS = ['First half', 'Second half', 'Extra time', 'Extra time, second half'];
+export const HALF_ROW_LABELS = ['First half', 'Second half', 'Extra time', 'Extra time, second half'];

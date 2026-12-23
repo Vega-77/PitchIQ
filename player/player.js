@@ -24,7 +24,7 @@ import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=172';
 import { distanceShown } from '../shared/report-bar.js?v=172';
 import {
     xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
-    playerWobbleNote, OVERLAP_SENTENCE,
+    playerWobbleNote, figuresClashNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
 } from '../shared/report.js?v=172';
 import {
@@ -413,7 +413,7 @@ function renderCoverageNote(report) {
     // run's average — the pipeline withholds bursts per track.
     const wobble = playerWobbleNote(report.cvPositionNoiseM);
 
-    const clash = report.cvFiguresClash ? OVERLAP_SENTENCE : '';
+    const clash = figuresClashNote(report);
     const full = [clock, text, clash, wobble, corrected].filter(Boolean).join(' ');
 
     note.textContent = full;

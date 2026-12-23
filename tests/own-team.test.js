@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure,
     NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap, reportHalves, pairOverlapS, overlapOf, OVERLAP_SENTENCE,
-    cvStatsByPlayer, cvReportFields,
+    cvStatsByPlayer, cvReportFields, figuresClashNote,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -551,5 +551,7 @@ test('overlap: the same rule reaches the player table and the player\u2019s own 
     assert.equal(cvReportFields(out.a, null).cvFiguresClash, true);
     assert.equal(cvReportFields(out.b, null).cvFiguresClash, null);
     assert.ok(Object.keys(cvReportFields(null)).includes('cvFiguresClash'), 'unnaming must clear it');
+    assert.equal(figuresClashNote({ cvFiguresClash: true }), OVERLAP_SENTENCE, 'the table row and the player page say it');
+    assert.equal(figuresClashNote({ cvFiguresClash: null }), '');
     assert.match(OVERLAP_SENTENCE, /^Two of this player.s figures were on screen at the same time, so one of them may be someone else\.$/);
 });

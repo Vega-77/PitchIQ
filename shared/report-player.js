@@ -7,7 +7,7 @@ import { knownMinutes } from './report-clock.js?v=172';
 import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=172';
 import { correctedShotMarks } from './report-shots.js?v=172';
 import { barPlayerFields } from './report-bar.js?v=172';
-import { overlapOf } from './report-overlap.js?v=172';
+import { overlapOf, OVERLAP_SENTENCE } from './report-overlap.js?v=172';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -108,6 +108,11 @@ export function coveredMinutes(parts, limitS = null) {
     const longest = spanned.reduce((m, f) => Math.max(m, f.minutes), 0);
     const minutes = (spanned.length ? Math.max(longest, sum - together) : 0) + loose;
     return Number.isFinite(limitS) && limitS > 0 ? Math.min(minutes, limitS / 60) : minutes;
+}
+
+/** The sentence for a player report, or a squad's, whose figures were on screen together. */
+export function figuresClashNote(card) {
+    return card?.cvFiguresClash ? OVERLAP_SENTENCE : '';
 }
 
 /** How long the footage a report covers is, in seconds: its own length, else its window. */
