@@ -2380,3 +2380,79 @@ test('an answer the server refuses still works for now, and says it was not kept
     assert.equal(text('cv-save-state'), '');
     assert.equal(snapshotOf(OURS_PATH), null);
 });
+
+// ------------------------------------------------ team shape
+//
+// `teams.team_a.team_shape` is written only by a run made with PIQ_TEAM_SHAPE=1. A report
+// without it must not show the block at all; one with it draws a soft area per linked player.
+
+const SHAPE_FIG = (id, minutes, depth_m, width_m, band) => ({ cluster_id: id, minutes, depth_m, width_m, band });
+
+/** Open the filmed match with `team_shape` put on its team_a (undefined: the report has none). */
+async function openShape(shape, linked) {
+    const base = `teams/${TEAM_ID}/matches/${MATCH_ID}`;
+    const teams = (await filmed())[`${base}/cvStats/summary`].teams;
+    const figures = figuresOf('joined');
+    const own = figures.clusters.filter((c) => c.team === 'team_a');
+    const mapping = Object.fromEntries(linked.map(([i, pid]) => [String(own[i].cluster_id), pid]));
+    const summary = shape === undefined
+        ? { ...HALF_ONE.summary }
+        : { ...HALF_ONE.summary, teams: { ...teams, team_a: { ...teams.team_a, team_shape: shape(own) } } };
+    await openFigures(figures, {
+        ours: 'team_a', mapping, squad: squadDocs(12), matchFields: HALF_ONE.matchFields, summary,
+    }, 'teamshape');
+    return own;
+}
+
+const shapeHalves = () => el('cv-teamshape-halves').querySelectorAll('.teamshape-half');
+
+test('a report with no team shape has no Team shape block', async () => {
+    await openShape(undefined, [[0, 'p0'], [1, 'p1'], [2, 'p2'], [3, 'p3']]);
+    assert.ok(!shown('cv-teamshape-block'), 'the block came up on a report with no such field');
+    assert.equal(shapeHalves().length, 0);
+});
+
+test('team shape: a soft area per linked player in a half with four, a sentence in one with two', async () => {
+    const own = await openShape((o) => ({
+        halves: [
+            {
+                half: 1, direction_known: true, attacking_end: 'right',
+                figures: [
+                    SHAPE_FIG(o[0].cluster_id, 14, -9, 6, 'back'), SHAPE_FIG(o[1].cluster_id, 12, -2, -6, 'middle'),
+                    SHAPE_FIG(o[2].cluster_id, 9, 6, 8, 'front'), SHAPE_FIG(o[3].cluster_id, 8, 10, -9, 'front'),
+                    SHAPE_FIG(o[4].cluster_id, 7, 1, 1, null),
+                ],
+                cluster_ids: o.slice(0, 5).map((c) => c.cluster_id),
+            },
+            {
+                half: 2, direction_known: true, attacking_end: 'left',
+                figures: [SHAPE_FIG(o[5].cluster_id, 11, -3, 2, null), SHAPE_FIG(o[6].cluster_id, 9, 4, -3, null)],
+                cluster_ids: [o[5].cluster_id, o[6].cluster_id, o[7].cluster_id],
+            },
+        ],
+    }), [[0, 'p0'], [1, 'p1'], [2, 'p2'], [3, 'p3'], [5, 'p5'], [6, 'p6'], [7, 'p8']]);
+    assert.ok(own.length >= 8);
+    assert.ok(shown('cv-teamshape-block'), 'the block did not come up');
+    assert.equal(text('cv-teamshape-lede'),
+        'About where each player usually was in the team, from the minutes the camera followed them.');
+    const [first, second] = shapeHalves();
+
+    assert.equal(first.querySelector('.teamshape-title').textContent, 'First half');
+    assert.equal(first.querySelectorAll('.teamshape-area').length, 4, 'one soft area per linked player');
+    assert.deepEqual(first.querySelectorAll('.teamshape-label').map((t) => t.textContent), ['4', '3', '2', '1']);
+    assert.match(first.querySelector('.teamshape-axis').textContent, /attacks this way/);
+    assert.match(first.querySelector('svg').getAttribute('aria-label'), /From the front of the team to the back: Jo Dunn/);
+    assert.deepEqual(first.querySelectorAll('.teamshape-where').map((t) => t.textContent),
+        ['mostly front', 'mostly front', 'mostly in the middle', 'mostly back']);
+    assert.match(first.textContent, /Not linked yet: 1 figure followed for 5 minutes or more\./);
+
+    assert.equal(second.querySelector('.teamshape-title').textContent, 'Second half');
+    assert.equal(second.querySelector('svg'), null, 'a picture of two players');
+    assert.match(second.textContent,
+        /Not enough to draw yet: 2 more players linked to a figure followed for 5 minutes or more would show this half\./);
+    assert.match(second.textContent, /Followed for under 5 minutes: Ola Ives\./);
+
+    const body = el('cv-teamshape-block').textContent;
+    assert.doesNotMatch(body, /NaN|undefined|Infinity/);
+    assert.match(text('cv-teamshape-note'), /soft on purpose/);
+});

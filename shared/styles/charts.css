@@ -511,3 +511,43 @@
     margin-bottom: 8px;
     overflow-wrap: anywhere;
 }
+
+/* Team shape: one soft area per linked player against their own team-mates, a half at a
+   time, with the same players in words beside it (so it reads without colour). The picture
+   stacks over the list on a phone. */
+.teamshape-halves { display: grid; gap: 28px; }
+.teamshape-title { margin: 0 0 8px; font-size: 1rem; }
+.teamshape-figure {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 760px) {
+    .teamshape-figure { grid-template-columns: minmax(0, 1fr); }
+}
+.teamshape-svg {
+    display: block;
+    width: 100%;
+    max-width: 520px;
+    height: auto;
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+.teamshape-stop-in { stop-color: var(--accent); stop-opacity: 0.4; }
+.teamshape-stop-out { stop-color: var(--accent); stop-opacity: 0; }
+.teamshape-half { min-width: 0; }
+.teamshape-area { stroke: none; }
+.teamshape-stop { stop-color: var(--accent); }
+.teamshape-label { fill: var(--text); font-size: 17px; font-weight: 700; }
+.teamshape-axis { fill: var(--text-dim); font-size: 15px; }
+.teamshape-arrow { stroke: var(--text-dim); stroke-width: 2px; }
+.teamshape-arrowhead { fill: var(--text-dim); }
+.teamshape-side { min-width: 0; }
+.teamshape-listhead { margin: 0 0 6px; }
+.teamshape-list { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.teamshape-list li { padding-left: 4px; }
+.teamshape-who { font-weight: 600; margin-right: 8px; overflow-wrap: anywhere; }
+.teamshape-where { color: var(--text-dim); font-size: 0.9rem; }
+.teamshape-note { margin: 8px 0 0; }

@@ -1,0 +1,239 @@
+/**
+ * Team shape: what the coach's page makes of `teams.team_a.team_shape`.
+ *
+ * Run:  node --test tests/team-shape.test.js
+ */
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+
+import * as S from '../shared/team-shape.js';
+import { NOT_A_PLAYER } from '../shared/report-player.js';
+
+const fig = (cluster_id, minutes, depth_m, width_m, band = null) => (
+    { cluster_id, minutes, depth_m, width_m, band }
+);
+const people = new Map([
+    ['a', { name: 'Sam Alder', number: 4 }],
+    ['b', { name: 'Rae Birch', number: 7 }],
+    ['c', { name: 'Amir Cole', number: null }],
+    ['d', { name: 'Jo Dunn', number: 11 }],
+    ['e', { name: 'Konstantinopoulos', number: null }],
+]);
+const half = (figures, extra = {}) => (
+    { half: 1, direction_known: true, attacking_end: 'right', figures, cluster_ids: [], ...extra }
+);
+const block = (...halves) => ({ halves });
+const four = [fig(0, 12, -9, 5, 'back'), fig(1, 10, -2, -6, 'middle'), fig(2, 8, 5, 8, 'front'), fig(3, 7, 9, -9, 'front')];
+const linkAll = { 0: 'a', 1: 'b', 2: 'c', 3: 'd' };
+
+describe('a report with no team shape', () => {
+    test('has no block at all', () => {
+        assert.equal(S.hasTeamShape(undefined), false);
+        assert.equal(S.hasTeamShape({}), false);
+        assert.equal(S.hasTeamShape({ halves: [] }), false);
+        assert.equal(S.buildTeamShape(undefined, linkAll, people), null);
+        assert.equal(S.buildTeamShape({ halves: [] }, linkAll, people), null);
+        assert.equal(S.buildTeamShape(null, null), null);
+    });
+});
+
+describe('the picture', () => {
+    test('one soft area per linked player, the front of the team first', () => {
+        const view = S.buildTeamShape(block(half(four)), linkAll, people);
+        const [first] = view.halves;
+        assert.equal(first.picture, true);
+        assert.equal(first.title, 'First half');
+        assert.deepEqual(first.areas.map((a) => a.playerId), ['d', 'c', 'b', 'a']);
+        assert.deepEqual(first.areas.map((a) => a.label), ['11', 'Amir', '7', '4']);
+        assert.equal(first.needMore, 0);
+        assert.deepEqual(first.notes, []);
+    });
+
+    test('a shirt number labels the area, else a short first name', () => {
+        assert.equal(S.areaLabel({ name: 'Sam Alder', number: 4 }), '4');
+        assert.equal(S.areaLabel({ name: 'Sam Alder', number: null }), 'Sam');
+        assert.equal(S.areaLabel({ name: 'Konstantinopoulos' }), 'Konstant.');
+        assert.equal(S.areaLabel({}), '?');
+    });
+
+    test('the place is the figure\'s own, in metres, with its band word when clear', () => {
+        const [a] = S.buildTeamShape(block(half(four)), linkAll, people).halves[0].areas.slice(-1);
+        assert.equal(a.depth, -9);
+        assert.equal(a.width, 5);
+        assert.equal(a.band, 'back');
+        assert.equal(S.bandWord('back'), 'mostly back');
+        assert.equal(S.bandWord('middle'), 'mostly in the middle');
+        assert.equal(S.bandWord('front'), 'mostly front');
+        assert.equal(S.bandWord(null), null);
+    });
+
+    test('a figure with no clear numbers is not drawn', () => {
+        const bad = [...four, fig(4, 9, Number.NaN, 2), { cluster_id: 5, minutes: 6 }];
+        const view = S.buildTeamShape(block(half(bad)), { ...linkAll, 4: 'e', 5: 'e' }, people);
+        assert.equal(view.halves[0].areas.length, 4);
+    });
+});
+
+describe('who is missing, and why', () => {
+    test('a figure nobody linked is counted, once or many', () => {
+        const one = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1)])), linkAll, people);
+        assert.deepEqual(one.halves[0].notes, ['Not linked yet: 1 figure followed for 5 minutes or more.']);
+        const two = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1), fig(10, 5, 2, 2)])), linkAll, people);
+        assert.deepEqual(two.halves[0].notes, ['Not linked yet: 2 figures followed for 5 minutes or more.']);
+    });
+
+    test('a figure marked not-a-player counts as not linked', () => {
+        const view = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1)])), { ...linkAll, 9: NOT_A_PLAYER }, people);
+        assert.equal(view.halves[0].areas.length, 4);
+        assert.match(view.halves[0].notes[0], /^Not linked yet: 1 figure/);
+    });
+
+    test('a linked player seen in the half but under 5 minutes is named', () => {
+        const h = half(four, { cluster_ids: [0, 1, 2, 3, 40, 41] });
+        const view = S.buildTeamShape(block(h), { ...linkAll, 40: 'e', 41: 'e' }, people);
+        assert.deepEqual(view.halves[0].notes, ['Followed for under 5 minutes: Konstantinopoulos.']);
+    });
+
+    test('two such players read as a list', () => {
+        const h = half(four, { cluster_ids: [40, 41] });
+        const view = S.buildTeamShape(block(h), { ...linkAll, 40: 'e', 41: 'c' }, people);
+        // Amir has a place from his other figure, so only the one with none is named
+        assert.deepEqual(view.halves[0].notes, ['Followed for under 5 minutes: Konstantinopoulos.']);
+        assert.equal(S.nameList(['Sam', 'Rae']), 'Sam and Rae');
+        assert.equal(S.nameList(['Sam', 'Rae', 'Jo']), 'Sam, Rae and Jo');
+        assert.equal(S.nameList([]), '');
+    });
+
+    test('no attack direction: nobody is placed and it says so', () => {
+        const h = half([], { direction_known: false, attacking_end: null, cluster_ids: [0, 1] });
+        const view = S.buildTeamShape(block(h), linkAll, people);
+        const [first] = view.halves;
+        assert.equal(first.picture, false);
+        assert.equal(first.needMore, 0);
+        assert.equal(first.fewSentence, null);
+        assert.deepEqual(first.notes, [
+            'The camera could not tell which way the team attacked in this half, so nobody can be placed.',
+        ]);
+    });
+});
+
+describe('too few players', () => {
+    test('fewer than four draw nothing and say how many more links would', () => {
+        const three = four.slice(0, 3);
+        const view = S.buildTeamShape(block(half(three)), linkAll, people);
+        const [first] = view.halves;
+        assert.equal(first.picture, false);
+        assert.deepEqual(first.areas, []);
+        assert.equal(first.needMore, 1);
+        assert.equal(first.fewSentence,
+            'Not enough to draw yet: 1 more player linked to a figure followed for 5 minutes or more '
+            + 'would show this half.');
+        const none = S.buildTeamShape(block(half(three)), {}, people).halves[0];
+        assert.equal(none.needMore, 4);
+        assert.match(none.fewSentence, /^Not enough to draw yet: 4 more players linked/);
+    });
+
+    test('exactly four is enough', () => {
+        assert.equal(S.MIN_PLAYERS, 4);
+        assert.equal(S.buildTeamShape(block(half(four)), linkAll, people).halves[0].picture, true);
+    });
+});
+
+describe('a player with two figures in one half', () => {
+    const two = (a, b) => [fig(0, 10, a[0], a[1]), fig(5, 20, b[0], b[1]), ...four.slice(1)];
+    const map = { ...linkAll, 5: 'a' };
+
+    test('agreeing within 6 m on both axes: one area, weighted by minutes', () => {
+        const view = S.buildTeamShape(block(half(two([0, 0], [6, 3]))), map, people);
+        const sam = view.halves[0].areas.find((a) => a.playerId === 'a');
+        assert.equal(view.halves[0].areas.filter((a) => a.playerId === 'a').length, 1);
+        assert.ok(Math.abs(sam.depth - 4) < 1e-9, sam.depth);
+        assert.ok(Math.abs(sam.width - 2) < 1e-9, sam.width);
+        assert.equal(sam.minutes, 30);
+        assert.equal(sam.figures, 2);
+        assert.deepEqual(view.halves[0].notes, []);
+    });
+
+    test('the pooled place keeps a band only when both figures had it', () => {
+        const same = [{ ...fig(0, 10, 5, 0), band: 'front' }, { ...fig(5, 10, 6, 0), band: 'front' }];
+        const mixed = [{ ...fig(0, 10, 5, 0), band: 'front' }, { ...fig(5, 10, 6, 0), band: null }];
+        const run = (pair) => S.buildTeamShape(block(half([...pair, ...four.slice(1)])), map, people)
+            .halves[0].areas.find((a) => a.playerId === 'a').band;
+        assert.equal(run(same), 'front');
+        assert.equal(run(mixed), null);
+    });
+
+    test('exactly 6 m apart still agree; further on either axis is left out and said', () => {
+        assert.equal(S.figuresAgree([fig(0, 5, 0, 0), fig(1, 5, 6, -6)]), true);
+        assert.equal(S.figuresAgree([fig(0, 5, 0, 0), fig(1, 5, 6.1, 0)]), false);
+        assert.equal(S.figuresAgree([fig(0, 5, 0, 0), fig(1, 5, 0, 6.1)]), false);
+        const view = S.buildTeamShape(block(half([...two([0, 0], [7, 0]), fig(7, 5, 3, 3)])), { ...map, 7: 'e' }, people);
+        const [first] = view.halves;
+        assert.equal(first.areas.some((a) => a.playerId === 'a'), false);
+        assert.equal(first.areas.length, 4); // b, c, d and e: Sam is not counted
+        assert.ok(first.notes.includes('Sam Alder: their two figures were in different places, so they are left out.'));
+    });
+
+    test('two players left out read together', () => {
+        const figs = [fig(0, 10, 0, 0), fig(5, 10, 9, 0), fig(1, 10, 0, 0), fig(6, 10, 0, 9), fig(2, 8, 5, 5), fig(3, 7, 9, 9)];
+        const view = S.buildTeamShape(block(half(figs)), { 0: 'a', 5: 'a', 1: 'b', 6: 'b', 2: 'c', 3: 'd' }, people);
+        assert.ok(view.halves[0].notes.includes(
+            'Rae Birch and Sam Alder: their two figures were in different places, so they are left out.',
+        ) || view.halves[0].notes.includes(
+            'Sam Alder and Rae Birch: their two figures were in different places, so they are left out.',
+        ));
+        assert.equal(view.halves[0].picture, false); // only two players placed
+    });
+});
+
+describe('two halves', () => {
+    test('each half stands alone, in order, with its own title and numbers', () => {
+        const second = { ...half(four.slice(0, 2).map((f) => ({ ...f, depth_m: -f.depth_m }))), half: 2, attacking_end: 'left' };
+        const view = S.buildTeamShape(block(second, half(four)), linkAll, people);
+        assert.deepEqual(view.halves.map((h) => h.title), ['First half', 'Second half']);
+        assert.equal(view.halves[0].picture, true);
+        assert.equal(view.halves[1].picture, false);
+        assert.equal(view.halves[1].needMore, 2);
+        assert.equal(view.halves[1].attackingEnd, 'left');
+        assert.equal(S.halfTitle(2), 'Second half');
+        assert.equal(S.halfTitle(1), 'First half');
+    });
+
+    test('a report of the second half alone is not called the first', () => {
+        const view = S.buildTeamShape(block({ ...half(four), half: 2 }), linkAll, people);
+        assert.equal(view.halves[0].title, 'Second half');
+    });
+});
+
+describe('the words', () => {
+    test('the plain sentence and the footnote', () => {
+        const view = S.buildTeamShape(block(half(four)), linkAll, people);
+        assert.equal(view.lede,
+            'About where each player usually was in the team, from the minutes the camera followed them.');
+        assert.equal(view.softNote,
+            'The areas are soft on purpose: a place is good to about 6 metres, and a player who changed '
+            + 'position during a half shows between the two places.');
+    });
+
+    test('nothing in the words is a formation, a left/right label or a distance', () => {
+        const view = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1)], { cluster_ids: [40] })), { ...linkAll, 40: 'e' }, people);
+        const all = [view.lede, view.softNote, ...view.halves.flatMap((h) => [...h.notes, S.halfText(h)])].join(' ');
+        assert.doesNotMatch(all, /\b(left|right|centre|4-4-2|formation|wing)\b/i);
+        assert.doesNotMatch(S.halfText(view.halves[0]), /\d/);
+    });
+
+    test('the text version gives the order front to back, then across', () => {
+        const text = S.halfText(S.buildTeamShape(block(half(four)), linkAll, people).halves[0]);
+        assert.equal(text,
+            'First half, the team attacking forward. From the front of the team to the back: '
+            + 'Jo Dunn (mostly front), Amir Cole (mostly front), Rae Birch (mostly in the middle) and '
+            + 'Sam Alder (mostly back). Across the team, from one touchline to the other: '
+            + 'Jo Dunn, Rae Birch, Sam Alder and Amir Cole.');
+    });
+
+    test('a half with no picture reads as its sentence', () => {
+        const h = S.buildTeamShape(block(half(four.slice(0, 2))), linkAll, people).halves[0];
+        assert.equal(S.halfText(h), h.fewSentence);
+    });
+});

@@ -7,25 +7,26 @@
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
     readCvReview, readCvViewer, readCvOurs,
-} from '../shared/db.js?v=174';
-import { taggedCount, printStamp } from '../shared/report.js?v=174';
-import { byId, setText, toast, plural } from '../shared/ui.js?v=174';
-import { activeCv, download, show, state } from './shell.js?v=174';
-import { renderReview } from './review.js?v=174';
+} from '../shared/db.js?v=175';
+import { taggedCount, printStamp } from '../shared/report.js?v=175';
+import { byId, setText, toast, plural } from '../shared/ui.js?v=175';
+import { activeCv, download, show, state } from './shell.js?v=175';
+import { renderReview } from './review.js?v=175';
 import {
     renderMatchVideoBlock, updateVideoHint, renderClockMap, renderTimeline,
-} from './footage.js?v=174';
+} from './footage.js?v=175';
 import {
     renderTeamStats, matchRail, renderMatchRail, redrawCvNote, renderPlayerTable, mergeCvPlayers,
-} from './match-overview.js?v=174';
+} from './match-overview.js?v=175';
 import {
     renderShape, renderTeamMap, renderPositions, renderPassing, renderPressing, renderSubs,
-} from './match-play.js?v=174';
-import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=174';
-import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=174';
-import { renderExcluded } from './excluded.js?v=174';
-import { renderRun } from './run.js?v=174';
-import { renderViewerBlock } from './viewer.js?v=174';
+} from './match-play.js?v=175';
+import { renderTeamShape } from './match-shape.js?v=175';
+import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=175';
+import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=175';
+import { renderExcluded } from './excluded.js?v=175';
+import { renderRun } from './run.js?v=175';
+import { renderViewerBlock } from './viewer.js?v=175';
 
 // ---------------------------------------------------------------- one match
 
@@ -134,6 +135,7 @@ function drawMatch({ match, matchId, stats, log, roster }) {
     renderShape();
     renderTeamMap();
     renderPositions();
+    renderTeamShape();
 
     renderPlayerTable(stats.players);
     renderMatchVideoBlock();
@@ -165,6 +167,7 @@ export function toggleSample() {
     renderShape();
     renderTeamMap();
     renderPositions();
+    renderTeamShape();
     renderPressing();
     renderSubs();
     renderExcluded();
