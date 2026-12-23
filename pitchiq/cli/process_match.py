@@ -967,6 +967,21 @@ def step_camera_auto(r: Run, halves, todo) -> None:
 # over and the coach pins once; otherwise the second half needs its own.
 
 
+# What --no-publish with --team and --match still does at the site (the run needs the pins).
+NO_PUBLISH_PINS = (
+    '--no-publish still touches the site for the pins: it sends the pitch panoramas to the '
+    "match (cvPano) and reads the coach's saved pins (cvPins); it publishes no report. "
+    'Pins already saved on this PC keep that from happening.'
+)
+
+
+def pins_saved(tag: str) -> bool:
+    """The pins for this half are already on this PC (nothing to send or fetch for it)."""
+    from pitchiq.experiments import pincal as PC
+
+    return (PC.here(tag) / 'pins.json').exists()
+
+
 def pin_url(r: Run, tag: str) -> str:
     return f'{SITE}calibrate/?team={r.a.team}&match={r.a.match}&half=h{tag[-1]}'
 
@@ -1000,10 +1015,12 @@ def step_pins(r: Run, halves) -> None:
             r.say(f'pass {h1}: starts beside the panoramas and runs while the coach pins')
         return
     db = None
-    if r.a.team and r.a.match:
+    if r.a.team and r.a.match and not (r.a.no_publish and all(pins_saved(t) for t in r.tags)):
         from pitchiq.publish_to_firestore import _client
 
         db = _client()
+    if r.a.no_publish and db is not None:
+        r.say(NO_PUBLISH_PINS)
     if (db is not None and not r.a.no_wait) or src or (PC.here(h1) / 'pins.json').exists():
         start_early(r, halves)  # not when the run will stop for pins
     for t, (lo, hi) in zip(r.tags, halves):
@@ -1983,7 +2000,11 @@ def build_parser() -> argparse.ArgumentParser:
         'log has none',
     )
     p.add_argument(
-        '--no-publish', action='store_true', help='write the report file but not to the site'
+        '--no-publish',
+        action='store_true',
+        help='write the report file but not to the site. With --team and --match it still reads '
+        "the match and the coach's request, sends the pitch panorama (cvPano) and reads the "
+        "coach's pins (cvPins) unless the pins are already saved on this PC",
     )
     p.add_argument(
         '--plan', action='store_true', help='say what is done and what would run; run nothing'

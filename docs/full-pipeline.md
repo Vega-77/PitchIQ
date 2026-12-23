@@ -44,7 +44,7 @@ and `<ptag>` is a 5-minute piece of a half (`wb1_q003`).
 | `--trust-cal` | Carries on when the calibration check fails. |
 | `--trust-halves` | Carries on when the halves' lengths or the break look wrong. |
 | `--final` | Allows the map of a held-out half (nb2, pi1, wh1, co1, wb2), which is scored once. |
-| `--no-publish` | Writes the report file but not to the site. |
+| `--no-publish` | Writes the report file but not to the site. With `--team` and `--match` it still reads the match and the coach's request, sends the pitch panorama (`cvPano`) and reads the coach's pins (`cvPins`), because the run needs the pins; it sends no report. If every half's `pins.json` is already on this PC, no site client is made for the pins step. |
 | `--plan` | Says what is done and what would run, and runs nothing. |
 | `--list-matches`, `--requests` | Print the site's team and match ids, or the matches coaches asked for, and stop. |
 

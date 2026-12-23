@@ -314,7 +314,7 @@ def pins_step(run, tmp_path, monkeypatch):
     monkeypatch.setattr(pm, 'pins_fit', lambda r, db, moved: True)
     monkeypatch.setattr(pm, 'registered', lambda t: True)
     run.py = lambda name, *args, **kw: seen.append(name)
-    run.a.__dict__.update(pins_from=None, team='t', match='m', no_wait=False)
+    run.a.__dict__.update(pins_from=None, team='t', match='m', no_wait=False, no_publish=False)
     return seen
 
 
@@ -339,3 +339,49 @@ def test_pins_already_in_start_it_even_without_the_site(run, pins_step, tmp_path
     (tmp_path / 'pincal' / 'zz1' / 'pins.json').write_text('[]')
     pm.step_pins(run, FRAMES)
     assert pins_step[0] == 'early'
+
+
+def _pins_on_pc(tmp_path, *tags):
+    for t in tags:
+        (tmp_path / 'pincal' / t).mkdir(parents=True)
+        (tmp_path / 'pincal' / t / 'pins.json').write_text('[]')
+
+
+def _client_calls(monkeypatch):
+    import sys
+
+    calls = []
+    monkeypatch.setitem(
+        sys.modules,
+        'pitchiq.publish_to_firestore',
+        SimpleNamespace(_client=lambda: calls.append(1) or 'db'),
+    )
+    return calls
+
+
+def test_no_publish_with_every_pin_on_this_pc_makes_no_site_client(
+    run, pins_step, tmp_path, monkeypatch
+):
+    calls = _client_calls(monkeypatch)
+    _pins_on_pc(tmp_path, 'zz1', 'zz2')
+    run.a.no_publish = True
+    pm.step_pins(run, FRAMES)
+    assert calls == []
+
+
+def test_no_publish_without_saved_pins_says_what_it_still_sends(
+    run, pins_step, tmp_path, monkeypatch, capsys
+):
+    calls = _client_calls(monkeypatch)
+    run.a.no_publish = True
+    pm.step_pins(run, FRAMES)
+    assert calls == [1]
+    assert 'cvPano' in capsys.readouterr().out
+
+
+def test_a_publishing_run_asks_the_site_even_with_pins_saved(run, pins_step, tmp_path, monkeypatch):
+    calls = _client_calls(monkeypatch)
+    _pins_on_pc(tmp_path, 'zz1', 'zz2')
+    run.a.no_publish = False
+    pm.step_pins(run, FRAMES)
+    assert calls == [1]
