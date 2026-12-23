@@ -2,11 +2,11 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate } from './report-format.js?v=171';
-import { knownMinutes } from './report-clock.js?v=171';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=171';
-import { correctedShotMarks } from './report-shots.js?v=171';
-import { barPlayerFields } from './report-bar.js?v=171';
+import { count, passRate } from './report-format.js?v=172';
+import { knownMinutes } from './report-clock.js?v=172';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=172';
+import { correctedShotMarks } from './report-shots.js?v=172';
+import { barPlayerFields } from './report-bar.js?v=172';
 
 // What a player is allowed to see of a match they played in.
 //

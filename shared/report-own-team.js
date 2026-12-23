@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { NOT_A_PLAYER } from './report-player.js?v=171';
+import { NOT_A_PLAYER } from './report-player.js?v=172';
 
 // A coach links figures to put their own players to their profiles, so they know who they
 // are. The other team's figures are never asked for: a full half lists hundreds of figures
@@ -145,7 +145,7 @@ export function ownFigures({ figures, tracks, mapping, ours }) {
  * (`ownFigures`), from the published figures and tracks, the coach's matches and their
  * saved answer.
  */
-export function ownFiguresOf(figures, tracks, mapping, saved, reported, held) {
+function ownFiguresOf(figures, tracks, mapping, saved, reported, held) {
     const own = ownTeam({ figures, tracks, mapping, saved, reported, held });
     const view = ownFigures({ figures, tracks, mapping, ours: own.shirts });
     return { own, view };
