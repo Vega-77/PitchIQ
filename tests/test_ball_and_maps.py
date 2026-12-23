@@ -1,6 +1,8 @@
 """process_match runs both maps beside the ball step (step_ball_and_maps), with fake steps."""
 
 import os
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -166,6 +168,36 @@ def test_memory_of_a_process_tree():
     use, commit = pm.memory_gb(os.getpid())
     assert use > 0.01 and commit >= 0
     assert pm.memory_gb(2**31 - 1) == (0.0, 0.0)  # gone (or never there)
+
+
+def test_started_peak_counts_a_child_process(monkeypatch):
+    # a child holds ~200 MB for a few seconds: the step's peak must include it
+    code = (
+        "import time; b = bytearray(200 * 2**20); b[::4096] = b'x' * len(b[::4096]); time.sleep(4)"
+    )
+    parent = "import subprocess, sys, time; subprocess.run([sys.executable, '-c', sys.argv[1]])"
+    monkeypatch.setattr(pm, 'FAST', False)
+    monkeypatch.setattr(pm, 'PEAK_S', 0.2)
+    proc = subprocess.Popen([sys.executable, '-c', parent, code])
+    s = pm.Started('t', proc)
+    proc.wait()
+    s.sampler.join()
+    assert s.peak[0] >= 0.2, s.peak  # GB in use: the child's 200 MB is in the tree's figure
+
+
+def test_peak_measuring_failure_does_not_stop_the_step(monkeypatch):
+    monkeypatch.setattr(pm, 'FAST', False)
+    monkeypatch.setattr(pm, 'PEAK_S', 0.05)
+
+    def boom(pid):
+        raise RuntimeError('no')
+
+    monkeypatch.setattr(pm, 'memory_gb', boom)
+    proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(0.5)'])
+    s = pm.Started('t', proc)
+    assert proc.wait() == 0
+    s.sampler.join()
+    assert s.peak == (0.0, 0.0)
 
 
 def _flights(run, monkeypatch, air, errs):

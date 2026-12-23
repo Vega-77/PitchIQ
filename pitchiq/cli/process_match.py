@@ -144,6 +144,7 @@ SITE = os.environ.get('PIQ_SITE', 'https://vega-77.github.io/PitchIQ/')
 PIN_POLL_S = 60  # how often the run looks for the coach's pins
 PIN_REMIND_S = 1800  # and how often it says it is still waiting
 TICK_S = 30  # how often a running step's progress is looked at
+PEAK_S = 2  # how often its process tree's memory is sampled (a spike shorter than this is missed)
 PEOPLE_STEP_MIN = 5.0  # a half's people step (PIQ_LOOK_JOIN): 3.5-6 min, 4-6 in step_people's words
 FAST_S = 2  # how often a step's new processes leave efficiency mode (FAST)
 # a run's processes leave Windows' efficiency mode (pitchiq.fast_cores) unless PIQ_FAST_CORES=0
@@ -279,8 +280,9 @@ def now() -> str:
 
 
 class Started:
-    """A step's process from its start (Run.start) on, with the peak memory of its process
-    tree sampled every TICK_S until it ends, whether or not anything waits for it yet. With
+    """A step's process from its start (Run.start) on, with the peak memory of its whole
+    process tree (children too) sampled every PEAK_S until it ends, whether or not anything
+    waits for it yet. A sampled peak, so a spike shorter than PEAK_S is missed. With
     FAST (the default) the same thread also takes each new process in the tree out of
     Windows' efficiency mode within FAST_S (pitchiq.fast_cores)."""
 
@@ -292,17 +294,21 @@ class Started:
         self.sampler.start()
 
     def _sample(self) -> None:
-        last = time.time()
+        last = last_fast = 0.0
         while True:
-            if FAST:
+            if FAST and time.time() - last_fast >= FAST_S:
+                last_fast = time.time()
                 fast_cores.tree(self.proc.pid, self.fast)
             try:
-                self.proc.wait(timeout=FAST_S if FAST else TICK_S)
+                self.proc.wait(timeout=min(PEAK_S, FAST_S) if FAST else PEAK_S)
                 return
             except subprocess.TimeoutExpired:
-                if time.time() - last >= TICK_S:
+                if time.time() - last >= PEAK_S:
                     last = time.time()
-                    self.peak = tuple(map(max, self.peak, memory_gb(self.proc.pid)))
+                    try:  # measuring must never stop a run
+                        self.peak = tuple(map(max, self.peak, memory_gb(self.proc.pid)))
+                    except Exception:
+                        pass
 
 
 def normal_priority(pid: int) -> None:
@@ -466,7 +472,11 @@ class Run:
         s.sampler.join()
         took = (time.time() - s.t0) / 60
         peak = s.peak
-        held = f', peak {peak[0]:.1f} GB in use, {peak[1]:.1f} GB committed' if peak[0] else ''
+        held = (
+            f', sampled peak of the whole tree {peak[0]:.1f} GB in use, {peak[1]:.1f} GB committed'
+            if peak[0]
+            else ''
+        )
         self.say(f'end {s.name}  rc {rc}  ({took:.0f} min{held})')
         return rc
 
