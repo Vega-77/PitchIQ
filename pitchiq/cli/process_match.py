@@ -189,9 +189,9 @@ NAMES_REFUSED = (
 CROSSED_TEAMS_RC = 3
 TEAMS_CROSSED = (
     'The two halves seem to disagree about which team is ours (the shirts picked as ours in one half '
-    'look like the other team in the other), so the match was not joined and nothing was published. '
-    'Whoever runs the video processing should check --ours picks the same shirts in both halves; '
-    'if the kits really changed between the halves, they can run it again with --allow-crossed-teams.'
+    'look like the other team in the other), so the match was not joined and nothing was published '
+    '(this run was set to stop for that). Whoever runs the video processing should check --ours '
+    'picks the same shirts in both halves.'
 )
 # The site has no published report to show which numbering the names belong to: unknown, not wrong.
 NAMES_COULD = (
@@ -1809,7 +1809,7 @@ def step_publish(r: Run) -> None:
         pipe,
         '--min-minutes',
         MIN_MINUTES,
-        *(['--allow-crossed-teams'] if r.a.allow_crossed_teams else []),
+        *(['--stop-crossed-teams'] if r.a.stop_crossed_teams else []),
         no_retry={CROSSED_TEAMS_RC: TEAMS_CROSSED},
     )
     maps = [stats_map_path(t, MAPS) for t in r.tags]
@@ -2011,10 +2011,11 @@ def build_parser() -> argparse.ArgumentParser:
         'log has none',
     )
     p.add_argument(
-        '--allow-crossed-teams',
+        '--stop-crossed-teams',
         action='store_true',
-        help='join the halves even when their teams look crossed (--ours picked the other team in '
-        'one half): only for a real kit change between the halves',
+        help='stop at the merge when the halves clearly disagree about which team is ours '
+        '(--ours picked the other team in one half). Off by default: it only warns, so a run '
+        'finishes by itself. Same as PIQ_STOP_CROSSED_TEAMS=1',
     )
     p.add_argument(
         '--no-publish',

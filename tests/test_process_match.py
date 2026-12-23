@@ -214,7 +214,6 @@ def test_only_a_half_whose_team_a_changed_with_the_kit_rule_is_counted_again(mon
 def test_crossed_teams_stop_the_run_with_a_card_and_the_override_reaches_the_merge():
     # The merge's refusal is a code a retry cannot change, so the run stops at once with a card.
     assert pm.CROSSED_TEAMS_RC == cached_report.CROSSED_TEAMS_RC
-    assert 'allow-crossed-teams' in pm.TEAMS_CROSSED
-    args = pm.build_parser().parse_args(['wb', '--allow-crossed-teams', '--no-publish'])
-    assert args.allow_crossed_teams is True
-    assert pm.build_parser().parse_args(['wb']).allow_crossed_teams is False
+    args = pm.build_parser().parse_args(['wb', '--stop-crossed-teams', '--no-publish'])
+    assert args.stop_crossed_teams is True
+    assert pm.build_parser().parse_args(['wb']).stop_crossed_teams is False

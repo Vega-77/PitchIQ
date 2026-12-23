@@ -296,14 +296,26 @@ def test_halves_with_the_same_team_ours_join(capsys):
     assert capsys.readouterr().err == ''
 
 
-def test_halves_that_clearly_disagree_about_which_team_is_ours_stop_the_join():
+def test_halves_that_clearly_disagree_join_with_a_loud_warning(capsys):
     for kits in (EB, WW):
         first, second = coloured(kits[1], 'first.mp4'), coloured(kits[2][::-1], 'second.mp4')
         assert kit_crossing(first, second) > CROSSED_KIT_MARGIN
-        with pytest.raises(CrossedTeams, match='--allow-crossed-teams'):
-            merge([first, second])
-        # A real change of kit: the override joins them.
-        assert len(merge([first, second], allow_crossed_teams=True)['clusters']) == 8
+        merged = merge([first, second])
+        assert len(merged['clusters']) == 8
+        err = capsys.readouterr().err
+        assert err.startswith('WARNING: second.mp4: the shirts we call ours here look like')
+        assert 'counts the OTHER team for our players' in err and 'Check --ours' in err
+
+
+def test_the_stop_is_opt_in(monkeypatch):
+    first, second = coloured(EB[1], 'first.mp4'), coloured(EB[2][::-1], 'second.mp4')
+    with pytest.raises(CrossedTeams, match='PIQ_STOP_CROSSED_TEAMS'):
+        merge([first, second], stop_crossed_teams=True)
+    monkeypatch.setenv('PIQ_STOP_CROSSED_TEAMS', '1')
+    with pytest.raises(CrossedTeams):
+        merge([first, second])
+    monkeypatch.setenv('PIQ_STOP_CROSSED_TEAMS', '0')
+    assert len(merge([first, second])['clusters']) == 8
 
 
 def test_night_kits_too_alike_to_tell_carry_on_with_a_warning(capsys):
@@ -327,7 +339,7 @@ def test_the_margin_sits_between_the_night_and_the_day_swaps():
     assert 19 < kit_crossing(coloured(NIGHT, 'a'), coloured(NIGHT[::-1], 'b')) < 20
 
 
-def test_merge_exits_with_the_crossed_code(tmp_path, capsys):
+def test_merge_exits_with_the_crossed_code_only_when_asked(tmp_path, capsys):
     paths = []
     for name, half in (
         ('a', coloured(EB[1], 'first.mp4')),
@@ -335,13 +347,13 @@ def test_merge_exits_with_the_crossed_code(tmp_path, capsys):
     ):
         paths.append(tmp_path / f'{name}.json')
         paths[-1].write_text(json.dumps(half))
-    args = build_parser().parse_args(
-        ['merge', *map(str, paths), '--out', str(tmp_path / 'out.json')]
+    out = tmp_path / 'out.json'
+    plain = build_parser().parse_args(['merge', *map(str, paths), '--out', str(out)])
+    assert run_merge(plain) == 0 and out.exists()
+    out.unlink()
+    asked = build_parser().parse_args(
+        ['merge', *map(str, paths), '--out', str(out), '--stop-crossed-teams']
     )
-    assert run_merge(args) == CROSSED_TEAMS_RC
-    assert not (tmp_path / 'out.json').exists()
+    assert run_merge(asked) == CROSSED_TEAMS_RC
+    assert not out.exists()
     assert 'Check --ours' in capsys.readouterr().err
-    args = build_parser().parse_args(
-        ['merge', *map(str, paths), '--out', str(tmp_path / 'out.json'), '--allow-crossed-teams']
-    )
-    assert run_merge(args) == 0 and (tmp_path / 'out.json').exists()
