@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { NOT_A_PLAYER } from './report-player.js?v=172';
+import { NOT_A_PLAYER, coveredMinutes } from './report-player.js?v=172';
 
 // A coach links figures to put their own players to their profiles, so they know who they
 // are. The other team's figures are never asked for: a full half lists hundreds of figures
@@ -178,23 +178,29 @@ export function ownFor(match) {
  * lineup: the players who took the field are those with a stint, so a squad bigger than the
  * team that played is not asked for. With no lineup nothing says who played, so a side of
  * `SIDE_SIZE` is assumed (`source: 'side'`). A linked player who is not in the lineup does not
- * count towards the total, and is counted in `extra`. Minutes are the tracked minutes of the
- * player's linked figures added up: a figure covers only the time the video followed it.
+ * count towards the total, and is counted in `extra`. Minutes are the time the player's linked
+ * figures cover together, a moment counted once (`coveredMinutes`, from each figure's
+ * `first_seen_s`..`last_seen_s`); `limitS`, the length of the report's footage, is a ceiling
+ * for a report that holds no spans.
  *
  * `{ linked, total, source, extra, ready, players: [{ id, minutes, figures }] }`, players
  * longest first.
  */
-export function playerCoverage({ view, mapping, roster }) {
+export function playerCoverage({ view, mapping, roster, limitS = null }) {
     const byPlayer = new Map();
     for (const row of view?.main || []) {
         const player = (mapping || {})[String(row.cluster.cluster_id)];
         if (!player || player === NOT_A_PLAYER) continue;
-        const have = byPlayer.get(player) || { id: player, minutes: 0, figures: 0 };
-        have.minutes += row.minutes;
+        const have = byPlayer.get(player) || { id: player, parts: [], figures: 0 };
+        have.parts.push({
+            minutes: row.minutes, startS: row.cluster.first_seen_s, endS: row.cluster.last_seen_s,
+        });
         have.figures += 1;
         byPlayer.set(player, have);
     }
-    const players = [...byPlayer.values()].sort((a, b) => b.minutes - a.minutes);
+    const players = [...byPlayer.values()]
+        .map(({ id, parts, figures }) => ({ id, figures, minutes: coveredMinutes(parts, limitS) }))
+        .sort((a, b) => b.minutes - a.minutes);
     const played = new Set(
         (roster || []).filter((r) => (r?.stints || []).length > 0).map((r) => r.id),
     );

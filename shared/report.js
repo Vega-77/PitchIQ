@@ -24,7 +24,7 @@ export {
 } from './report-shots.js?v=172';
 
 export {
-    MAX_TOUCH_TIMES, NOT_A_PLAYER, cvStatsByPlayer, cvReportFields, matchLine, playerTimeline,
+    MAX_TOUCH_TIMES, NOT_A_PLAYER, coveredMinutes, reportLengthS, cvStatsByPlayer, cvReportFields, matchLine, playerTimeline,
 } from './report-player.js?v=172';
 
 export {

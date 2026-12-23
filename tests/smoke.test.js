@@ -18,6 +18,7 @@
 //               and a column that collapses on a phone are still browser work.
 
 import './module-hooks.js';
+import { coveredMinutes } from '../shared/report.js';
 
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -2132,7 +2133,10 @@ test('the progress counts your players linked, one link each, and keeps the minu
         + 'Publish the reports again to send these numbers to the players.');
     assert.ok(!/80%|plenty|covering/.test(text('cv-clusters-note')), 'the old goal is still there');
     assert.equal(el('cv-clusters').querySelector('.cluster-enough'), null, 'the 80% line is still drawn');
-    const minutes = (ids) => Math.round(ids.reduce((s, c) => s + c.minutes_tracked, 0));
+    // The five figures overlap in time: the chip counts what they cover together, not their sum.
+    const minutes = (ids) => Math.round(coveredMinutes(ids.map((c) => ({
+        minutes: c.minutes_tracked, startS: c.first_seen_s, endS: c.last_seen_s,
+    }))));
     assert.deepEqual(
         el('cv-link-minutes').querySelectorAll('.link-minute').map((n) => n.textContent),
         [`Rae Nkemelu · ${minutes(own.slice(0, 5))} min`]);

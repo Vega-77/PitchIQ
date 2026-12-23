@@ -71,6 +71,60 @@ const SUMMED = [
 const MAXED = ['top_speed_kmh', 'position_noise_m', 'top_acceleration_ms2'];
 
 /**
+ * The minutes a player's figures cover together, counting any moment once.
+ *
+ * `parts` is one `{ minutes, startS, endS }` per figure: the minutes it was tracked and the
+ * span it was seen over (`first_seen_s`..`last_seen_s` of its cluster row). Two figures of one
+ * player that were on screen together cover the time once, not twice: the spans are merged
+ * and the figures' own minutes are added only up to what that union allows (a people entry
+ * spans a stretch it was seen for only part of, so its minutes may be less than its span).
+ * A figure with no span (an old report) adds its minutes as they are. `limitS`, the length of
+ * the footage the report covers, is a ceiling on the answer: nobody was followed for longer
+ * than the report ran.
+ *
+ * Only the linking page uses this. `cvStatsByPlayer` still adds the figures, minutes and
+ * distance together, so a player's metres a minute stays one rate over one set of figures;
+ * the player's own page says when their figures were on screen together (`coverageNote`).
+ */
+export function coveredMinutes(parts, limitS = null) {
+    const spans = [];
+    let spannedMinutes = 0;
+    let loose = 0;
+    for (const part of parts || []) {
+        const minutes = Number.isFinite(part?.minutes) ? part.minutes : 0;
+        if (Number.isFinite(part?.startS) && Number.isFinite(part?.endS) && part.endS > part.startS) {
+            spans.push([part.startS, part.endS]);
+            spannedMinutes += minutes;
+        } else {
+            loose += minutes;
+        }
+    }
+    spans.sort((a, b) => a[0] - b[0]);
+    let unionS = 0;
+    let from = null;
+    let to = null;
+    for (const [a, b] of spans) {
+        if (to == null || a > to) {
+            if (to != null) unionS += to - from;
+            from = a;
+            to = b;
+        } else {
+            to = Math.max(to, b);
+        }
+    }
+    if (to != null) unionS += to - from;
+    const minutes = (spans.length ? Math.min(spannedMinutes, unionS / 60) : 0) + loose;
+    return Number.isFinite(limitS) && limitS > 0 ? Math.min(minutes, limitS / 60) : minutes;
+}
+
+/** How long the footage a report covers is, in seconds: its own length, else its window. */
+export function reportLengthS(cv) {
+    if (Number.isFinite(cv?.durationS) && cv.durationS > 0) return cv.durationS;
+    const span = (cv?.window?.end_s ?? NaN) - (cv?.window?.start_s ?? NaN);
+    return Number.isFinite(span) && span > 0 ? span : null;
+}
+
+/**
  * Roll the video's tracked figures up into the players a coach named them as.
  *
  * A player can legitimately be several clusters. The tracker loses people when

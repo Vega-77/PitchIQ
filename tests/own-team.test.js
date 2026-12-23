@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
-    NOT_A_PLAYER, playerCoverage, SIDE_SIZE,
+    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, coveredMinutes,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -245,13 +245,39 @@ test('players linked: one per player however many figures, counted against who p
     assert.equal(found.ready, false);
     assert.deepEqual(found.players.map((p) => [p.id, p.figures]), [['p-rae', 4], ['p-amir', 1]]);
     const own = view.main.filter((r) => r.cluster.team === 'team_a');
-    assert.equal(found.players[0].minutes, own.slice(0, 4).reduce((s, r) => s + r.minutes, 0));
+    // The four figures overlap in time, so their minutes are what they cover together.
+    const four = own.slice(0, 4);
+    assert.equal(found.players[0].minutes, coveredMinutes(four.map((r) => ({
+        minutes: r.minutes, startS: r.cluster.first_seen_s, endS: r.cluster.last_seen_s,
+    }))));
+    assert.ok(found.players[0].minutes < four.reduce((s, r) => s + r.minutes, 0));
     assert.ok(found.players[0].minutes >= found.players[1].minutes, 'longest first');
 
     // Everyone linked: ready. A linked player outside the lineup is extra, not a player short.
     const all = { ...mapping, [String(own[5].cluster.cluster_id)]: 'p-sam', [String(own[6].cluster.cluster_id)]: 'p-guest' };
     const full = playerCoverage({ view: ownFigures({ figures: clusters, tracks, mapping: all, ours: 'team_a' }), mapping: all, roster });
     assert.deepEqual([full.linked, full.total, full.extra, full.ready], [3, 3, 1, true]);
+});
+
+test('a player\u2019s minutes count a moment once, however many figures were on screen together', () => {
+    const own = (id, first, last, minutes) => ({
+        cluster: { cluster_id: id, team: 'team_a', first_seen_s: first, last_seen_s: last }, minutes,
+    });
+    const roster = [{ id: 'p-rae', stints: [{ inS: 0, outS: null }] }];
+    const cover = (rows, limitS) => playerCoverage({
+        view: { main: rows }, mapping: Object.fromEntries(rows.map((r) => [String(r.cluster.cluster_id), 'p-rae'])),
+        roster, limitS,
+    }).players[0].minutes;
+    // Two figures on screen together for 20 of their 30 minutes each: 40 minutes, not 60.
+    assert.equal(cover([own(1, 0, 1800, 30), own(2, 600, 2400, 30)]), 40);
+    // Together the whole time: the time of one.
+    assert.equal(cover([own(1, 0, 1800, 30), own(2, 0, 1800, 30)]), 30);
+    // Apart, they add up.
+    assert.equal(cover([own(1, 0, 600, 10), own(2, 1200, 1800, 10)]), 20);
+    // An old report holds no spans: the sum, but never more than the half was long.
+    const old = [own(1, undefined, undefined, 30), own(2, undefined, undefined, 30)];
+    assert.equal(cover(old), 60);
+    assert.equal(cover(old, 45 * 60), 45);
 });
 
 test('players linked: "not a player" and unlinked figures do not count, and no lineup assumes a side', () => {

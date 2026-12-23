@@ -6,7 +6,7 @@
 import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=172';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
-    currentAnswers, TEAM_A, TEAM_B, playerCoverage, ownFor, figureShown,
+    currentAnswers, TEAM_A, TEAM_B, playerCoverage, ownFor, figureShown, reportLengthS,
     teamFigure,
 } from '../shared/report.js?v=172';
 import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=172';
@@ -649,7 +649,10 @@ function updateMappingNote() {
         return;
     }
     if (own.shirts) {
-        const cover = playerCoverage({ view, mapping: state.match?.cvMapping, roster: state.match?.roster });
+        const cover = playerCoverage({
+            view, mapping: state.match?.cvMapping, roster: state.match?.roster,
+            limitS: reportLengthS(state.match?.cv),
+        });
         const counted = `${cover.linked} of ${cover.total} ${cover.total === 1 ? 'player' : 'players'} linked`
             + (cover.extra ? `, plus ${cover.extra} not in the lineup` : '') + '.';
         // One link per player is the goal. A link brings only the minutes its figure was
