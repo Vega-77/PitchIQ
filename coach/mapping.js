@@ -651,11 +651,15 @@ function updateMappingNote() {
     if (own.shirts) {
         const cover = playerCoverage({
             view, mapping: state.match?.cvMapping, roster: state.match?.roster, ours: own.shirts,
-            limitS: reportLengthS(state.match?.cv),
+            limitS: reportLengthS(state.match?.cv), clusters, clock: clockMap(),
+            matchEndS: state.match?.stats?.matchEndS ?? null,
         });
         // With a lineup the goal is the players who played. Without one nothing says how many
         // played, so the page counts what is linked and suggests the side that started.
-        const counted = cover.source === 'lineup'
+        const counted = cover.halves
+            ? cover.halves.map((h) => `${h.label}: ${h.linked} of ${h.total} players linked.`).join(' ')
+              + ' A figure ends at half-time, so a player needs a link in each half they played.'
+            : cover.source === 'lineup'
             ? `${cover.linked} of ${cover.total} players linked.`
             : `${plural(cover.linked, 'player')} linked. No lineup is set, so start with the `
               + `${SIDE_SIZE} who started.`;

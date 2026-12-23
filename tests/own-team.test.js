@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
-    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP,
+    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP, matchClockMap,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -339,4 +339,99 @@ test('a player\u2019s minutes count a moment once, however many figures were on 
     const old = [own(1, undefined, undefined, 30), own(2, undefined, undefined, 30)];
     assert.equal(minutes(old), 60);
     assert.equal(minutes(old, 45 * 60), 45);
+});
+
+// ------------------------------------------------------------ the two halves
+
+/**
+ * A made-up whole game: eleven of ours in each half (ids 100+ first half, 200+ second, as the
+ * merge moves them), and as many of the other team. The first half runs 0-2400 s of video, the
+ * second kicks off at 3000 s of video with the tablet clock at 2700 s (a 10 minute break
+ * minus the 5 the first half was short), and the teams change ends: the second half's tracks
+ * say they attack the other way.
+ */
+function wholeGame() {
+    const clock = matchClockMap({ videoOffsetS: 0, secondHalfVideoS: 3000, secondHalfClockS: 2700 });
+    const clusters = [];
+    const tracks = [];
+    for (const [base, from, to, end] of [[100, 0, 2400, 'right'], [200, 3000, 5400, 'left']]) {
+        for (const team of ['team_a', 'team_b']) {
+            for (let i = 0; i < 11; i += 1) {
+                const id = base + (team === 'team_a' ? 0 : 50) + i;
+                clusters.push({ cluster_id: id, team, first_seen_s: from + i * 30, last_seen_s: to - i * 30 });
+                tracks.push({
+                    cluster_id: id, team, minutes_tracked: (to - from - i * 60) / 60,
+                    attacking_end: team === 'team_a' ? end : (end === 'left' ? 'right' : 'left'),
+                });
+            }
+        }
+    }
+    // Thirteen players: ten start and play all of it, p10 goes off at 1800 (first half only),
+    // p11 comes on at 2700 (second half only), p12 never plays.
+    const roster = squad(13, 10);
+    roster[10] = { id: 'p10', playerName: 'Player 10', stints: [{ inS: 0, outS: 1800 }] };
+    roster[11] = { id: 'p11', playerName: 'Player 11', stints: [{ inS: 2700, outS: null }] };
+    roster[12] = { id: 'p12', playerName: 'Player 12', stints: [] };
+    return { clock, clusters, tracks, roster };
+}
+
+const coverHalves = ({ clock, clusters, tracks, roster }, mapping) => playerCoverage({
+    view: ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }),
+    mapping, roster, ours: 'team_a', clusters, clock, matchEndS: 5400,
+});
+
+test('two halves: a figure sits in one half, so one link leaves the player unknown in the other', () => {
+    const game = wholeGame();
+    const { clock } = game;
+    assert.equal(clock.periodAt(game.clusters[0].first_seen_s), 'first_half');
+    assert.equal(clock.periodAt(game.clusters.find((c) => c.cluster_id === 200).first_seen_s), 'second_half');
+    // Every figure lies inside one half: none spans the kick-off.
+    for (const c of game.clusters) {
+        assert.equal(clock.periodAt(c.first_seen_s), clock.periodAt(c.last_seen_s));
+    }
+    // p0..p9 linked in the first half only: they are not done.
+    const first = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [String(100 + i), `p${i}`]));
+    const found = coverHalves(game, first);
+    // First half: ten starters and p10 (11 played it), second half: ten starters and p11.
+    assert.deepEqual(found.halves.map((h) => [h.label, h.linked, h.total, h.ready]),
+        [['First half', 10, 11, false], ['Second half', 0, 11, false]]);
+    assert.equal(found.ready, false);
+
+    // The second half's figures for the same ten: first half done bar p10, second bar p11.
+    const both = { ...first, ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [String(200 + i), `p${i}`])) };
+    const more = coverHalves(game, both);
+    assert.deepEqual(more.halves.map((h) => [h.linked, h.total]), [[10, 11], [10, 11]]);
+    assert.equal(more.ready, false, 'p10 and p11 each have one half still to link');
+
+    // p10 in the first half and p11 in the second: every player has a link in each half they played.
+    const done = { ...both, '110': 'p10', '210': 'p11' };
+    const full = coverHalves(game, done);
+    assert.deepEqual(full.halves.map((h) => [h.linked, h.total, h.ready]), [[11, 11, true], [11, 11, true]]);
+    assert.equal(full.ready, true);
+    // Their minutes are over both halves, a moment once.
+    assert.ok(full.players.find((p) => p.id === 'p0').minutes > 60);
+});
+
+test('two halves: teams changing ends, the other team, and a report of one half change nothing', () => {
+    const game = wholeGame();
+    const mapping = { '100': 'p0', '200': 'p0', '150': 'p1', '250': 'p2' }; // 150/250: the other team's
+    const found = coverHalves(game, mapping);
+    assert.deepEqual(found.halves.map((h) => h.linked), [1, 1], 'a link on the other team counted');
+    // Only the second half's figures: one count, of the players who played that half.
+    const second = {
+        ...game, clusters: game.clusters.filter((c) => c.cluster_id >= 200),
+        tracks: game.tracks.filter((c) => c.cluster_id >= 200),
+    };
+    const single = coverHalves(second, { '200': 'p0', '201': 'p11' });
+    assert.equal(single.halves, null);
+    assert.deepEqual([single.linked, single.total], [2, 11], 'p10 went off before this half');
+    assert.equal(single.ready, false);
+    // No second-half kick-off on the clock: the halves cannot be told, so one count of all who played.
+    const blind = playerCoverage({
+        view: ownFigures({ figures: game.clusters, tracks: game.tracks, mapping, ours: 'team_a' }),
+        mapping, roster: game.roster, ours: 'team_a', clusters: game.clusters,
+        clock: matchClockMap({ videoOffsetS: 0 }),
+    });
+    assert.equal(blind.halves, null);
+    assert.equal(blind.total, 12);
 });
