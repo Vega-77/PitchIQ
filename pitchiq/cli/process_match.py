@@ -184,6 +184,15 @@ NAMES_REFUSED = (
     'would rather name the players again, set every figure on the match back to "Not matched", '
     'undo any review answers, and ask them to publish again.'
 )
+# `cached_report merge` found the second half's teams crossed against the first's (its exit code
+# is `cached_report.CROSSED_TEAMS_RC`, the same number, kept here so this file stays light).
+CROSSED_TEAMS_RC = 3
+TEAMS_CROSSED = (
+    'The two halves seem to disagree about which team is ours (the shirts picked as ours in one half '
+    'look like the other team in the other), so the match was not joined and nothing was published. '
+    'Whoever runs the video processing should check --ours picks the same shirts in both halves; '
+    'if the kits really changed between the halves, they can run it again with --allow-crossed-teams.'
+)
 # The site has no published report to show which numbering the names belong to: unknown, not wrong.
 NAMES_COULD = (
     'A coach has already named players on this match, and this report could put those names '
@@ -1800,6 +1809,8 @@ def step_publish(r: Run) -> None:
         pipe,
         '--min-minutes',
         MIN_MINUTES,
+        *(['--allow-crossed-teams'] if r.a.allow_crossed_teams else []),
+        no_retry={CROSSED_TEAMS_RC: TEAMS_CROSSED},
     )
     maps = [stats_map_path(t, MAPS) for t in r.tags]
     r.py(
@@ -1998,6 +2009,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=final_score,
         help="the final score, ours-theirs (e.g. 2-3), for the goals check when the coach's "
         'log has none',
+    )
+    p.add_argument(
+        '--allow-crossed-teams',
+        action='store_true',
+        help='join the halves even when their teams look crossed (--ours picked the other team in '
+        'one half): only for a real kit change between the halves',
     )
     p.add_argument(
         '--no-publish',

@@ -2179,6 +2179,10 @@ test('the progress is a count first, then one note of three sentences or fewer',
     // Figures of one player on screen together: the one plain sentence, under the chips.
     assert.match(text('cv-link-minutes'), /Sam Alder: Two of this player.s figures were on screen at the same time, so one of them may be someone else\./);
 
+    // The row under a figure says the same thing the chip does: that time counts once.
+    assert.match(text('cv-clusters'), /so one of them may be somebody else\. You can keep both: their minutes count that time once\./);
+    assert.ok(!/twice/.test(text('cv-clusters')));
+
     // One link each for the eleven: every player has one.
     const eleven = Object.fromEntries(own.slice(0, 11).map((c, i) => [String(c.cluster_id), `p${i}`]));
     await openFigures(figures, { ours: 'team_a', mapping: eleven, squad, ...HALF_ONE }, 'progress-all');

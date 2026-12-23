@@ -44,6 +44,7 @@ and `<ptag>` is a 5-minute piece of a half (`wb1_q003`).
 | `--trust-cal` | Carries on when the calibration check fails. |
 | `--trust-halves` | Carries on when the halves' lengths or the break look wrong. |
 | `--final` | Allows the map of a held-out half (nb2, pi1, wh1, co1, wb2), which is scored once. |
+| `--allow-crossed-teams` | Joins the halves even when their kit colours say `--ours` picked the other team in one half (the merge stops otherwise, exit code 3, with the card "The two halves seem to disagree about which team is ours"). Only for a real kit change between halves. Kits too alike to tell (night) only print a warning. |
 | `--no-publish` | Writes the report file but not to the site. With `--team` and `--match` it still reads the match and the coach's request, sends the pitch panorama (`cvPano`) and reads the coach's pins (`cvPins`), because the run needs the pins; it sends no report. If every half's `pins.json` is already on this PC, no site client is made for the pins step. |
 | `--plan` | Says what is done and what would run, and runs nothing. |
 | `--list-matches`, `--requests` | Print the site's team and match ids, or the matches coaches asked for, and stop. |
@@ -520,7 +521,7 @@ colours), for setting the two side by side.
 
 ## 6. Publish (3-10 min)
 
-1. `cached_report merge pipe_<g>1.json pipe_<g>2.json --min-minutes 1` writes `pipe_<g>.json`. Counts are summed and shares weighted by half length. Player rows under a minute are dropped, to keep Firestore documents under 1 MB.
+1. `cached_report merge pipe_<g>1.json pipe_<g>2.json --min-minutes 1` writes `pipe_<g>.json`. Counts are summed and shares weighted by half length. Player rows under a minute are dropped, to keep Firestore documents under 1 MB. Before joining, each later half's team colours are compared with the half before: if its team_a is clearly nearer the other half's team_b (and the reverse) by more than 40 Lab units, the merge stops (`--allow-crossed-teams` overrides); a gap over 10 only warns in the log.
 2. `pitchiq map_report <g>1.npz <g>2.npz --ours ... --into pipe_<g>.json --halves pipe_<g>1.json pipe_<g>2.json` writes `<g>_report.json`: the report plus the map's figures (team shape, field position) and the stats per position (`pitchiq/positions.py`, schema 17; seconds).
    - Each outfielder gets one of nine positions every half second: the back, middle or front line crossed with left, centre or right, from where they stood in their own team's shape over 6 s. This is not the formation video's fitted formation, which flips between near-ties (session step 3.6).
    - Per position and team it counts minutes, touches, passes, carries, shots, defensive actions, distance (equal to the stats' own) and a heat map. For our side it also lists who held each position each minute, as flat lists, because Firestore takes no arrays inside arrays.

@@ -347,13 +347,102 @@ def id_shifts(halves: list[dict]) -> list[tuple[int, int]]:
     return out
 
 
-def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
+# Which team is ours in a half is the coach's `--ours lighter|darker`, a pick by kit lightness
+# within that half; in changing light the lighter kit can be the other team's, and then a half's
+# `team_a` is the opponent. Nothing else in a report says so, and the merge would add the
+# opponent's second half to our players. `kit_crossing` compares the halves' team colours (each
+# cluster's `colour` is its team's kit, OpenCV Lab) and reports how much closer each half-2 team
+# is to the *other* half-1 team than to its own: negative when labels agree, up to the kits'
+# distance apart when they are crossed. Margins measured on development halves only (eb1/eb2,
+# ww1/ww2 real pairs; nb1, co2, pi2, wh2, wb1 by swapping their own labels), kit maps' team
+# colours alone: day kits are 80-130 apart (a crossed pick reads +80..+112, an agreeing one
+# -100..-112), night kits 19-27 apart (+19..+27 crossed). A stop needs more than 40, so a real
+# swap of day kits is caught, and night kits (too alike to tell) only warn; a warning from 10.
+CROSSED_KIT_MARGIN = 40.0
+LEANING_KIT_MARGIN = 10.0
+CROSSED_TEAMS_RC = 3  # exit code of `merge` when it stopped for crossed teams
+
+
+class CrossedTeams(ValueError):
+    """The halves disagree about which team is ours."""
+
+
+def team_kits(half: dict):
+    """(team_a colour, team_b colour) of one half's report: the median `colour` of each team's
+    clusters, Lab. None when either team has no cluster with a colour."""
+    kits = []
+    for team in ('team_a', 'team_b'):
+        colours = [
+            c['colour']
+            for c in half.get('clusters') or []
+            if c.get('team') == team and c.get('colour') and len(c['colour']) == 3
+        ]
+        if not colours:
+            return None
+        kits.append(np.median(np.asarray(colours, np.float64), axis=0))
+    return kits[0], kits[1]
+
+
+def kit_crossing(first: dict, second: dict) -> float | None:
+    """How far `second`'s team labels look crossed against `first`'s, in Lab units, or None when
+    a half has no team colours. The smaller of: second's team_a nearer first's team_b than first's
+    team_a, and second's team_b nearer first's team_a than first's team_b (both must hold)."""
+    a, b = team_kits(first) or (None, None)
+    c, d = team_kits(second) or (None, None)
+    if a is None or c is None:
+        return None
+
+    def dist(x, y):
+        return float(np.linalg.norm(x - y))
+
+    return min(dist(c, a) - dist(c, b), dist(d, b) - dist(d, a))
+
+
+def check_team_labels(halves: list[dict], allow_crossed: bool = False) -> None:
+    """Stop (CrossedTeams) when a later half's teams are clearly crossed against the one before;
+    print a warning when they lean that way or cannot be told apart. A run must finish by
+    itself, so only a clear crossing stops it, and `allow_crossed` (a real kit change) never."""
+    for i in range(1, len(halves)):
+        gap = kit_crossing(halves[i - 1], halves[i])
+        name = f'{halves[i].get("source", "half " + str(i + 1))}'
+        if gap is None:
+            print(
+                f'warning: {name}: a team has no kit colour, so it was not checked that this half '
+                'calls the same team ours as the half before',
+                file=sys.stderr,
+            )
+        elif gap >= CROSSED_KIT_MARGIN and not allow_crossed:
+            raise CrossedTeams(
+                f"{name}: the shirts we call ours here look like the other team's from the half "
+                f"before (colour gap {gap:.0f}: each of this half's two kits is much nearer the "
+                "other team's kit of the half before). Check --ours (lighter or darker) picked the "
+                'same shirts in both halves: the lighter kit can change with the light. If the '
+                'kits really did change between the halves, join them anyway with '
+                '--allow-crossed-teams.'
+            )
+        elif gap >= CROSSED_KIT_MARGIN:
+            print(
+                f'note: {name}: the teams look crossed between the halves (colour gap {gap:.0f}); '
+                'joined anyway because --allow-crossed-teams was given',
+                file=sys.stderr,
+            )
+        elif gap > LEANING_KIT_MARGIN:
+            print(
+                f'warning: {name}: the two halves may call different teams ours (colour gap '
+                f'{gap:.0f}, too small to be sure: kits that alike are hard to tell apart). '
+                'Check --ours picked the same shirts in both halves.',
+                file=sys.stderr,
+            )
+
+
+def merge(halves: list[dict], min_minutes: float = 0.0, allow_crossed_teams: bool = False) -> dict:
     """One report for the match from its halves' reports, first half first.
 
     The halves must be the same kind of figure (`identity_mode`): a half of the people step's
     entries and a half of today's clusters have ids that mean different people, so they are not
     put together. Nor are halves with and without PIQ_TOP_FULL_WINDOW=1 (a report with no
-    `top_full_window` mark counts as off)."""
+    `top_full_window` mark counts as off). Nor halves whose teams are clearly crossed (see
+    `check_team_labels`) unless `allow_crossed_teams`."""
     modes = {identity_mode_of(h) for h in halves}
     if len(modes) > 1:
         raise ValueError(
@@ -366,6 +455,7 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
             'the halves were not made with the same top-speed rule: one with and one without '
             'PIQ_TOP_FULL_WINDOW=1; make every half the same way'
         )
+    check_team_labels(halves, allow_crossed_teams)
     durations = [h.get('duration_s') or 0.0 for h in halves]
     out = dict(halves[0])
     out['source'] = '+'.join(h['source'] for h in halves)
@@ -513,7 +603,12 @@ def merge(halves: list[dict], min_minutes: float = 0.0) -> dict:
 
 def run_merge(args) -> int:
     halves = [json.loads(p.read_text(encoding='utf-8')) for p in args.reports]
-    args.out.write_text(json.dumps(merge(halves, args.min_minutes)), encoding='utf-8')
+    try:
+        report = merge(halves, args.min_minutes, args.allow_crossed_teams)
+    except CrossedTeams as e:
+        print(f'stopped: {e}', file=sys.stderr)
+        return CROSSED_TEAMS_RC
+    args.out.write_text(json.dumps(report), encoding='utf-8')
     print(f'wrote {args.out}')
     return 0
 
@@ -555,6 +650,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=0.0,
         help='drop per-player rows tracked for less than this (1 fits the site)',
+    )
+    m.add_argument(
+        '--allow-crossed-teams',
+        action='store_true',
+        help='join halves even when their teams look crossed (a real kit change between halves)',
     )
     return parser
 

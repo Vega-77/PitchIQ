@@ -5,7 +5,20 @@ the two halves (`pitchiq/map_stats.py` does the same), and what says which way a
 or a pass was going is stamped on each track and event from its own half's report.
 """
 
-from pitchiq.experiments.cached_report import merge
+import json
+
+import pytest
+
+from pitchiq.experiments.cached_report import (
+    CROSSED_KIT_MARGIN,
+    CROSSED_TEAMS_RC,
+    LEANING_KIT_MARGIN,
+    CrossedTeams,
+    build_parser,
+    kit_crossing,
+    merge,
+    run_merge,
+)
 
 
 def a_half(source, a_end, b_end, window):
@@ -248,3 +261,87 @@ def test_the_published_summary_carries_the_halves_only_when_there_are_some():
     merged = merge(two_halves())
     assert summary_payload(merged)['halves'] == merged['halves']
     assert 'halves' not in summary_payload(two_halves()[0])
+
+
+# --------------------------------------------- halves that disagree about which team is ours
+
+# Each half's two kits (team_a = ours, team_b), OpenCV Lab, from the development halves' maps
+# (the lighter kit first, as `--ours lighter` makes it). Day kits are far apart; night kits are not.
+EB = {
+    1: ([132.0, 126.0, 128.0], [32.0, 125.0, 133.0]),
+    2: ([122.0, 126.0, 128.0], [31.0, 125.0, 133.0]),
+}
+WW = {
+    1: ([173.5, 128.0, 130.0], [61.5, 126.0, 136.0]),
+    2: ([195.0, 127.0, 130.0], [67.0, 126.0, 137.0]),
+}
+NIGHT = ([65.0, 124.0, 130.0], [46.0, 127.0, 133.0])  # pi2: kits 19 apart
+
+
+def coloured(kits, source):
+    half = a_half(source, 'left', 'right', (0, 2700))
+    half['clusters'] = [
+        {'cluster_id': i, 'track_ids': [i], 'team': team, 'colour': colour}
+        for i, (team, colour) in enumerate(
+            zip(('team_a', 'team_b', 'team_a', 'team_b'), [*kits, *kits])
+        )
+    ]
+    return half
+
+
+def test_halves_with_the_same_team_ours_join(capsys):
+    for kits in (EB, WW):
+        merged = merge([coloured(kits[1], 'first.mp4'), coloured(kits[2], 'second.mp4')])
+        assert len(merged['clusters']) == 8
+    assert capsys.readouterr().err == ''
+
+
+def test_halves_that_clearly_disagree_about_which_team_is_ours_stop_the_join():
+    for kits in (EB, WW):
+        first, second = coloured(kits[1], 'first.mp4'), coloured(kits[2][::-1], 'second.mp4')
+        assert kit_crossing(first, second) > CROSSED_KIT_MARGIN
+        with pytest.raises(CrossedTeams, match='--allow-crossed-teams'):
+            merge([first, second])
+        # A real change of kit: the override joins them.
+        assert len(merge([first, second], allow_crossed_teams=True)['clusters']) == 8
+
+
+def test_night_kits_too_alike_to_tell_carry_on_with_a_warning(capsys):
+    first, second = coloured(NIGHT, 'first.mp4'), coloured(NIGHT[::-1], 'second.mp4')
+    gap = kit_crossing(first, second)
+    assert LEANING_KIT_MARGIN < gap < CROSSED_KIT_MARGIN
+    assert len(merge([first, second])['clusters']) == 8
+    assert 'may call different teams ours' in capsys.readouterr().err
+
+
+def test_halves_with_no_kit_colours_are_not_stopped(capsys):
+    assert len(merge(two_halves())['clusters']) == 6
+    assert 'no kit colour' in capsys.readouterr().err
+
+
+def test_the_margin_sits_between_the_night_and_the_day_swaps():
+    # Swapped day kits read +80..+112 and agreeing ones -100..-112; night kits (19-27 apart) +19..+27.
+    gaps = [kit_crossing(coloured(k[1], 'a'), coloured(k[2][::-1], 'b')) for k in (EB, WW)]
+    assert all(g > 75 for g in gaps)
+    assert all(kit_crossing(coloured(k[1], 'a'), coloured(k[2], 'b')) < -90 for k in (EB, WW))
+    assert 19 < kit_crossing(coloured(NIGHT, 'a'), coloured(NIGHT[::-1], 'b')) < 20
+
+
+def test_merge_exits_with_the_crossed_code(tmp_path, capsys):
+    paths = []
+    for name, half in (
+        ('a', coloured(EB[1], 'first.mp4')),
+        ('b', coloured(EB[2][::-1], 'second.mp4')),
+    ):
+        paths.append(tmp_path / f'{name}.json')
+        paths[-1].write_text(json.dumps(half))
+    args = build_parser().parse_args(
+        ['merge', *map(str, paths), '--out', str(tmp_path / 'out.json')]
+    )
+    assert run_merge(args) == CROSSED_TEAMS_RC
+    assert not (tmp_path / 'out.json').exists()
+    assert 'Check --ours' in capsys.readouterr().err
+    args = build_parser().parse_args(
+        ['merge', *map(str, paths), '--out', str(tmp_path / 'out.json'), '--allow-crossed-teams']
+    )
+    assert run_merge(args) == 0 and (tmp_path / 'out.json').exists()
