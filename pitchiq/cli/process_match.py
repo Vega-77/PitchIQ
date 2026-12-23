@@ -337,6 +337,10 @@ class Run:
             PIQ_FAST_CORES='1' if FAST else '0',  # the steps know whether Started switches them
             PYTHONPATH=str(REPO),
             PYTHONIOENCODING='utf8',
+            # ultralytics looks up two internet addresses (one.one.one.one, dns.google) when it is
+            # imported, to learn whether it is online (for update checks and its own usage
+            # reports); every weights file here is read from disk, so it never needs the answer
+            YOLO_OFFLINE='1',
         )
         if look_join_on():  # PIQ_LOOK_JOIN=1: the maps save their pieces, with no second setting
             self.env['PIQ_MAP_PIECES'] = '1'
