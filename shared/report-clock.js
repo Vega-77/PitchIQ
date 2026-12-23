@@ -3,7 +3,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num } from './report-format.js?v=170';
+import { num } from './report-format.js?v=171';
 
 // ------------------------------------------------- who was on, and when
 //

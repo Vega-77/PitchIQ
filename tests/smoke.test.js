@@ -2029,9 +2029,18 @@ test('matches that agree say which shirts are yours, and the coach can still cha
     await openFigures('joined', { mapping });
 
     assert.equal(el('cv-own-team').querySelector('.own-team-choice'), null, 'asked when it could tell');
-    assert.match(text('cv-own-team'), /We worked this out from the players you have matched\./);
+    assert.match(text('cv-own-team'), /We are guessing these are your shirts, because most of the players you have matched are in them\./);
     assert.equal(listedRows().length, 42);
     assert.equal(snapshotOf(OURS_PATH), null, 'an inferred answer was written down');
+
+    // One tap on "Wrong" shows the other shirts and says so as the coach's answer.
+    el('cv-own-team').querySelector('.own-team-switch').click();
+    await settle();
+    assert.equal(snapshotOf(OURS_PATH).byCluster.team, 'team_a');
+    assert.ok(!/guessing/.test(text('cv-own-team')), 'still guessing after the coach answered');
+    assert.equal(listedRows().length, 44 + own.length);
+    await openFigures('joined', { mapping });
+    assert.ok(el('cv-own-team').querySelector('.own-team-switch'), 'no way to switch a guess');
 
     // Wrong? One tap opens the question again, with the current answer marked.
     el('cv-own-team').querySelector('.own-team-change').click();
@@ -2054,7 +2063,8 @@ test('a run that was told which shirts are ours says so: no question, no guess, 
     await openFigures('joined', { reported: 'team_a', mapping });
 
     assert.equal(el('cv-own-team').querySelector('.own-team-choice'), null, 'asked when it was told');
-    assert.ok(!/worked this out/.test(text('cv-own-team')));
+    assert.ok(!/guessing/.test(text('cv-own-team')), 'called a told answer a guess');
+    assert.equal(el('cv-own-team').querySelector('.own-team-switch'), null);
     assert.equal(listedRows().length, 44 + link.length, 'team_a plus the matched figures of team_b');
     assert.equal(snapshotOf(OURS_PATH), null, 'the report\'s word was written down as the coach\'s');
 

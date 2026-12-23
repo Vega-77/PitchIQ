@@ -626,3 +626,4 @@ button.tl-row {
 .cluster-others { margin-top: 12px; }
 .same-as-toggle.others-toggle { font-size: 13px; font-weight: 600; }
 .others-why { margin: 2px 0 8px; font-size: 12px; max-width: 70ch; }
+.btn.small.own-team-switch { margin: 0 6px 0 2px; }

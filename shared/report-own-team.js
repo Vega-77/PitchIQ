@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { NOT_A_PLAYER } from './report-player.js?v=170';
+import { NOT_A_PLAYER } from './report-player.js?v=171';
 
 // A coach links figures to put their own players to their profiles, so they know who they
 // are. The other team's figures are never asked for: a full half lists hundreds of figures
@@ -73,14 +73,18 @@ export function hasBothTeams(figures) {
  * Which team is the coach's: `{ shirts, source, canSplit }`.
  *
  * `source` is 'saved' (the coach said), 'report' (the run was told which shirts are ours),
- * 'links' (their links agree), or null (ask them). `reported` is the report's `ours_team`.
+ * 'links' (their links agree: a guess), or null (ask them). `reported` is the report's
+ * `ours_team`. `held` is a guess made earlier in this visit: it stands, so the list does not
+ * change under the coach's hands while they link (a link on the other shirts can move the
+ * shares); only an answer from the coach or the report replaces it.
  * `canSplit` is false when the report does not tell two teams apart, so there is nothing to
  * ask and nothing to hide.
  */
-export function ownTeam({ figures, tracks, mapping, saved, reported }) {
+export function ownTeam({ figures, tracks, mapping, saved, reported, held }) {
     if (!hasBothTeams(figures)) return { shirts: null, source: null, canSplit: false };
     if (isTeam(saved)) return { shirts: saved, source: 'saved', canSplit: true };
     if (isTeam(reported)) return { shirts: reported, source: 'report', canSplit: true };
+    if (isTeam(held)) return { shirts: held, source: 'links', canSplit: true };
 
     const byId = new Map((tracks || []).map((t) => [String(t.cluster_id), t]));
     const links = { [TEAM_A]: 0, [TEAM_B]: 0 };
@@ -141,19 +145,25 @@ export function ownFigures({ figures, tracks, mapping, ours }) {
  * (`ownFigures`), from the published figures and tracks, the coach's matches and their
  * saved answer.
  */
-export function ownFiguresOf(figures, tracks, mapping, saved, reported) {
-    const own = ownTeam({ figures, tracks, mapping, saved, reported });
+export function ownFiguresOf(figures, tracks, mapping, saved, reported, held) {
+    const own = ownTeam({ figures, tracks, mapping, saved, reported, held });
     const view = ownFigures({ figures, tracks, mapping, ours: own.shirts });
     return { own, view };
 }
 
-/** `ownFiguresOf` for a loaded match: its published figures, matches, saved answer, report. */
+/**
+ * `ownFiguresOf` for a loaded match: its published figures, matches, saved answer, report.
+ * The first time the coach's links decide the team, the guess is kept on the match
+ * (`heldGuess`, gone when another match is opened) and returned from then on.
+ */
 export function ownFor(match) {
     const identity = match?.cv?.identity;
-    return ownFiguresOf(
+    const found = ownFiguresOf(
         identity?.clusters, identity?.tracks, match?.cvMapping, match?.savedOurs,
-        identity?.ours_team,
+        identity?.ours_team, match?.heldGuess,
     );
+    if (match && found.own.source === 'links') match.heldGuess = found.own.shirts;
+    return found;
 }
 
 function summary(main, others, mapping) {

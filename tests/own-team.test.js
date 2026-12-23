@@ -197,6 +197,23 @@ test('a report that says nothing, or something odd, is read as before', () => {
     assert.equal(ownTeam({ figures: clusters, tracks, mapping, reported: undefined }).source, 'links');
 });
 
+test('a guess from the links is kept, and does not flip as more links are made', () => {
+    const { clusters, tracks } = figuresOf('joined');
+    const match = {
+        cv: { identity: { clusters, tracks } },
+        cvMapping: matchFirst(clusters, 'team_b', 4),
+    };
+    assert.equal(ownFor(match).own.shirts, 'team_b');
+    // Now the coach links a longer run of the other shirts, enough to lead on its own.
+    match.cvMapping = { ...match.cvMapping, ...matchFirst(clusters, 'team_a', 44, 'p-amir') };
+    assert.equal(ownTeam({ figures: clusters, tracks, mapping: match.cvMapping }).shirts, 'team_a');
+    assert.equal(ownFor(match).own.shirts, 'team_b', 'the guess flipped under the coach');
+    assert.equal(ownFor(match).own.source, 'links');
+    // Their own answer, or the report's, replaces it.
+    assert.equal(ownFor({ ...match, savedOurs: 'team_a' }).own.shirts, 'team_a');
+    assert.equal(ownFor({ ...match, cv: { identity: { clusters, tracks, ours_team: 'team_a' } } }).own.shirts, 'team_a');
+});
+
 test('a loaded match reads its saved answer, then its report, from where the page keeps them', () => {
     const { clusters, tracks } = figuresOf('joined');
     const match = { cv: { identity: { clusters, tracks, ours_team: 'team_b' } }, cvMapping: {} };

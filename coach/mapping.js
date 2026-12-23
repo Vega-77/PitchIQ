@@ -3,17 +3,17 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=170';
+import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=171';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers, TEAM_A, TEAM_B, ENOUGH_SHARE, ownFor, figureShown,
     teamFigure,
-} from '../shared/report.js?v=170';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=170';
-import { state } from './shell.js?v=170';
-import { clockMap } from './review.js?v=170';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=170';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=170';
+} from '../shared/report.js?v=171';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=171';
+import { state } from './shell.js?v=171';
+import { clockMap } from './review.js?v=171';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=171';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=171';
 
 // ---------------------------------------------------------------- who is who
 
@@ -140,10 +140,21 @@ function renderOwnTeam(own, asking, view) {
 
     const line = document.createElement('p');
     line.className = 'own-team-line muted';
+    const guessed = own.source === 'links';
     line.textContent = `Showing your shirts only: ${plural(view.main.length, 'figure')}. `
-        + (own.source === 'links'
-            ? 'We worked this out from the players you have matched. '
+        + (guessed
+            ? 'We are guessing these are your shirts, because most of the players you have '
+                + 'matched are in them. If that is wrong, tap the button to show the other shirts. '
             : '');
+    if (guessed) {
+        const other = own.shirts === TEAM_A ? TEAM_B : TEAM_A;
+        const wrong = document.createElement('button');
+        wrong.type = 'button';
+        wrong.className = 'btn small own-team-switch';
+        wrong.textContent = 'Wrong: show the other shirts';
+        wrong.addEventListener('click', () => chooseOwnTeam(other));
+        line.append(wrong, ' ');
+    }
     const change = document.createElement('button');
     change.type = 'button';
     change.className = 'same-as-toggle own-team-change';
