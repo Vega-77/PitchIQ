@@ -387,9 +387,33 @@ export function figuresOf(kind) {
  * `documents` (from `filmed()`) with the video's figures, the coach's links and, when given,
  * the shirts the coach said are theirs replaced. `ours` of `undefined` writes no answer.
  */
-export function withFigures(documents, { clusters, tracks, mapping = {}, ours, reported }) {
+/**
+ * A made-up squad as roster documents: `n` players (`p0`..), the first `played` of them with a
+ * stint of the whole match (`stints` overrides one player's, by index), the rest on the bench.
+ */
+export function squadDocs(n, played = n, stints = {}) {
+    const names = ['Sam Alder', 'Rae Birch', 'Amir Cole', 'Jo Dunn', 'Kit Ellis', 'Lee Frost',
+        'Max Gray', 'Noa Hale', 'Ola Ives', 'Pat Jove', 'Quin Kerr', 'Rio Lane', 'Sky Marsh',
+        'Tai North'];
+    return Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, {
+        playerName: names[i % names.length] + (i >= names.length ? ` ${i}` : ''),
+        jerseyNumber: i + 1, isStarter: i < played, isActive: i < played, version: 0,
+        stints: stints[i] ?? (i < played ? [{ inS: 0, outS: null }] : []),
+    }]));
+}
+
+export function withFigures(
+    documents, { clusters, tracks, mapping = {}, ours, reported, squad = null, matchFields = null },
+) {
     const base = `teams/${TEAM_ID}/matches/${MATCH_ID}`;
     const out = { ...documents };
+    if (squad) {
+        for (const path of Object.keys(out)) {
+            if (path.startsWith(`${base}/roster/`)) delete out[path];
+        }
+        for (const [id, doc] of Object.entries(squad)) out[`${base}/roster/${id}`] = doc;
+    }
+    if (matchFields) out[base] = { ...out[base], ...matchFields };
     out[`${base}/cvStats/identity`] = {
         ...documents[`${base}/cvStats/identity`],
         clusters,

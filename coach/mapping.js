@@ -6,7 +6,7 @@
 import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=172';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
-    currentAnswers, TEAM_A, TEAM_B, playerCoverage, ownFor, figureShown, reportLengthS,
+    currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS,
     teamFigure,
 } from '../shared/report.js?v=172';
 import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=172';
@@ -650,11 +650,15 @@ function updateMappingNote() {
     }
     if (own.shirts) {
         const cover = playerCoverage({
-            view, mapping: state.match?.cvMapping, roster: state.match?.roster,
+            view, mapping: state.match?.cvMapping, roster: state.match?.roster, ours: own.shirts,
             limitS: reportLengthS(state.match?.cv),
         });
-        const counted = `${cover.linked} of ${cover.total} ${cover.total === 1 ? 'player' : 'players'} linked`
-            + (cover.extra ? `, plus ${cover.extra} not in the lineup` : '') + '.';
+        // With a lineup the goal is the players who played. Without one nothing says how many
+        // played, so the page counts what is linked and suggests the side that started.
+        const counted = cover.source === 'lineup'
+            ? `${cover.linked} of ${cover.total} players linked.`
+            : `${plural(cover.linked, 'player')} linked. No lineup is set, so start with the `
+              + `${SIDE_SIZE} who started.`;
         // One link per player is the goal. A link brings only the minutes its figure was
         // followed, which can be a few, so the minutes stay on the page, per player below.
         setText('cv-clusters-note', `${counted}${tail} `
@@ -687,12 +691,15 @@ function renderLinkMinutes(cover) {
     if (!host) return;
     host.innerHTML = '';
     if (!cover?.players.length) return;
-    const names = new Map((state.match?.roster || []).map((r) => [r.id, r.playerName]));
+    // Every counted player is on the roster, so each has a name or at least a shirt number.
+    const names = new Map((state.match?.roster || []).map(
+        (r) => [r.id, r.playerName || (r.jerseyNumber != null ? `Number ${r.jerseyNumber}` : 'Unnamed player')],
+    ));
     for (const player of cover.players) {
         const chip = document.createElement('span');
         chip.className = 'link-minute';
         const minutes = player.minutes < 1 ? 'under a minute' : `${Math.round(player.minutes)} min`;
-        chip.textContent = `${names.get(player.id) || 'A player'} · ${minutes}`;
+        chip.textContent = `${names.get(player.id)} · ${minutes}`;
         host.append(chip);
     }
 }

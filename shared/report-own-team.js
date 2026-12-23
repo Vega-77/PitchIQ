@@ -28,6 +28,14 @@ export const ENOUGH_SHARE = 0.8;
 // A side on the pitch, for a match whose lineup was never set (so nothing says who played).
 export const SIDE_SIZE = 11;
 
+// The fewest players that can be a lineup. The smallest side that plays is seven-a-side, so a
+// roster that gives fewer than seven players a stint (one player entered by mistake, say) is
+// not a lineup: the page then asks for the usual eleven and does not say how many played.
+export const MIN_LINEUP = 7;
+
+/** A stint that lasted: still open (no `outS`), or ending after it began. */
+const realStint = (stint) => stint && (stint.outS == null || stint.outS > stint.inS);
+
 // Links are read as "these are ours" only when there are at least this many of them and this
 // share of the linked time sits on one side. About 5% of a team's time can sit under the other
 // shirts today, so a lone stray link must not decide it, and nor may two links.
@@ -173,24 +181,33 @@ export function ownFor(match) {
 /**
  * How many of the coach's own players have a link, and the minutes each has.
  *
- * The goal is one link per player. `view` is `ownFigures`' result (the listed figures, and any
- * figure already linked on the other shirts), `mapping` the coach's links, `roster` the match's
- * lineup: the players who took the field are those with a stint, so a squad bigger than the
- * team that played is not asked for. With no lineup nothing says who played, so a side of
- * `SIDE_SIZE` is assumed (`source: 'side'`). A linked player who is not in the lineup does not
- * count towards the total, and is counted in `extra`. Minutes are the time the player's linked
- * figures cover together, a moment counted once (`coveredMinutes`, from each figure's
- * `first_seen_s`..`last_seen_s`); `limitS`, the length of the report's footage, is a ceiling
- * for a report that holds no spans.
+ * The goal is one link per player. `view` is `ownFigures`' result, `mapping` the coach's
+ * links, `roster` the match's lineup and `ours` the coach's team. A link counts only when
+ * it names a player who is on the roster now (a player removed since leaves a link that
+ * names nobody) and sits on one of the coach's figures, or one whose team is unclear: a
+ * link on the other team's figure counts for nothing, and neither do its minutes.
  *
- * `{ linked, total, source, extra, ready, players: [{ id, minutes, figures }] }`, players
- * longest first.
+ * Who is asked for. A player "played" when the roster gives them a stint of any length. A
+ * lineup of at least `MIN_LINEUP` such players is a real side and is the goal (`source:
+ * 'lineup'`): `total` is how many played, `ready` is true only when each of them has a link.
+ * Fewer than that (none, or one entered by mistake) is no lineup (`source: 'side'`): nothing
+ * says how many played, so `total` is only the `SIDE_SIZE` to start with, `ready` is never
+ * true, and `lineupSize` says how many the roster listed.
+ *
+ * Minutes are the time the player's linked figures cover together, a moment counted once
+ * (`coveredMinutes`, from each figure's `first_seen_s`..`last_seen_s`); `limitS`, the length
+ * of the report's footage, is a ceiling for a report that holds no spans.
+ *
+ * `{ linked, total, source, lineupSize, ready, players: [{ id, minutes, figures }] }`,
+ * players longest first.
  */
-export function playerCoverage({ view, mapping, roster, limitS = null }) {
+export function playerCoverage({ view, mapping, roster, ours = null, limitS = null }) {
+    const onRoster = new Set((roster || []).filter((r) => r?.id != null).map((r) => r.id));
     const byPlayer = new Map();
     for (const row of view?.main || []) {
         const player = (mapping || {})[String(row.cluster.cluster_id)];
-        if (!player || player === NOT_A_PLAYER) continue;
+        if (!player || player === NOT_A_PLAYER || !onRoster.has(player)) continue;
+        if (isTeam(ours) && isTeam(row.cluster.team) && row.cluster.team !== ours) continue;
         const have = byPlayer.get(player) || { id: player, parts: [], figures: 0 };
         have.parts.push({
             minutes: row.minutes, startS: row.cluster.first_seen_s, endS: row.cluster.last_seen_s,
@@ -201,18 +218,19 @@ export function playerCoverage({ view, mapping, roster, limitS = null }) {
     const players = [...byPlayer.values()]
         .map(({ id, parts, figures }) => ({ id, figures, minutes: coveredMinutes(parts, limitS) }))
         .sort((a, b) => b.minutes - a.minutes);
+
     const played = new Set(
-        (roster || []).filter((r) => (r?.stints || []).length > 0).map((r) => r.id),
+        (roster || []).filter((r) => r?.id != null && (r.stints || []).some(realStint)).map((r) => r.id),
     );
-    if (!played.size) {
+    if (played.size < MIN_LINEUP) {
         return {
-            linked: players.length, total: SIDE_SIZE, source: 'side', extra: 0,
-            ready: players.length >= SIDE_SIZE, players,
+            linked: players.length, total: SIDE_SIZE, source: 'side', lineupSize: played.size,
+            ready: false, players,
         };
     }
     const linked = players.filter((p) => played.has(p.id)).length;
     return {
-        linked, total: played.size, source: 'lineup', extra: players.length - linked,
+        linked, total: played.size, source: 'lineup', lineupSize: played.size,
         ready: linked >= played.size, players,
     };
 }

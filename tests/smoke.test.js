@@ -30,7 +30,7 @@ import {
     goOffline, goOnline, queuedWrites, refuseWrites, acceptWrites,
 } from './fake-firebase.js';
 import {
-    fixture, filmed, figuresOf, withFigures, COACH, STUDENT, TEAM_ID, MATCH_ID,
+    fixture, filmed, figuresOf, withFigures, squadDocs, COACH, STUDENT, TEAM_ID, MATCH_ID,
 } from './fixtures.js';
 
 const root = new URL('../', import.meta.url);
@@ -2121,12 +2121,13 @@ test('a report with no team information lists everyone and asks nothing', async 
 test('the progress counts your players linked, one link each, and keeps the minutes in view', async () => {
     const figures = figuresOf('joined');
     const own = figures.clusters.filter((c) => c.team === 'team_a');
-    // Five figures, all of one player: five links but one player of the three in the lineup.
-    const five = Object.fromEntries(own.slice(0, 5).map((c) => [String(c.cluster_id), 'p-rae']));
-    await openFigures(figures, { ours: 'team_a', mapping: five }, 'progress-few');
+    const squad = squadDocs(12, 11);
+    // Five figures, all of one player: five links but one player of the eleven who played.
+    const five = Object.fromEntries(own.slice(0, 5).map((c) => [String(c.cluster_id), 'p0']));
+    await openFigures(figures, { ours: 'team_a', mapping: five, squad }, 'progress-few');
 
     assert.equal(text('cv-clusters-note'),
-        '1 of 3 players linked. One link per player is the goal: for each of your players, pick '
+        '1 of 11 players linked. One link per player is the goal: for each of your players, pick '
         + 'the longest figure you can tell is them. A link brings only the minutes the video followed '
         + 'that figure, which can be just a few, so the minutes are shown below. '
         + 'More links to the same player are optional: they add minutes and distance. '
@@ -2139,19 +2140,44 @@ test('the progress counts your players linked, one link each, and keeps the minu
     }))));
     assert.deepEqual(
         el('cv-link-minutes').querySelectorAll('.link-minute').map((n) => n.textContent),
-        [`Rae Nkemelu · ${minutes(own.slice(0, 5))} min`]);
+        [`Sam Alder · ${minutes(own.slice(0, 5))} min`]);
 
-    // One link each for the three: every player has one, and more links are optional.
-    const three = Object.fromEntries(
-        [['p-rae', 0], ['p-amir', 1], ['p-sam', 2]].map(([id, at]) => [String(own[at].cluster_id), id]));
-    await openFigures(figures, { ours: 'team_a', mapping: three }, 'progress-all');
+    // One link each for the eleven: every player has one, and more links are optional.
+    const eleven = Object.fromEntries(own.slice(0, 11).map((c, i) => [String(c.cluster_id), `p${i}`]));
+    await openFigures(figures, { ours: 'team_a', mapping: eleven, squad }, 'progress-all');
     assert.match(text('cv-clusters-note'),
-        /^3 of 3 players linked\. Every player has a link\. More links to the same player are optional: they add minutes and distance\. /);
-    assert.equal(el('cv-link-minutes').querySelectorAll('.link-minute').length, 3);
+        /^11 of 11 players linked\. Every player has a link\. More links to the same player are optional: they add minutes and distance\. /);
+    assert.equal(el('cv-link-minutes').querySelectorAll('.link-minute').length, 11);
 
-    // Nothing linked yet: 0 of 3, and no minutes list.
-    await openFigures(figures, { ours: 'team_a', mapping: {} }, 'progress-none');
-    assert.match(text('cv-clusters-note'), /^0 of 3 players linked\. One link per player is the goal/);
+    // Ten of the eleven, and a twelfth who did not play: not every player, and not 11 of 11.
+    const ten = Object.fromEntries(own.slice(0, 11).map((c, i) => [String(c.cluster_id), i < 10 ? `p${i}` : 'p11']));
+    await openFigures(figures, { ours: 'team_a', mapping: ten, squad }, 'progress-ten');
+    assert.match(text('cv-clusters-note'), /^10 of 11 players linked\. One link per player/);
+    assert.ok(!/Every player/.test(text('cv-clusters-note')));
+
+    // A link to a player no longer on the roster, and one on the other team's figure: neither counts.
+    const theirs = figures.clusters.filter((c) => c.team === 'team_b');
+    const stray = {
+        ...Object.fromEntries(own.slice(0, 3).map((c, i) => [String(c.cluster_id), `p${i}`])),
+        [String(own[3].cluster_id)]: 'p-removed', [String(theirs[0].cluster_id)]: 'p5',
+    };
+    await openFigures(figures, { ours: 'team_a', mapping: stray, squad }, 'progress-stray');
+    assert.match(text('cv-clusters-note'), /^3 of 11 players linked\./);
+    const chips = el('cv-link-minutes').querySelectorAll('.link-minute').map((n) => n.textContent);
+    assert.equal(chips.length, 3);
+    assert.ok(chips.every((c) => !/A player/.test(c)), chips.join('|'));
+
+    // No lineup set (nobody has a stint): the plain number, and the eleven to start with.
+    await openFigures(figures, { ours: 'team_a', mapping: five, squad: squadDocs(12, 0) }, 'progress-side');
+    assert.match(text('cv-clusters-note'), /^1 player linked\. No lineup is set, so start with the 11 who started\. /);
+    assert.ok(!/every player|of 11/i.test(text('cv-clusters-note')), text('cv-clusters-note'));
+    // One player in the lineup is no lineup either.
+    await openFigures(figures, { ours: 'team_a', mapping: five, squad: squadDocs(12, 1) }, 'progress-one');
+    assert.match(text('cv-clusters-note'), /^1 player linked\. No lineup is set/);
+
+    // Nothing linked yet: 0 of 11, and no minutes list.
+    await openFigures(figures, { ours: 'team_a', mapping: {}, squad }, 'progress-none');
+    assert.match(text('cv-clusters-note'), /^0 of 11 players linked\. One link per player is the goal/);
     assert.match(text('cv-clusters-note'), /A figure left unmatched is simply not counted\.$/);
     assert.equal(el('cv-link-minutes').querySelectorAll('.link-minute').length, 0);
 });

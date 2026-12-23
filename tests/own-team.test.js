@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
-    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, coveredMinutes,
+    NOT_A_PLAYER, playerCoverage, SIDE_SIZE, MIN_LINEUP,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -224,71 +224,119 @@ test('a loaded match reads its saved answer, then its report, from where the pag
 
 // ------------------------------------------------------------ one link per player
 
-test('players linked: one per player however many figures, counted against who played', () => {
-    const { clusters, tracks } = figuresOf('joined');
-    const mapping = {
-        ...matchFirst(clusters, 'team_a', 4, 'p-rae'),
-        [String(clusters.filter((c) => c.team === 'team_a')[4].cluster_id)]: 'p-amir',
-    };
-    const view = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' });
-    const stint = [{ inS: 0, outS: null }];
-    const roster = [
-        { id: 'p-rae', stints: stint }, { id: 'p-amir', stints: stint },
-        { id: 'p-sam', stints: stint }, { id: 'p-bench', stints: [] },
-    ];
-    const found = playerCoverage({ view, mapping, roster });
-    // Four figures of one player and one of another: two players, of the three who played
-    // (the bench player with no stint is not asked for).
-    assert.equal(found.linked, 2);
-    assert.equal(found.total, 3);
-    assert.equal(found.source, 'lineup');
-    assert.equal(found.ready, false);
-    assert.deepEqual(found.players.map((p) => [p.id, p.figures]), [['p-rae', 4], ['p-amir', 1]]);
-    const own = view.main.filter((r) => r.cluster.team === 'team_a');
-    // The four figures overlap in time, so their minutes are what they cover together.
-    const four = own.slice(0, 4);
-    assert.equal(found.players[0].minutes, coveredMinutes(four.map((r) => ({
-        minutes: r.minutes, startS: r.cluster.first_seen_s, endS: r.cluster.last_seen_s,
-    }))));
-    assert.ok(found.players[0].minutes < four.reduce((s, r) => s + r.minutes, 0));
-    assert.ok(found.players[0].minutes >= found.players[1].minutes, 'longest first');
+/** A made-up squad: `n` players, the first `played` of them with a stint of the whole match. */
+function squad(n, played = n) {
+    return Array.from({ length: n }, (_, i) => ({
+        id: `p${i}`, playerName: `Player ${i}`,
+        stints: i < played ? [{ inS: 0, outS: null }] : [],
+    }));
+}
 
-    // Everyone linked: ready. A linked player outside the lineup is extra, not a player short.
-    const all = { ...mapping, [String(own[5].cluster.cluster_id)]: 'p-sam', [String(own[6].cluster.cluster_id)]: 'p-guest' };
-    const full = playerCoverage({ view: ownFigures({ figures: clusters, tracks, mapping: all, ours: 'team_a' }), mapping: all, roster });
-    assert.deepEqual([full.linked, full.total, full.extra, full.ready], [3, 3, 1, true]);
+/** Own figures `0..n-1` of the joined report, one per player p0.. (or all to `player`). */
+function linkOwn(n, { player = null, team = 'team_a', skip = 0 } = {}) {
+    const { clusters, tracks } = figuresOf('joined');
+    const own = clusters.filter((c) => c.team === team);
+    const mapping = {};
+    for (let i = 0; i < n; i += 1) mapping[String(own[skip + i].cluster_id)] = player ?? `p${i}`;
+    return { clusters, tracks, mapping, own };
+}
+
+const cover = ({ clusters, tracks, mapping }, roster, extra = {}) => playerCoverage({
+    view: ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }),
+    mapping, roster, ours: 'team_a', ...extra,
+});
+
+test('players linked: one per player however many figures, against the players who played', () => {
+    // Four figures of one player and one of another: two players of the eleven who played.
+    const { clusters, tracks, own } = linkOwn(0);
+    const mapping = {
+        ...Object.fromEntries(own.slice(0, 4).map((c) => [String(c.cluster_id), 'p0'])),
+        [String(own[4].cluster_id)]: 'p1',
+    };
+    const roster = squad(14, 11); // fourteen on the roster, eleven took the field
+    const found = cover({ clusters, tracks, mapping }, roster);
+    assert.deepEqual([found.linked, found.total, found.source, found.ready], [2, 11, 'lineup', false]);
+    assert.deepEqual(found.players.map((p) => [p.id, p.figures]), [['p0', 4], ['p1', 1]]);
+
+    // Every player who played has a link: ready. A bench player's link is not needed.
+    const all = linkOwn(11);
+    assert.equal(cover(all, roster).ready, true);
+    // Ten of the eleven is not "every player", even with a twelfth linked on the bench.
+    const ten = linkOwn(10);
+    ten.mapping[String(ten.own[10].cluster_id)] = 'p12';
+    const almost = cover(ten, roster);
+    assert.deepEqual([almost.linked, almost.total, almost.ready], [10, 11, false]);
+});
+
+test('players linked: a link to someone off the roster, or on the other team, counts for nothing', () => {
+    const roster = squad(11);
+    const base = linkOwn(9);
+    const { clusters, own } = base;
+    const theirs = clusters.filter((c) => c.team === 'team_b');
+    const mapping = {
+        ...base.mapping,
+        // A player who was removed from the roster since, on two of our figures.
+        [String(own[9].cluster_id)]: 'p-gone', [String(own[10].cluster_id)]: 'p-gone-too',
+        // A rostered player linked on the other team's figure.
+        [String(theirs[0].cluster_id)]: 'p9',
+    };
+    const found = cover({ ...base, mapping }, roster);
+    assert.deepEqual([found.linked, found.total, found.ready], [9, 11, false]);
+    assert.deepEqual(found.players.map((p) => p.id).sort(), base.own.slice(0, 9).map((_, i) => `p${i}`).sort());
+    // The goal is a count of players, never past the players asked for.
+    const full = linkOwn(11);
+    for (const c of theirs.slice(0, 4)) full.mapping[String(c.cluster_id)] = 'p-gone';
+    const done = cover(full, roster);
+    assert.deepEqual([done.linked, done.total, done.ready], [11, 11, true]);
+});
+
+test('players linked: no lineup, or one too small to be a side, asks for the usual eleven and never says every player', () => {
+    const six = squad(11, 6);
+    const rosters = [undefined, [], squad(11, 0), squad(11, 1), six, [{ id: 'p0', stints: [{ inS: 0, outS: null }] }]];
+    for (const roster of rosters) {
+        const found = cover(linkOwn(11), roster || squad(11, 0).map((r) => ({ ...r, id: r.id })));
+        assert.equal(found.source, 'side');
+        assert.equal(found.total, SIDE_SIZE);
+        assert.equal(found.ready, false, 'a side of eleven linked is still not "every player"');
+    }
+    // Seven who took the field is the smallest real lineup.
+    assert.equal(MIN_LINEUP, 7);
+    const seven = cover(linkOwn(3), squad(11, 7));
+    assert.deepEqual([seven.source, seven.total, seven.lineupSize], ['lineup', 7, 7]);
+    assert.equal(cover(linkOwn(3), squad(11, 6)).source, 'side');
+    // A stint that never lasted does not make a player a starter.
+    const blip = squad(11, 6).map((r, i) => (i === 6 ? { ...r, stints: [{ inS: 300, outS: 300 }] } : r));
+    assert.equal(cover(linkOwn(3), blip).lineupSize, 6);
+    // Nothing linked yet and nobody rostered: nothing counts.
+    const none = cover({ ...linkOwn(0) }, []);
+    assert.deepEqual([none.linked, none.players.length], [0, 0]);
+});
+
+test('players linked: "not a player" and unlinked figures do not count', () => {
+    const base = linkOwn(2);
+    const first = String(base.own[0].cluster_id);
+    base.mapping[first] = NOT_A_PLAYER;
+    const found = cover(base, squad(11));
+    assert.deepEqual([found.linked, found.players.map((p) => p.id)], [1, ['p1']]);
 });
 
 test('a player\u2019s minutes count a moment once, however many figures were on screen together', () => {
     const own = (id, first, last, minutes) => ({
         cluster: { cluster_id: id, team: 'team_a', first_seen_s: first, last_seen_s: last }, minutes,
     });
-    const roster = [{ id: 'p-rae', stints: [{ inS: 0, outS: null }] }];
-    const cover = (rows, limitS) => playerCoverage({
-        view: { main: rows }, mapping: Object.fromEntries(rows.map((r) => [String(r.cluster.cluster_id), 'p-rae'])),
-        roster, limitS,
+    const roster = squad(8);
+    const minutes = (rows, limitS) => playerCoverage({
+        view: { main: rows }, roster, limitS, ours: 'team_a',
+        mapping: Object.fromEntries(rows.map((r) => [String(r.cluster.cluster_id), 'p0'])),
     }).players[0].minutes;
     // Two figures on screen together for 20 of their 30 minutes each: 40 minutes, not 60.
-    assert.equal(cover([own(1, 0, 1800, 30), own(2, 600, 2400, 30)]), 40);
+    assert.equal(minutes([own(1, 0, 1800, 30), own(2, 600, 2400, 30)]), 40);
     // Together the whole time: the time of one.
-    assert.equal(cover([own(1, 0, 1800, 30), own(2, 0, 1800, 30)]), 30);
+    assert.equal(minutes([own(1, 0, 1800, 30), own(2, 0, 1800, 30)]), 30);
     // Apart, they add up.
-    assert.equal(cover([own(1, 0, 600, 10), own(2, 1200, 1800, 10)]), 20);
+    assert.equal(minutes([own(1, 0, 600, 10), own(2, 1200, 1800, 10)]), 20);
     // An old report holds no spans: the sum, but never more than the half was long.
     const old = [own(1, undefined, undefined, 30), own(2, undefined, undefined, 30)];
-    assert.equal(cover(old), 60);
-    assert.equal(cover(old, 45 * 60), 45);
-});
-
-test('players linked: "not a player" and unlinked figures do not count, and no lineup assumes a side', () => {
-    const { clusters, tracks } = figuresOf('joined');
-    const mine = clusters.filter((c) => c.team === 'team_a');
-    const mapping = { [String(mine[0].cluster_id)]: NOT_A_PLAYER, [String(mine[1].cluster_id)]: 'p-rae' };
-    const view = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' });
-    for (const roster of [undefined, [], [{ id: 'p-rae', stints: [] }]]) {
-        const found = playerCoverage({ view, mapping, roster });
-        assert.deepEqual([found.linked, found.total, found.source, found.ready], [1, SIDE_SIZE, 'side', false]);
-    }
-    const none = playerCoverage({ view: ownFigures({ figures: clusters, tracks, mapping: {}, ours: 'team_a' }), mapping: {}, roster: [] });
-    assert.deepEqual([none.linked, none.players.length], [0, 0]);
+    assert.equal(minutes(old), 60);
+    assert.equal(minutes(old, 45 * 60), 45);
 });
