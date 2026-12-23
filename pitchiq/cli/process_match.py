@@ -2039,15 +2039,31 @@ def bind_card_for_early_stop(r: Run, stop: Stop) -> None:
     `check_site` did (the video, the inputs, the disk and memory, the look model): without it
     `r.progress.stopped` writes nowhere and the coach's card keeps its old state, even "done".
 
-    Read-only but for the one 'stopped' write that follows. Nothing is written for a match that
-    does not exist, or when the stop is that another run is going (its card is the live one).
-    Anything that goes wrong is said in the log and leaves the card alone."""
+    Nothing is read or written with --no-publish (that flag means no site is touched). The card is
+    only written when it is certain that no other run is going: a stop before the other-run check
+    (the video, the look model) says nothing about one, and its 'stopped' would replace the live
+    run's card. So the other runs are looked for here, and if they cannot be, nothing is written.
+    Nothing is written for a match that does not exist. Anything that goes wrong is said in the
+    log and leaves the card alone."""
     a = r.a
     team, match = getattr(a, 'team', None), getattr(a, 'match', None)
     if getattr(r.progress, 'ref', 0) is not None or not (team and match) or a.plan:
         return  # already bound, or no site to tell
+    if a.no_publish:
+        return  # no site is read or written
     if ANOTHER_RUN in str(stop):
         return
+    try:
+        from pitchiq.cli import preflight
+
+        going = preflight.other_runs()
+    except Exception as e:  # cannot tell whether a run is going: write nothing
+        r.say(
+            f'the coach page was not told why the run stopped: other runs unknown ({type(e).__name__}: {e})'
+        )
+        return
+    if going:
+        return  # that run's card is the live one
     try:
         from pitchiq.publish_to_firestore import _client
 
@@ -2073,7 +2089,7 @@ def run_steps(r: Run) -> int:
         r.video_s = check_video(a.video)
         check_inputs(r)
         db = r.db = check_site(a)
-        if db is not None:
+        if db is not None and not a.no_publish:  # --no-publish: the coach's card is not touched
             r.progress = Progress(db, a.team, a.match)
         r.say(
             f'{"plan for" if a.plan else "processing"} {a.video.name} as {r.g} (ours: {a.ours}, lines: {a.lines})'

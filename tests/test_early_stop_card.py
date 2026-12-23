@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from pitchiq import publish_to_firestore, run_progress
-from pitchiq.cli import notify
+from pitchiq.cli import notify, preflight
 from pitchiq.cli import process_match as pm
 
 
@@ -56,6 +56,9 @@ def run(tmp_path, monkeypatch):
     site = Site()
     monkeypatch.setattr(publish_to_firestore, '_client', lambda *a, **k: site)
     monkeypatch.setattr(pm, 'check_video', lambda path: 1.0)
+    monkeypatch.setattr(
+        preflight, 'other_runs', lambda: []
+    )  # the machine's own runs are not the test's
     a = SimpleNamespace(
         game='zz', plan=False, video=Path('v.mp4'), lines='white', no_publish=False,
         team='T', match='M', ours='lighter',
@@ -126,5 +129,53 @@ def test_a_site_that_cannot_be_reached_does_not_hide_the_stop(run, monkeypatch):
 
     monkeypatch.setattr(publish_to_firestore, '_client', refuse)
     monkeypatch.setattr(pm, 'check_inputs', lambda run_: (_ for _ in ()).throw(pm.Stop('x')))
+    assert pm.run_steps(r) == 1
+    assert site.docs == {}
+
+
+def stop_in_check_inputs(monkeypatch, text='before anything long: no look model'):
+    def check_inputs(run_):
+        raise pm.Stop(text, coach='not ready')
+
+    monkeypatch.setattr(pm, 'check_inputs', check_inputs)
+
+
+def test_no_publish_reads_and_writes_nothing_on_the_site(run, monkeypatch):
+    r, site = run
+    r.a.no_publish = True
+    stop_in_check_inputs(monkeypatch)
+    assert pm.run_steps(r) == 1
+    assert site.docs == {} and site.reads == []
+
+
+def test_a_no_publish_run_never_writes_the_card_while_it_works(run, monkeypatch):
+    r, site = run
+    r.a.no_publish = True
+    monkeypatch.setattr(pm, 'check_inputs', lambda run_: None)
+    monkeypatch.setattr(pm, 'check_site', lambda a: site)  # a site that was read for --ours
+    monkeypatch.setattr(pm, 'step_functions', lambda: [])
+    monkeypatch.setattr(pm, 'footage_note', lambda r: None)
+    assert pm.run_steps(r) == 0
+    assert site.docs == {}
+
+
+def test_a_stop_before_the_other_run_check_leaves_a_live_run_s_card_alone(run, monkeypatch):
+    r, site = run
+    monkeypatch.setattr(
+        preflight, 'other_runs', lambda: ['another pipeline process is running: PID 9']
+    )
+    stop_in_check_inputs(monkeypatch)  # e.g. no look model: raised before preflight's own check
+    assert pm.run_steps(r) == 1
+    assert site.docs == {} and site.reads == []
+
+
+def test_when_other_runs_cannot_be_looked_for_nothing_is_written(run, monkeypatch):
+    r, site = run
+
+    def cannot():
+        raise OSError('access denied')
+
+    monkeypatch.setattr(preflight, 'other_runs', cannot)
+    stop_in_check_inputs(monkeypatch)
     assert pm.run_steps(r) == 1
     assert site.docs == {}
