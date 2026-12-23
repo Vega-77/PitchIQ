@@ -2046,6 +2046,23 @@ test('matches that agree say which shirts are yours, and the coach can still cha
     assert.equal(snapshotOf(OURS_PATH).byCluster.team, 'team_a');
 });
 
+test('a run that was told which shirts are ours says so: no question, no guess, no change to links', async () => {
+    const { clusters } = figuresOf('joined');
+    // The coach's links sit on team_b, but the run says team_a is ours and nothing was saved.
+    const link = clusters.filter((c) => c.team === 'team_b').slice(0, 4);
+    const mapping = Object.fromEntries(link.map((c) => [String(c.cluster_id), 'p-rae']));
+    await openFigures('joined', { reported: 'team_a', mapping });
+
+    assert.equal(el('cv-own-team').querySelector('.own-team-choice'), null, 'asked when it was told');
+    assert.ok(!/worked this out/.test(text('cv-own-team')));
+    assert.equal(listedRows().length, 44 + link.length, 'team_a plus the matched figures of team_b');
+    assert.equal(snapshotOf(OURS_PATH), null, 'the report\'s word was written down as the coach\'s');
+
+    // The coach's own saved answer still comes first.
+    await openFigures('joined', { reported: 'team_a', ours: 'team_b' });
+    assert.equal(listedRows().length, 42);
+});
+
 test('a figure already matched stays on the list even in the other team\'s shirts', async () => {
     const { clusters } = figuresOf('today');
     const theirs = clusters.filter((c) => c.team === 'team_b').slice(0, 2);

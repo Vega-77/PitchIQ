@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { NOT_A_PLAYER } from './report-player.js?v=169';
+import { NOT_A_PLAYER } from './report-player.js?v=170';
 
 // A coach links figures to put their own players to their profiles, so they know who they
 // are. The other team's figures are never asked for: a full half lists hundreds of figures
@@ -10,11 +10,11 @@ import { NOT_A_PLAYER } from './report-player.js?v=169';
 // worth a link. This module says which figures are ours and which are not, and how far
 // through ours the coach is. It draws nothing and reads no database.
 //
-// Which side is ours is a fact the video cannot tell and the report does not record. A run
-// made with `ours_kit` puts the coach's shirts in `team_a` (`pitchiq/map_table.py`), but
-// nothing in the published identity says a run was made that way, so the page does not
-// assume it. It takes, in this order: what the coach said, then what their links show, then
-// it asks.
+// Which side is ours is a fact the video cannot tell. A run told which shirts are the coach's
+// (`ours_kit`, `--ours`) puts them in `team_a` and says so in the published identity
+// (`ours_team`); a run that was not told, and every report made before the field existed,
+// says nothing, so the page does not assume it. It takes, in this order: what the coach said,
+// then what the report says, then what their links show, then it asks.
 
 export const TEAM_A = 'team_a';
 export const TEAM_B = 'team_b';
@@ -72,13 +72,15 @@ export function hasBothTeams(figures) {
 /**
  * Which team is the coach's: `{ shirts, source, canSplit }`.
  *
- * `source` is 'saved' (the coach said), 'links' (their links agree), or null (ask them).
+ * `source` is 'saved' (the coach said), 'report' (the run was told which shirts are ours),
+ * 'links' (their links agree), or null (ask them). `reported` is the report's `ours_team`.
  * `canSplit` is false when the report does not tell two teams apart, so there is nothing to
  * ask and nothing to hide.
  */
-export function ownTeam({ figures, tracks, mapping, saved }) {
+export function ownTeam({ figures, tracks, mapping, saved, reported }) {
     if (!hasBothTeams(figures)) return { shirts: null, source: null, canSplit: false };
     if (isTeam(saved)) return { shirts: saved, source: 'saved', canSplit: true };
+    if (isTeam(reported)) return { shirts: reported, source: 'report', canSplit: true };
 
     const byId = new Map((tracks || []).map((t) => [String(t.cluster_id), t]));
     const links = { [TEAM_A]: 0, [TEAM_B]: 0 };
@@ -139,10 +141,19 @@ export function ownFigures({ figures, tracks, mapping, ours }) {
  * (`ownFigures`), from the published figures and tracks, the coach's matches and their
  * saved answer.
  */
-export function ownFiguresOf(figures, tracks, mapping, saved) {
-    const own = ownTeam({ figures, tracks, mapping, saved });
+export function ownFiguresOf(figures, tracks, mapping, saved, reported) {
+    const own = ownTeam({ figures, tracks, mapping, saved, reported });
     const view = ownFigures({ figures, tracks, mapping, ours: own.shirts });
     return { own, view };
+}
+
+/** `ownFiguresOf` for a loaded match: its published figures, matches, saved answer, report. */
+export function ownFor(match) {
+    const identity = match?.cv?.identity;
+    return ownFiguresOf(
+        identity?.clusters, identity?.tracks, match?.cvMapping, match?.savedOurs,
+        identity?.ours_team,
+    );
 }
 
 function summary(main, others, mapping) {

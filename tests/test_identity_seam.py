@@ -785,7 +785,13 @@ class TestThePremiseHolds:
         assert 'cv?.identity?.clusters' in coach
 
     def test_the_producer_parse_found_all_three_levels(self, doc_keys, tracks, clusters):
-        assert set(doc_keys) == {'clusters', 'tracks', 'playerByCluster', 'heatmapDocs'}
+        assert set(doc_keys) == {
+            'clusters',
+            'tracks',
+            'playerByCluster',
+            'heatmapDocs',
+            'ours_team',
+        }
         assert len(tracks) > 15, (
             'Only %d track figures parsed out of `TrackStats.to_json`, which '
             'is too few to be the real list -- the parse has drifted off the '

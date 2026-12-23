@@ -30,8 +30,10 @@ from .report_export import (
     IDENTITY_MODE_FIELD,
     MODE_CLUSTERS,
     MODE_PEOPLE,
+    OURS_TEAM_FIELD,
     drawn,
     identity_mode_of,
+    ours_team_of,
 )
 from .stat_bar import barred_fields, stat_bar
 
@@ -404,12 +406,16 @@ def identity_payload(report_json: dict, mapping: dict[str, str] | None = None) -
     ]
 
     mode = identity_mode_of(report_json)
-    return {
+    doc = {
         'clusters': clusters,
         'tracks': tracks,
         # Only a report of the people step's entries says so; the others keep the document
         # they always had (and a missing mark reads as 'clusters').
         **({IDENTITY_MODE_FIELD: mode} if mode != MODE_CLUSTERS else {}),
+        # Which team the run was told is the coach's (`ours_team_of`): 'team_a' or 'team_b'.
+        # Dropped just below when the report does not say, so an older report's document is
+        # what it always was.
+        'ours_team': ours_team_of(report_json),
         # cluster_id -> playerId, as it stood when this run was published.
         # Provenance, not authority, and read by nothing: the browser's copy
         # at `cvMapping/players.byCluster` is what every page joins on, and
@@ -422,6 +428,9 @@ def identity_payload(report_json: dict, mapping: dict[str, str] | None = None) -
         # names is there by the time a page can find it.
         'heatmapDocs': list(heatmap_docs(report_json)),
     }
+    if doc[OURS_TEAM_FIELD] is None:
+        del doc[OURS_TEAM_FIELD]
+    return doc
 
 
 # What `pitchiq/identity.py` puts on a cluster to describe its picture. Named once so

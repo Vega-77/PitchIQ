@@ -141,6 +141,21 @@ class TestTheMark:
         assert 'identity_mode' not in pub.identity_payload(a_report())
         assert pub.identity_payload(a_report('people'))['identity_mode'] == 'people'
 
+    def test_the_run_that_was_told_which_team_is_ours_says_so_in_the_identity_document(self):
+        from pitchiq.report_export import ours_team_of
+
+        told = {**a_report(), 'ours_team': 'team_a'}
+        assert pub.identity_payload(told)['ours_team'] == 'team_a'
+        assert 'ours_team' not in pub.identity_payload(a_report())  # a report from before
+        for odd in (None, '', 'both', 'team_c'):
+            assert 'ours_team' not in pub.identity_payload({**a_report(), 'ours_team': odd})
+        assert ours_team_of(told) == 'team_a' and ours_team_of(None) is None
+        # nothing else of the document moves, and it still fits the rules' one document size
+        assert {k: v for k, v in pub.identity_payload(told).items() if k != 'ours_team'} == (
+            pub.identity_payload(a_report())
+        )
+        assert pub.stats_docs(told)['identity']['ours_team'] == 'team_a'
+
     def test_merge_keeps_one_mode_and_refuses_two(self):
         def half(tag, mode):
             h = {

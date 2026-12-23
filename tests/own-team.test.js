@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    ownTeam, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
+    ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
     NOT_A_PLAYER,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
@@ -168,4 +168,39 @@ test('a team\'s picture is its clearest one, else the one seen most', () => {
     assert.equal(teamFigure(clusters, 'team_a').figure.cluster_id, 0);
     assert.equal(teamFigure(clusters, 'team_b').count, 42);
     assert.deepEqual(teamFigure([], 'team_a'), { figure: null, count: 0 });
+});
+
+// -------------------------------------------- a run that was told which shirts are ours
+
+test('the report\'s own team comes after what the coach said and before what their matches show', () => {
+    const { clusters, tracks } = figuresOf('joined');
+    const mapping = matchFirst(clusters, 'team_b', 6);
+    // Told: team_a, even though the coach's links all sit on team_b.
+    assert.deepEqual(
+        ownTeam({ figures: clusters, tracks, mapping, saved: null, reported: 'team_a' }),
+        { shirts: 'team_a', source: 'report', canSplit: true },
+    );
+    // The coach's own answer is still first.
+    assert.deepEqual(
+        ownTeam({ figures: clusters, tracks, mapping, saved: 'team_b', reported: 'team_a' }),
+        { shirts: 'team_b', source: 'saved', canSplit: true },
+    );
+});
+
+test('a report that says nothing, or something odd, is read as before', () => {
+    const { clusters, tracks } = figuresOf('joined');
+    for (const reported of [undefined, null, '', 'both', 'team_c']) {
+        const found = ownTeam({ figures: clusters, tracks, mapping: {}, saved: null, reported });
+        assert.deepEqual(found, { shirts: null, source: null, canSplit: true });
+    }
+    const mapping = matchFirst(clusters, 'team_b', 6);
+    assert.equal(ownTeam({ figures: clusters, tracks, mapping, reported: undefined }).source, 'links');
+});
+
+test('a loaded match reads its saved answer, then its report, from where the page keeps them', () => {
+    const { clusters, tracks } = figuresOf('joined');
+    const match = { cv: { identity: { clusters, tracks, ours_team: 'team_b' } }, cvMapping: {} };
+    assert.equal(ownFor(match).own.source, 'report');
+    assert.equal(ownFor({ ...match, savedOurs: 'team_a' }).own.shirts, 'team_a');
+    assert.equal(ownFor({ cv: { identity: { clusters, tracks } } }).own.shirts, null);
 });

@@ -387,7 +387,7 @@ export function figuresOf(kind) {
  * `documents` (from `filmed()`) with the video's figures, the coach's links and, when given,
  * the shirts the coach said are theirs replaced. `ours` of `undefined` writes no answer.
  */
-export function withFigures(documents, { clusters, tracks, mapping = {}, ours }) {
+export function withFigures(documents, { clusters, tracks, mapping = {}, ours, reported }) {
     const base = `teams/${TEAM_ID}/matches/${MATCH_ID}`;
     const out = { ...documents };
     out[`${base}/cvStats/identity`] = {
@@ -395,6 +395,8 @@ export function withFigures(documents, { clusters, tracks, mapping = {}, ours })
         clusters,
         tracks,
         heatmapDocs: [],
+        // The run's own word on which team is ours (`ours_team`), when it was told.
+        ...(reported ? { ours_team: reported } : {}),
     };
     delete out[`${base}/cvStats/heatmaps-fixture-0`];
     out[`${base}/cvMapping/players`] = { byCluster: mapping, updatedBy: COACH.uid };

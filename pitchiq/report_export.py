@@ -209,6 +209,18 @@ IDENTITY_MODE_FIELD = 'identity_mode'
 MODE_CLUSTERS = 'clusters'
 MODE_PEOPLE = 'people'
 
+# A run told which shirts are the coach's (`--ours`, `ours_kit`) puts them in `team_a`, in the
+# player list and in the team block alike. The report says so, so the linking page need not ask
+# or guess. A report from a run that was not told says nothing (every report made before this).
+OURS_TEAM_FIELD = 'ours_team'
+
+
+def ours_team_of(data) -> str | None:
+    """'team_a' or 'team_b' as a report, identity document or viewer index says the coach's own
+    team is, or None when it says nothing (or something else)."""
+    team = (data or {}).get(OURS_TEAM_FIELD)
+    return team if team in (TEAM_A, TEAM_B) else None
+
 
 def identity_mode_of(data) -> str:
     """The identity mode a report, identity document or viewer index carries: its marked mode, or

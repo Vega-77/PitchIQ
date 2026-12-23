@@ -34,7 +34,7 @@ from pathlib import Path
 
 from pitchiq import map_stats, positions
 from pitchiq.experiments.cached_report import id_shifts
-from pitchiq.report_export import attach_map, map_report_json
+from pitchiq.report_export import OURS_TEAM_FIELD, attach_map, map_report_json
 
 OURS = ('lighter', 'darker', '0', '1')
 
@@ -136,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
                 'end_s': round(spans[-1][1] / last.fps, 1),
             },
         )
+    report[OURS_TEAM_FIELD] = 'team_a'  # `--ours` is required: team_a is the coach's side
     text = json.dumps(report, indent=1, allow_nan=False)
     if args.out is None:
         print(text)

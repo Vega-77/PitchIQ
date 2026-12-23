@@ -56,6 +56,7 @@ Top level, from `report_export.build_report_json` (written by
 | `pitch` | dict or null | `length_m`, `width_m` of the measured pitch (null uncalibrated) |
 | `trustworthy` | bool | false when `warnings` says a number should not be shown as fact |
 | `warnings` | list of str | plain-language reasons, shown to the coach as written |
+| `ours_team` | str | `team_a` when the run was told which shirts are the coach's (`--ours`; `team_a` is then ours in the player list and the team block alike), absent otherwise and in every report made before. Written by `map_report`. Published on `cvStats/identity` as `ours_team`; the linking page uses it after the coach's own answer and before guessing from links |
 | `self_checks` | list | the run's checks of the finished report (`pitchiq/run_checks.py`): `key`, `ok` (true, false, or null when not checked), `text`. Written by `process_match`, not `build_report_json` |
 | `stat_bar` | dict | what each stat may show on this match (session step 4.6, `pitchiq/stat_bar.py`, `docs/stat-bar.md`): `version`, `stats` (each stat's `state`, `shown`, `floor` or `hidden`, and `text`, the reason or label), `label` (a sentence for an odd match, or null). Written by `process_match` right after `self_checks` |
 | `quality` | dict | how much was seen: ball seen / filled share, tracks per cluster, position noise, blind spells, pitch coverage, realtime factor, ... |

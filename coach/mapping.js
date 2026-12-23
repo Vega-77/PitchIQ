@@ -3,17 +3,17 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=169';
+import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=170';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
-    currentAnswers, TEAM_A, TEAM_B, ENOUGH_SHARE, ownFiguresOf, figureShown,
+    currentAnswers, TEAM_A, TEAM_B, ENOUGH_SHARE, ownFor, figureShown,
     teamFigure,
-} from '../shared/report.js?v=169';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=169';
-import { state } from './shell.js?v=169';
-import { clockMap } from './review.js?v=169';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=169';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=169';
+} from '../shared/report.js?v=170';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=170';
+import { state } from './shell.js?v=170';
+import { clockMap } from './review.js?v=170';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=170';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=170';
 
 // ---------------------------------------------------------------- who is who
 
@@ -105,10 +105,7 @@ export function closeOwnTeam() {
 }
 
 function currentOwn() {
-    const identity = state.match?.cv?.identity;
-    return ownFiguresOf(
-        identity?.clusters, identity?.tracks, state.match?.cvMapping, state.match?.savedOurs,
-    );
+    return ownFor(state.match);
 }
 
 function renderOwnTeam(own, asking, view) {

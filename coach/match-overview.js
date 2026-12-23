@@ -3,21 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=169';
-import { isSample } from '../shared/sample-report.js?v=169';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=170';
+import { isSample } from '../shared/sample-report.js?v=170';
 import {
     cvQualityNotes, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
-    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFiguresOf,
-} from '../shared/report.js?v=169';
-import { CARD_COLOURS } from '../shared/events.js?v=169';
-import { barRows } from '../shared/report-bar.js?v=169';
-import { mountRail } from '../shared/rail.js?v=169';
+    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor,
+} from '../shared/report.js?v=170';
+import { CARD_COLOURS } from '../shared/events.js?v=170';
+import { barRows } from '../shared/report-bar.js?v=170';
+import { mountRail } from '../shared/rail.js?v=170';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=169';
-import { activeCv, state, teamLabels } from './shell.js?v=169';
+} from '../shared/ui.js?v=170';
+import { activeCv, state, teamLabels } from './shell.js?v=170';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.
@@ -226,10 +226,7 @@ function railCounts() {
     // down the page.
     // Counted over the figures the page lists (the coach's own shirts and anything already
     // matched), not the other team's; with the question unanswered, that is the question.
-    const identity = state.match?.cv?.identity;
-    const { own, view } = ownFiguresOf(
-        identity?.clusters, identity?.tracks, state.match?.cvMapping, state.match?.savedOurs,
-    );
+    const { own, view } = ownFor(state.match);
     const answered = currentAnswers(
         view.main.map((row) => row.cluster.cluster_id), state.match?.cvMapping,
     ).filter(Boolean).length;

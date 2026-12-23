@@ -91,6 +91,7 @@ def test_command_writes_a_report(tmp_path):
     assert r['period'] == 2 and r['source'] == 'half'
     assert r['teams']['team_a']['attacking_end'] == 'right'  # map team 0 defends x = 0
     assert r['window'] == {'start_s': 0.0, 'end_s': 1.0}
+    assert r['ours_team'] == 'team_a'  # the run was told which shirts are ours
 
 
 def test_command_refuses_a_missing_map(tmp_path, capsys):
