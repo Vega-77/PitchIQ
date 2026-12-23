@@ -144,6 +144,7 @@ SITE = os.environ.get('PIQ_SITE', 'https://vega-77.github.io/PitchIQ/')
 PIN_POLL_S = 60  # how often the run looks for the coach's pins
 PIN_REMIND_S = 1800  # and how often it says it is still waiting
 TICK_S = 30  # how often a running step's progress is looked at
+PEOPLE_STEP_MIN = 5.0  # a half's people step (PIQ_LOOK_JOIN): 3.5-6 min, 4-6 in step_people's words
 FAST_S = 2  # how often a step's new processes leave efficiency mode (FAST)
 # a run's processes leave Windows' efficiency mode (pitchiq.fast_cores) unless PIQ_FAST_CORES=0
 FAST = fast_cores.wanted('1')
@@ -437,7 +438,14 @@ class Run:
     def follow(self, s: Started) -> int:
         """Wait for a started step, keeping the coach's progress bar; its exit code."""
         key = None if getattr(self.beside, 'on', False) else step_of(s.name)
-        if key:
+        if key and s.name.startswith('people_'):
+            # PIQ_LOOK_JOIN's people step is shown on the map step, whose table time (15-40 min)
+            # is for a map that runs beside the ball: this one is minutes (step_people), and
+            # the same again for each half after it
+            tag = s.name[len('people_') :]
+            after = len(self.tags) - 1 - self.tags.index(tag) if tag in self.tags else 0
+            self.progress.begin(key, PEOPLE_STEP_MIN, PEOPLE_STEP_MIN * after)
+        elif key:
             self.progress.begin(key)
         while True:
             try:

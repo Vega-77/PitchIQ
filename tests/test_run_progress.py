@@ -289,3 +289,26 @@ def test_ours_given_wins_over_the_request(monkeypatch):
 def test_without_the_site_ours_must_be_given(argv):
     with pytest.raises(SystemExit):
         pm.main(argv)
+
+
+def test_a_step_with_its_own_time_is_not_counted_at_the_tables():
+    """The people step (PIQ_LOOK_JOIN) is shown on the map step, whose table time is for a map
+    that runs beside the ball: at the people step it said 41 min left for a 3.5-minute step."""
+    clock = Clock()
+    p = rp.Progress(None, None, None, clock=clock)
+    p.begin('map_h1')
+    table = p.left_s()
+    p.begin('ball')  # the run goes on from the ball step to the people step
+    p.begin('map_h1', 5.0, 5.0)
+    left = p.left_s()
+    assert left < table - 15 * 60  # the map's own 27 minutes are not in it: 23 min, not 41
+    later = sum(p.adds(k) for k in p.keys[p.keys.index('map_h1') + 1 :])
+    assert left == pytest.approx(later + 5 * 60 + 5 * 60)
+    clock.t += 2 * 60
+    assert p.left_s() == pytest.approx(left - 2 * 60)
+    assert p.expected('map_h1') == 5 * 60  # and the card's own pace (tick) reads the same time
+    p.begin('stats_h1')  # the next step has the table's time again
+    assert p.own_s is None and p.then_s == 0.0
+    assert p.expected('map_h1') == 60.0 * 27.5
+    p.waiting_for_pins(['h1'])
+    assert p.left_s() == pytest.approx(sum(p.adds(k) for k in p.keys[p.keys.index('pins') + 1 :]))

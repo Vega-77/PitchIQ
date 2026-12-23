@@ -179,3 +179,24 @@ def test_when_other_runs_cannot_be_looked_for_nothing_is_written(run, monkeypatc
     stop_in_check_inputs(monkeypatch)
     assert pm.run_steps(r) == 1
     assert site.docs == {}
+
+
+def test_the_people_step_tells_the_card_its_own_minutes(run, monkeypatch):
+    r, site = run
+    seen = []
+    r.progress = SimpleNamespace(begin=lambda *a: seen.append(a), at=lambda f: None)
+    started = lambda name: SimpleNamespace(  # noqa: E731
+        name=name,
+        proc=SimpleNamespace(wait=lambda timeout=None: 0),
+        sampler=SimpleNamespace(join=lambda: None),
+        t0=0.0,
+        peak=(0, 0),
+    )
+    r.follow(started('people_zz1'))
+    r.follow(started('people_zz2'))
+    r.follow(started('map_zz1'))
+    assert seen == [
+        ('map_h1', pm.PEOPLE_STEP_MIN, pm.PEOPLE_STEP_MIN),
+        ('map_h2', pm.PEOPLE_STEP_MIN, 0.0),
+        ('map_h1',),  # a normal run's call is the one it always made
+    ]

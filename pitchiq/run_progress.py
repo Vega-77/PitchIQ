@@ -99,16 +99,25 @@ class Progress:
         self.done: list[str] = []
         self.message = ''
         self.pin_halves: list[str] = []
+        self.own_s: float | None = None  # this step's own time, when the table's is not (`begin`)
+        self.then_s = 0.0
         self.wrote = 0.0
 
     # ------------------------------------------------------------ what the run says
 
-    def begin(self, key: str) -> None:
-        """A step starts: every step before it is done (or was done before this run)."""
+    def begin(self, key: str, minutes: float | None = None, then_minutes: float = 0.0) -> None:
+        """A step starts: every step before it is done (or was done before this run).
+
+        `minutes` and `then_minutes` are for a command shown on another step of the table whose
+        time is not that step's (PIQ_LOOK_JOIN's people step, shown on the map step: minutes
+        where the table has the map's 15-40, on a step that runs beside the ball): its own time,
+        and the time of what is left of its kind after it. Both end with the step."""
         if key == self.step and self.state == 'running':
             return
         i = self.keys.index(key)
         self.done = self.keys[:i]
+        self.own_s = None if minutes is None else 60.0 * minutes
+        self.then_s = 60.0 * then_minutes
         self.step, self.step_t0, self.fraction = key, self.clock(), 0.0
         self.state, self.message, self.pin_halves = 'running', '', []
         self.write(force=True)
@@ -120,6 +129,7 @@ class Progress:
     def waiting_for_pins(self, halves: list[str], why: str = '') -> None:
         if self.state != 'pins' or self.message != why:
             self.done = self.keys[: self.keys.index('pins')]
+            self.own_s, self.then_s = None, 0.0
             self.step, self.step_t0, self.fraction = 'pins', self.clock(), 0.0
             self.state, self.message, self.pin_halves = 'pins', why, halves
             self.write(force=True)
@@ -135,6 +145,8 @@ class Progress:
     # ------------------------------------------------------------ the time left
 
     def expected(self, key: str) -> float:
+        if key == self.step and self.own_s is not None:
+            return self.own_s
         lo, hi = next(s['min'] for s in self.steps if s['key'] == key)
         return 60.0 * (lo + hi) / 2
 
@@ -148,7 +160,7 @@ class Progress:
         if self.state == 'done':
             return 0.0
         i = self.keys.index(self.step)
-        later = sum(self.adds(k) for k in self.keys[i + 1 :])
+        later = sum(self.adds(k) for k in self.keys[i + 1 :]) + self.then_s
         took = self.clock() - self.step_t0
         if self.fraction >= TRUSTED:
             now = took * (1 - self.fraction) / self.fraction
