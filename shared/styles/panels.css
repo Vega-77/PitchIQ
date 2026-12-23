@@ -614,6 +614,15 @@ button.tl-row {
 .same-as-toggle.own-team-change { margin-left: 2px; }
 
 /* Who is linked and for how many minutes, and the one line the other shirts hide behind. */
+/* How many players are linked: the first thing in the block, a number over a bar. */
+.link-goal { display: grid; gap: 6px; margin: 4px 0 10px; }
+.link-goal:empty { display: none; }
+.link-goal-count { margin: 0; font-size: 15px; color: var(--text); }
+.link-goal-count strong { font-size: 24px; font-weight: 700; margin-right: 2px; }
+.link-goal-label { display: inline-block; min-width: 108px; font-size: 13px; color: var(--text-dim); }
+.link-goal-aside { margin: 0; font-size: 12px; }
+.link-goal .coverage-track { display: block; }
+.link-goal.is-ready .coverage-bar { background: var(--good); }
 .link-minutes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .link-minutes:empty { display: none; }
 .link-minute {

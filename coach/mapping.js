@@ -644,6 +644,8 @@ function updateMappingNote() {
 
     const { own, view } = currentOwn();
     if (own.canSplit && !own.shirts) {
+        renderLinkMinutes(null);
+        renderLinkGoal(null);
         setText('cv-clusters-note', `The video tracked ${clusters.length} figures from two teams. `
             + 'Say which shirts are yours first, and only your team’s figures are listed.');
         return;
@@ -652,33 +654,30 @@ function updateMappingNote() {
         const cover = playerCoverage({
             view, mapping: state.match?.cvMapping, roster: state.match?.roster, ours: own.shirts,
             limitS: reportLengthS(state.match?.cv), clusters, clock: clockMap(),
-            matchEndS: state.match?.stats?.matchEndS ?? null,
         });
-        // With a lineup the goal is the players who played. Without one nothing says how many
-        // played, so the page counts what is linked and suggests the side that started.
-        const counted = cover.halves
-            ? cover.halves.map((h) => `${h.label}: ${h.linked} of ${h.total} players linked.`).join(' ')
-              + ' A figure ends at half-time, so a player needs a link in each half they played.'
-            : cover.source === 'lineup'
-            ? `${cover.linked} of ${cover.total} players linked.`
-            : `${plural(cover.linked, 'player')} linked. No lineup is set, so start with the `
-              + `${SIDE_SIZE} who started.`;
-        // One link per player is the goal. A link brings only the minutes its figure was
-        // followed, which can be a few, so the minutes stay on the page, per player below.
-        setText('cv-clusters-note', `${counted}${tail} `
-            + (cover.ready
-                ? 'Every player has a link. More links to the same player are optional: they add '
-                  + 'minutes and distance. '
-                : 'One link per player is the goal: for each of your players, pick the longest '
-                  + 'figure you can tell is them. A link brings only the minutes the video followed '
-                  + 'that figure, which can be just a few, so the minutes are shown below. '
-                  + 'More links to the same player are optional: they add minutes and distance. ')
+        // The count comes first and is drawn as a number and a bar; the note says what to do
+        // in three sentences or fewer. With a lineup the goal is the players who played, and in
+        // a whole game once in each half they played. Without one nothing says how many played,
+        // so the page counts what is linked and suggests the side that started.
+        renderLinkGoal(cover, tail);
+        const first = cover.ready
+            ? (cover.halves ? 'Every player has a link in each half they played.' : 'Every player has a link.')
+            : cover.halves
+                ? 'A figure ends at half-time, so link each player once in each half they played.'
+                : cover.source === 'lineup'
+                    ? 'Link each of your players to the longest figure you can tell is them.'
+                    : (cover.lineupSize
+                        ? `The lineup lists only ${plural(cover.lineupSize, 'player')}, too few for a side, `
+                        : 'No lineup is set, ')
+                      + `so start with the ${SIDE_SIZE} who started.`;
+        setText('cv-clusters-note', `${first} More links to the same player are optional. `
             + (matched ? 'Publish the reports again to send these numbers to the players.'
                 : 'A figure left unmatched is simply not counted.'));
         renderLinkMinutes(cover);
         return;
     }
     renderLinkMinutes(null);
+    renderLinkGoal(null);
 
     setText('cv-clusters-note', matched
         ? `${matched} of ${clusters.length} tracked figures matched.${tail} `
@@ -687,6 +686,57 @@ function updateMappingNote() {
           + 'who — shirt numbers are a few pixels tall at this distance. Match '
           + 'the big ones to a player and their stats appear. A figure left '
           + 'unmatched is simply not counted.');
+}
+
+/**
+ * How many players are linked, as a number with a bar: the first thing in the block.
+ *
+ * One row for a lineup (3 of 11 players linked), one per half for a whole game, and a plain
+ * number with no bar when no lineup says how many played. `tail` is the ruled-out figures.
+ */
+function renderLinkGoal(cover, tail = '') {
+    const host = byId('cv-link-goal');
+    if (!host) return;
+    host.innerHTML = '';
+    host.classList.toggle('is-ready', Boolean(cover?.ready));
+    if (!cover) return;
+    const rows = cover.halves
+        ? cover.halves.map((h) => ({ label: h.label, linked: h.linked, total: h.total }))
+        : [{ label: '', linked: cover.linked, total: cover.source === 'lineup' ? cover.total : null }];
+    for (const row of rows) {
+        const line = document.createElement('p');
+        line.className = 'link-goal-count';
+        if (row.label) {
+            const label = document.createElement('span');
+            label.className = 'link-goal-label';
+            label.textContent = row.label;
+            line.append(label, ' ');
+        }
+        const number = document.createElement('strong');
+        number.textContent = row.total == null ? String(row.linked) : `${row.linked} of ${row.total}`;
+        line.append(number, ` ${row.total == null && row.linked === 1 ? 'player' : 'players'} linked`);
+        host.append(line);
+        if (row.total != null) {
+            const track = document.createElement('span');
+            track.className = 'coverage-track';
+            track.setAttribute('role', 'progressbar');
+            track.setAttribute('aria-label', `${row.label ? `${row.label}: ` : ''}players linked`);
+            track.setAttribute('aria-valuemin', '0');
+            track.setAttribute('aria-valuemax', String(row.total));
+            track.setAttribute('aria-valuenow', String(row.linked));
+            const bar = document.createElement('span');
+            bar.className = 'coverage-bar';
+            bar.style.width = `${row.total ? Math.round(Math.min(1, row.linked / row.total) * 100) : 0}%`;
+            track.append(bar);
+            host.append(track);
+        }
+    }
+    if (tail.trim()) {
+        const out = document.createElement('p');
+        out.className = 'link-goal-aside muted';
+        out.textContent = tail.trim();
+        host.append(out);
+    }
 }
 
 /** Each linked player and the minutes the video followed them, from their linked figures. */

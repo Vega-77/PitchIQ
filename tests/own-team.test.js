@@ -377,7 +377,7 @@ function wholeGame() {
 
 const coverHalves = ({ clock, clusters, tracks, roster }, mapping) => playerCoverage({
     view: ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' }),
-    mapping, roster, ours: 'team_a', clusters, clock, matchEndS: 5400,
+    mapping, roster, ours: 'team_a', clusters, clock,
 });
 
 test('two halves: a figure sits in one half, so one link leaves the player unknown in the other', () => {

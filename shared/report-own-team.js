@@ -202,7 +202,7 @@ export function ownFor(match) {
  * in both halves of the match `clock` (`matchClockMap`, which needs the second-half kick-off)
  * describes, the goal is one link per player in each half they played, and `halves` says how
  * far each half is: `[{ key, label, linked, total, ready }]`. A half's players are those with
- * a stint overlapping it (`matchEndS` ends a stint still open). A report of one half asks for
+ * a stint overlapping it (a stint still open runs to the end). A report of one half asks for
  * the players of that half only, when the clock can say which half it is. Who is on the pitch
  * is a fact about the match, so teams that change ends at half-time change nothing here.
  *
@@ -214,7 +214,7 @@ export function ownFor(match) {
  * players longest first; `halves` is null unless the goal is counted half by half.
  */
 export function playerCoverage({
-    view, mapping, roster, ours = null, limitS = null, clusters = null, clock = null, matchEndS = null,
+    view, mapping, roster, ours = null, limitS = null, clusters = null, clock = null,
 }) {
     const halfOf = (cluster) => {
         if (!clock?.knowsSecondHalf) return null;
@@ -254,9 +254,8 @@ export function playerCoverage({
     const playedIn = (entry, half) => {
         const lo = half === FIRST_HALF ? 0 : clock.secondHalfClockS;
         const hi = half === FIRST_HALF ? clock.secondHalfClockS : Infinity;
-        const open = Number.isFinite(matchEndS) ? matchEndS : Infinity;
         return (entry.stints || []).some(
-            (s) => realStint(s) && Math.min(s.outS ?? open, hi) > Math.max(s.inS, lo),
+            (s) => realStint(s) && Math.min(s.outS ?? Infinity, hi) > Math.max(s.inS, lo),
         );
     };
     const expectedIn = (half) => new Set(took.filter((r) => playedIn(r, half)).map((r) => r.id));
