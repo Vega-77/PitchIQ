@@ -40,7 +40,7 @@ class Doc:
     def collection(self, name):
         return Col(self.site, f'{self.path}/{name}')
 
-    def get(self):
+    def get(self, transaction=None):
         self.site.reads.append(self.path)
         if self.site.fail_reads and any(k in self.path for k in self.site.fail_reads):
             raise TimeoutError('the site did not answer')

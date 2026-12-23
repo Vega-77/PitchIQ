@@ -185,9 +185,20 @@ same reason, as dropping `cvPassAccuracy` from `player_report_fields` below.
 ## Teams the other way round
 
 Publishing again can put `team_a` and `team_b` the other way round (a re-run with another `--ours`, a
-fixed kit reading). On a match where a coach saved "Which shirts are yours?" (`cvMapping/ours`) or
-linked figures, `flipped_teams_warning` compares the two teams' kit colours on the published clusters
-with the new report's and puts one WARNING in `written["warnings"]` (printed by `publish_report`).
-It does not refuse, as `check_names_match_mode` does for names: links stay on their figures, and only
-the saved answer points the wrong way, which the coach fixes in one tap ("Change which shirts are
-yours"). Kits less than `TEAMS_FLIP_MIN_KIT_GAP` apart in Lab, or clusters with no colour, say nothing.
+fixed kit reading). A coach's saved "Which shirts are yours?" (`cvMapping/ours`, `byCluster.team`) was made
+against the report on the site, so it would now point at the other team's shirts. On a match that has
+that answer and a published `identity`, `publish` writes `identity` and `summary` in one Firestore
+transaction (`_land_with_answer`) that reads the answer and the published identity again, compares the two
+teams' kit colours (`teams_flip_state`) and, only when the new report is certainly flipped, sets
+`byCluster.team` to the other team: the coach keeps seeing the shirts they chose, and nothing else of the
+document moves. The move is decided against the identity that the same transaction replaces, so publishing
+the same report again moves nothing; a coach who answers meanwhile is not overwritten (the transaction
+starts again with their answer); if the commit fails, neither the report's identity and summary nor the
+answer changes. Written with the Admin SDK, which no rule applies to (`firestore.rules` is unchanged:
+it is the coach's own document and the rules keep clients to their own writes). Their links
+(`cvMapping/players`) are never touched. The warning in `written["warnings"]` (printed by
+`publish_report`) says what was changed. Kits less than `TEAMS_FLIP_MIN_KIT_GAP` apart in Lab cannot be
+told apart: the answer is left as it was and the warning says so. Clusters with no colour say nothing.
+With links only (no saved answer) nothing is written and the warning says there is no answer to change.
+Every other match is written as it always was. Checked against the emulator with the real client:
+`tests/test_team_flip_emulator.py`.

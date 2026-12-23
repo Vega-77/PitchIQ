@@ -6,7 +6,9 @@ writes the match viewer's map and moments under `.../cvViewer/*`. It uses a
 service-account key that bypasses every Firestore rule, so it refuses to:
 
 * read the key from anywhere but `PITCHIQ_SA_KEY`, or from inside the repo;
-* write outside that allowlist (never `players`, `users`, `invites`, `teams`);
+* write outside that allowlist (never `players`, `users`, `invites`, `teams`; the one write
+  beside `cvStats` and `playerReports` is a re-published match's `cvMapping/ours` moved to the other
+  team when the report's teams are certainly flipped, see `_land_with_answer`);
 * create a player report, rather than update one;
 * write per-player stats from clusters a human has not confirmed.
 
@@ -894,69 +896,141 @@ def _team_kits(clusters) -> dict[str, list[float]] | None:
     return kits
 
 
-def teams_are_flipped(published_clusters, new_clusters) -> bool:
-    """Whether the new report's team_a wears the shirts the published one called team_b (and the
-    reverse), by the kit colours on their clusters. False when either has no colours, or the
-    published kits are too alike to tell (`TEAMS_FLIP_MIN_KIT_GAP`)."""
+def teams_flip_state(published_clusters, new_clusters) -> str:
+    """How the new report's teams stand against the published one's, by the kit colours on their
+    clusters: 'flipped' (team_a here wears the shirts the published one called team_b, and the
+    reverse), 'same', 'alike' (the published kits are under `TEAMS_FLIP_MIN_KIT_GAP` apart, so
+    nothing can be told) or 'unknown' (either has no colours)."""
     import numpy as np
 
     old, new = _team_kits(published_clusters), _team_kits(new_clusters)
     if old is None or new is None:
-        return False
+        return 'unknown'
     if np.linalg.norm(old['team_a'] - old['team_b']) < TEAMS_FLIP_MIN_KIT_GAP:
-        return False
+        return 'alike'
     same = np.linalg.norm(old['team_a'] - new['team_a']) + np.linalg.norm(
         old['team_b'] - new['team_b']
     )
     flipped = np.linalg.norm(old['team_a'] - new['team_b']) + np.linalg.norm(
         old['team_b'] - new['team_a']
     )
-    return bool(flipped < same)
+    return 'flipped' if flipped < same else 'same'
 
+
+MAPPING_COLLECTION = 'cvMapping'
+OURS_DOC = (
+    'ours'  # the coach's saved "Which shirts are yours?": {byCluster: {team: 'team_a'|'team_b'}}
+)
 
 FLIPPED_WARNING = (
     'WARNING: this report has the two teams the other way round from the one on the site '
-    '(team_a here wears the shirts team_b wore there). {what} was made against the old '
-    "report's team_a, so the linking page would now show the other team's figures as the "
-    "coach's. Publishing goes ahead and nothing is lost. After it, ask the coach to open "
-    '"Who the video tracked" and tap "Change which shirts are yours" (or delete '
-    'cvMapping/ours on the match, and the page asks again). Their links stay on the figures '
+    '(team_a here wears the shirts team_b wore there). {what} Their links stay on the figures '
     'they were made on.'
+)
+FLIPPED_CHANGED = (
+    "The coach's saved answer was {saved}; it was changed to {other} in the same write as the "
+    'report, so they keep seeing the shirts they chose.'
+)
+FLIPPED_LINKS_ONLY = (
+    'There is no saved answer to change: the page works out its guess from their links. After '
+    'publishing, ask the coach to open "Who the video tracked" and check "Which shirts are '
+    'yours?".'
+)
+ALIKE_WARNING = (
+    "WARNING: the two teams' kits on the site are under {gap:.0f} Lab apart, too alike to tell "
+    'whether this report has team_a and team_b the other way round. {what} If the teams did '
+    'swap, it now shows the other shirts: ask the coach to open "Who the video tracked" and tap '
+    '"Change which shirts are yours". Their links stay on the figures they were made on.'
+)
+ALIKE_LEFT = "The coach's saved answer ({saved}) was left as it was."
+ALIKE_LINKS_ONLY = "Nothing was changed; the page's guess from their links may be the other team."
+CHECK_FAILED = (
+    'WARNING: could not check whether the teams are the other way round from the '
+    'report on the site ({why}); the coach should look at "Which shirts '
+    'are yours?" after this is published.'
 )
 
 
-def flipped_teams_warning(match_ref, report_json: dict) -> list[str]:
-    """A warning, as a list of one line, when publishing would put team_a and team_b the other
-    way round on a match where a coach has already said which team is theirs (`cvMapping/ours`)
-    or linked figures to players (`cvMapping/players`); an empty list otherwise.
+def _saved_team(snap) -> str | None:
+    """The team a saved `cvMapping/ours` names, or None."""
+    if not snap.exists:
+        return None
+    team = ((snap.to_dict() or {}).get('byCluster') or {}).get('team')
+    return team if team in ('team_a', 'team_b') else None
 
-    Names and links stay on the figures they were made on, so this is a warning and not a
-    refusal (the way `check_names_match_mode` refuses is for names that would land on other
-    players): the only thing that goes wrong is the coach's saved answer, or the page's guess
-    from their links, pointing at the other shirts. A read that fails is a warning too, as it
-    cannot be known."""
-    try:
-        ours = match_ref.collection('cvMapping').document('ours').get()
-        saved = (
-            (((ours.to_dict() or {}).get('byCluster') or {}).get('team')) if ours.exists else None
-        )
-        snap = match_ref.collection('cvMapping').document('players').get()
-        linked = ((snap.to_dict() or {}).get('byCluster') or {}) if snap.exists else {}
-        linked = [v for v in linked.values() if v != NOT_A_PLAYER]
-        if not saved and not linked:
-            return []
-        found = match_ref.collection(CV_STATS_COLLECTION).document(IDENTITY_DOC).get()
+
+def _other(team: str) -> str:
+    return 'team_b' if team == 'team_a' else 'team_a'
+
+
+def _flip_lines(state, saved, linked, changed=False) -> list[str]:
+    """The warning, as a list of one line or none, for what `teams_flip_state` found. `changed`:
+    the saved answer was moved to the other team in the same write."""
+    if state == 'flipped':
+        if saved and changed:
+            what = FLIPPED_CHANGED.format(saved=saved, other=_other(saved))
+        elif (
+            saved
+        ):  # not reached by publish; kept so the words never claim a change that did not happen
+            what = f"The coach's saved answer ({saved}) was left as it was."
+        else:
+            what = FLIPPED_LINKS_ONLY
+        return [FLIPPED_WARNING.format(what=what)]
+    if state == 'alike':
+        what = ALIKE_LEFT.format(saved=saved) if saved else ALIKE_LINKS_ONLY
+        return [ALIKE_WARNING.format(gap=TEAMS_FLIP_MIN_KIT_GAP, what=what)]
+    return []
+
+
+def _flip_facts(match_ref):
+    """What a coach has already said on the match and what is published: (saved answer or None,
+    whether any figure is linked, the published identity's clusters or None). Reads only."""
+    ours = match_ref.collection(MAPPING_COLLECTION).document(OURS_DOC).get()
+    saved = _saved_team(ours)
+    snap = match_ref.collection(MAPPING_COLLECTION).document('players').get()
+    linked = ((snap.to_dict() or {}).get('byCluster') or {}) if snap.exists else {}
+    linked = any(v != NOT_A_PLAYER for v in linked.values())
+    if not saved and not linked:
+        return None, False, None
+    found = match_ref.collection(CV_STATS_COLLECTION).document(IDENTITY_DOC).get()
+    published = (found.to_dict() or {}).get('clusters') if found.exists else None
+    return saved, linked, published
+
+
+def _run_in_transaction(db, fn):
+    """Run `fn(transaction)` as a Firestore transaction: its reads see one moment and its writes
+    land together or not at all; contention retries `fn` from the top. A seam for the tests."""
+    from google.cloud import firestore
+
+    return firestore.transactional(fn)(db.transaction())
+
+
+def _land_with_answer(db, match_ref, held: dict, new_clusters, linked: bool) -> list[str]:
+    """Write the report's `identity` and `summary` and, when this report has the teams the other
+    way round, the coach's saved answer moved to the other team, in one transaction.
+
+    The saved answer is read again inside it, with the published identity it was made against,
+    so a coach who changes it meanwhile is neither overwritten nor missed (the transaction
+    starts again with what they wrote), and the move is decided against the identity that this
+    very write replaces: publishing the same report twice finds the teams the same the second
+    time and moves nothing. Only `byCluster.team` of the answer is touched. Returns the warning."""
+    stats = match_ref.collection(CV_STATS_COLLECTION)
+    ours_ref = match_ref.collection(MAPPING_COLLECTION).document(OURS_DOC)
+    identity_ref = stats.document(IDENTITY_DOC)
+
+    def body(transaction):
+        saved = _saved_team(ours_ref.get(transaction=transaction))
+        found = identity_ref.get(transaction=transaction)
         published = (found.to_dict() or {}).get('clusters') if found.exists else None
-    except Exception as e:  # not knowing is worth a line, not a stop
-        return [
-            f'WARNING: could not check whether the teams are the other way round from the '
-            f'report on the site ({type(e).__name__}); the coach should look at "Which shirts '
-            'are yours?" after this is published.'
-        ]
-    if not published or not teams_are_flipped(published, report_json.get('clusters')):
-        return []
-    what = f"The coach's saved answer ({saved})" if saved else "The page's guess from their links"
-    return [FLIPPED_WARNING.format(what=what)]
+        state = teams_flip_state(published, new_clusters) if saved and published else 'same'
+        changed = state == 'flipped'
+        transaction.set(identity_ref, held[IDENTITY_DOC])
+        transaction.set(stats.document(SUMMARY_DOC), held[SUMMARY_DOC])
+        if changed:
+            transaction.update(ours_ref, {'byCluster.team': _other(saved)})
+        return _flip_lines(state, saved, linked, changed)
+
+    return _run_in_transaction(db, body)
 
 
 def publish(
@@ -991,8 +1065,25 @@ def publish(
         'playerReports': 0,
         'removed': [],
         'skipped': [],
-        'warnings': flipped_teams_warning(match_ref, report_json),
+        'warnings': [],
     }
+    # A coach's saved answer to "Which shirts are yours?" on a match that has a published report
+    # (every other match is written as it always was): the report's `identity` and `summary`
+    # then land in one transaction with the answer, which moves to the other team when the
+    # report has the teams the other way round.
+    atomic = False
+    try:
+        saved, linked, published = _flip_facts(match_ref)
+        atomic = bool(saved and published)
+    except Exception as e:  # not knowing is worth a line, not a stop
+        written['warnings'] = [CHECK_FAILED.format(why=type(e).__name__)]
+        saved = linked = published = None
+    if not atomic and not written['warnings']:
+        written['warnings'] = (
+            _flip_lines(teams_flip_state(published, report_json.get('clusters')), saved, linked)
+            if published
+            else []
+        )
     pictured = sum(1 for c in report_json.get('clusters') or [] if c.get('thumb'))
     if written['thumbs'] < pictured:
         written['skipped'].append(
@@ -1005,8 +1096,16 @@ def publish(
     # coach deleted. That is the right way round: the deletion is about not keeping
     # them lying about, and someone who re-runs the pipeline has asked for them
     # back. It is also why the control says the pipeline can produce them again.
+    held = {}
     for did, data in docs.items():
+        if atomic and did in (IDENTITY_DOC, SUMMARY_DOC):
+            held[did] = data
+            continue
         stats.document(did).set(data)
+    if held:
+        written['warnings'] = _land_with_answer(
+            db, match_ref, held, report_json.get('clusters'), linked
+        )
     # Heatmap parts an earlier run wrote and this one does not name. Removed after the
     # summary, so a page that read the old identity finds its parts until then.
     written['removed'] = sorted(
