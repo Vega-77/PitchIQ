@@ -170,3 +170,59 @@ def test_memory_stays_flat_when_the_rows_double(lab):
     big = _peak(lab, 'zz5', 4000)  # 20 k rows, 40 MB
     whole_array_growth = (4000 - 2000) * 5 * 1024 * 2
     assert big - small < 0.25 * whole_array_growth, (small, big)
+
+
+def _old_unpack(npz, dest):
+    np.save(dest, np.load(npz)['feat'])
+
+
+def test_unpack_gives_the_bytes_np_save_would_for_old_and_new_files(lab):
+    arr = np.random.default_rng(2).standard_normal((3000, 1024)).astype(np.float16)
+    old = pl._paths('zz6')['feat']
+    np.savez_compressed(old, feat=arr, layer=pl.FEATURE_LAYER)  # an old file
+    new = lab / 'out' / 'new.npz'
+    raw = lab / 'out' / 'raw.npy'
+    np.save(raw, arr)
+    pl._deflate_features(raw, new, pl.FEATURE_LAYER)  # one written by features()
+    for k, npz in enumerate((old, new)):
+        want = lab / 'out' / f'want{k}.npy'
+        _old_unpack(npz, want)
+        got = lab / 'out' / f'got{k}.npy'
+        assert pl._copy_member(npz, 'feat.npy', got, piece=5000)  # many small blocks
+        assert got.read_bytes() == want.read_bytes()
+    assert pl.feature_cache('zz6') == pl.feature_map_path('zz6')
+    assert pl.feature_map_path('zz6').read_bytes() == (lab / 'out' / 'want0.npy').read_bytes()
+    assert not list((lab / 'out').glob('*.part*'))
+
+
+def test_a_damaged_npz_leaves_no_npy(lab):
+    arr = np.random.default_rng(3).standard_normal((3000, 1024)).astype(np.float16)
+    good = lab / 'out' / 'good.npz'
+    np.savez_compressed(good, feat=arr, layer=pl.FEATURE_LAYER)
+    data = good.read_bytes()
+    path, raw = pl._paths('zz7')['feat'], pl.feature_map_path('zz7')
+    cut = data[: len(data) // 2]  # cut off: no directory at the end
+    flipped = bytearray(data)  # a byte changed inside the data: the checksum fails
+    flipped[len(data) // 3] ^= 0xFF
+    for bad in (cut, bytes(flipped)):
+        path.write_bytes(bad)
+        with pytest.raises(Exception):
+            pl.feature_cache('zz7')
+        assert not raw.exists() and not list((lab / 'out').glob('*.part*'))
+
+
+def test_unpack_memory_stays_flat_when_the_rows_double(lab):
+    def peak(rows):
+        arr = np.random.default_rng(4).standard_normal((rows, 1024)).astype(np.float16)
+        path = pl._paths('zz8')['feat']
+        np.savez_compressed(path, feat=arr, layer=pl.FEATURE_LAYER)
+        pl.feature_map_path('zz8').unlink(missing_ok=True)
+        del arr
+        tracemalloc.start()
+        pl.feature_cache('zz8')
+        p = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        return p
+
+    small, big = peak(30000), peak(60000)  # both longer than one 16 MB block
+    assert big - small < 0.25 * (30000 * 2048), (small, big)

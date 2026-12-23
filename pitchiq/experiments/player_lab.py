@@ -546,12 +546,37 @@ def feature_cache(tag: str) -> Path | None:
         return None
     if raw.exists() and raw.stat().st_mtime >= path.stat().st_mtime:
         return raw
-    feat = np.load(path)['feat']
     tmp = raw.with_name(raw.stem + '.part.npy')
-    np.save(tmp, feat)
-    del feat
-    os.replace(tmp, raw)
+    try:
+        if not _copy_member(path, 'feat.npy', tmp):  # not a zip with that member: the old way
+            feat = np.load(path)['feat']
+            np.save(tmp, feat)
+            del feat
+        os.replace(tmp, raw)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return raw
+
+
+def _copy_member(npz: Path, member: str, dest: Path, piece: int = 1 << 24) -> bool:
+    """Copy `member` (a .npy file inside the zip: np.savez writes each array with the same
+    writer np.save uses, so the bytes are what np.save would write) to `dest`, `piece` bytes at a
+    time. It reads to the end of the member, which tests the zip's checksum, and checks the
+    size; a cut-off or damaged file raises. False when the member is not there."""
+    import shutil
+    import zipfile
+
+    with zipfile.ZipFile(npz) as zf:
+        try:
+            info = zf.getinfo(member)
+        except KeyError:
+            return False
+        with zf.open(info) as src, open(dest, 'wb') as dst:
+            shutil.copyfileobj(src, dst, piece)
+    if dest.stat().st_size != info.file_size:
+        raise OSError(f'{dest}: {dest.stat().st_size} bytes copied of {info.file_size}')
+    return True
 
 
 def projector(tag: str, w: int, h: int) -> tuple[PitchProjector, object]:
