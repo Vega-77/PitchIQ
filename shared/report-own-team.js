@@ -21,8 +21,12 @@ export const TEAM_B = 'team_b';
 
 // A team's listed time is "linked enough" at this share. Measured on a full half: the
 // longest 22 entries of one team cover 80% of its time with the people step, about 120 with
-// today's entries; the rest are short and optional either way.
+// today's entries; the rest are short and optional either way. This is no longer the coach's
+// goal (that is one link per player, `playerCoverage`); the share is still reported.
 export const ENOUGH_SHARE = 0.8;
+
+// A side on the pitch, for a match whose lineup was never set (so nothing says who played).
+export const SIDE_SIZE = 11;
 
 // Links are read as "these are ours" only when there are at least this many of them and this
 // share of the linked time sits on one side. About 5% of a team's time can sit under the other
@@ -164,6 +168,47 @@ export function ownFor(match) {
     );
     if (match && found.own.source === 'links') match.heldGuess = found.own.shirts;
     return found;
+}
+
+/**
+ * How many of the coach's own players have a link, and the minutes each has.
+ *
+ * The goal is one link per player. `view` is `ownFigures`' result (the listed figures, and any
+ * figure already linked on the other shirts), `mapping` the coach's links, `roster` the match's
+ * lineup: the players who took the field are those with a stint, so a squad bigger than the
+ * team that played is not asked for. With no lineup nothing says who played, so a side of
+ * `SIDE_SIZE` is assumed (`source: 'side'`). A linked player who is not in the lineup does not
+ * count towards the total, and is counted in `extra`. Minutes are the tracked minutes of the
+ * player's linked figures added up: a figure covers only the time the video followed it.
+ *
+ * `{ linked, total, source, extra, ready, players: [{ id, minutes, figures }] }`, players
+ * longest first.
+ */
+export function playerCoverage({ view, mapping, roster }) {
+    const byPlayer = new Map();
+    for (const row of view?.main || []) {
+        const player = (mapping || {})[String(row.cluster.cluster_id)];
+        if (!player || player === NOT_A_PLAYER) continue;
+        const have = byPlayer.get(player) || { id: player, minutes: 0, figures: 0 };
+        have.minutes += row.minutes;
+        have.figures += 1;
+        byPlayer.set(player, have);
+    }
+    const players = [...byPlayer.values()].sort((a, b) => b.minutes - a.minutes);
+    const played = new Set(
+        (roster || []).filter((r) => (r?.stints || []).length > 0).map((r) => r.id),
+    );
+    if (!played.size) {
+        return {
+            linked: players.length, total: SIDE_SIZE, source: 'side', extra: 0,
+            ready: players.length >= SIDE_SIZE, players,
+        };
+    }
+    const linked = players.filter((p) => played.has(p.id)).length;
+    return {
+        linked, total: played.size, source: 'lineup', extra: players.length - linked,
+        ready: linked >= played.size, players,
+    };
 }
 
 function summary(main, others, mapping) {

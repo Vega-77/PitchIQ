@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
     ownTeam, ownFor, ownFigures, figureShown, figureMinutes, hasBothTeams, teamFigure, ENOUGH_SHARE,
-    NOT_A_PLAYER,
+    NOT_A_PLAYER, playerCoverage, SIDE_SIZE,
 } from '../shared/report.js';
 import { figuresOf, REPORT_KINDS } from './fixtures.js';
 
@@ -220,4 +220,49 @@ test('a loaded match reads its saved answer, then its report, from where the pag
     assert.equal(ownFor(match).own.source, 'report');
     assert.equal(ownFor({ ...match, savedOurs: 'team_a' }).own.shirts, 'team_a');
     assert.equal(ownFor({ cv: { identity: { clusters, tracks } } }).own.shirts, null);
+});
+
+// ------------------------------------------------------------ one link per player
+
+test('players linked: one per player however many figures, counted against who played', () => {
+    const { clusters, tracks } = figuresOf('joined');
+    const mapping = {
+        ...matchFirst(clusters, 'team_a', 4, 'p-rae'),
+        [String(clusters.filter((c) => c.team === 'team_a')[4].cluster_id)]: 'p-amir',
+    };
+    const view = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' });
+    const stint = [{ inS: 0, outS: null }];
+    const roster = [
+        { id: 'p-rae', stints: stint }, { id: 'p-amir', stints: stint },
+        { id: 'p-sam', stints: stint }, { id: 'p-bench', stints: [] },
+    ];
+    const found = playerCoverage({ view, mapping, roster });
+    // Four figures of one player and one of another: two players, of the three who played
+    // (the bench player with no stint is not asked for).
+    assert.equal(found.linked, 2);
+    assert.equal(found.total, 3);
+    assert.equal(found.source, 'lineup');
+    assert.equal(found.ready, false);
+    assert.deepEqual(found.players.map((p) => [p.id, p.figures]), [['p-rae', 4], ['p-amir', 1]]);
+    const own = view.main.filter((r) => r.cluster.team === 'team_a');
+    assert.equal(found.players[0].minutes, own.slice(0, 4).reduce((s, r) => s + r.minutes, 0));
+    assert.ok(found.players[0].minutes >= found.players[1].minutes, 'longest first');
+
+    // Everyone linked: ready. A linked player outside the lineup is extra, not a player short.
+    const all = { ...mapping, [String(own[5].cluster.cluster_id)]: 'p-sam', [String(own[6].cluster.cluster_id)]: 'p-guest' };
+    const full = playerCoverage({ view: ownFigures({ figures: clusters, tracks, mapping: all, ours: 'team_a' }), mapping: all, roster });
+    assert.deepEqual([full.linked, full.total, full.extra, full.ready], [3, 3, 1, true]);
+});
+
+test('players linked: "not a player" and unlinked figures do not count, and no lineup assumes a side', () => {
+    const { clusters, tracks } = figuresOf('joined');
+    const mine = clusters.filter((c) => c.team === 'team_a');
+    const mapping = { [String(mine[0].cluster_id)]: NOT_A_PLAYER, [String(mine[1].cluster_id)]: 'p-rae' };
+    const view = ownFigures({ figures: clusters, tracks, mapping, ours: 'team_a' });
+    for (const roster of [undefined, [], [{ id: 'p-rae', stints: [] }]]) {
+        const found = playerCoverage({ view, mapping, roster });
+        assert.deepEqual([found.linked, found.total, found.source, found.ready], [1, SIDE_SIZE, 'side', false]);
+    }
+    const none = playerCoverage({ view: ownFigures({ figures: clusters, tracks, mapping: {}, ours: 'team_a' }), mapping: {}, roster: [] });
+    assert.deepEqual([none.linked, none.players.length], [0, 0]);
 });

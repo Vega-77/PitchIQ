@@ -2117,35 +2117,39 @@ test('a report with no team information lists everyone and asks nothing', async 
     assert.equal(text('cv-own-team'), '');
 });
 
-test('the progress says how much of your team is matched, and that the short ones are optional', async () => {
+test('the progress counts your players linked, one link each, and keeps the minutes in view', async () => {
     const figures = figuresOf('joined');
-    const ownLongest = figures.clusters.filter((c) => c.team === 'team_a');
-    const five = Object.fromEntries(ownLongest.slice(0, 5).map((c) => [String(c.cluster_id), 'p-rae']));
+    const own = figures.clusters.filter((c) => c.team === 'team_a');
+    // Five figures, all of one player: five links but one player of the three in the lineup.
+    const five = Object.fromEntries(own.slice(0, 5).map((c) => [String(c.cluster_id), 'p-rae']));
     await openFigures(figures, { ours: 'team_a', mapping: five }, 'progress-few');
 
-    const share = (count) => Math.round(
-        100 * ownLongest.slice(0, count).reduce((s, c) => s + c.minutes_tracked, 0)
-        / ownLongest.reduce((s, c) => s + c.minutes_tracked, 0));
     assert.equal(text('cv-clusters-note'),
-        `5 of your 44 tracked figures matched, covering ${share(5)}% of your team’s tracked time. `
-        + 'About 80% is enough, and the short ones at the end are optional. '
+        '1 of 3 players linked. One link per player is the goal: for each of your players, pick '
+        + 'the longest figure you can tell is them. A link brings only the minutes the video followed '
+        + 'that figure, which can be just a few, so the minutes are shown below. '
+        + 'More links to the same player are optional: they add minutes and distance. '
         + 'Publish the reports again to send these numbers to the players.');
+    assert.ok(!/80%|plenty|covering/.test(text('cv-clusters-note')), 'the old goal is still there');
+    assert.equal(el('cv-clusters').querySelector('.cluster-enough'), null, 'the 80% line is still drawn');
+    const minutes = (ids) => Math.round(ids.reduce((s, c) => s + c.minutes_tracked, 0));
+    assert.deepEqual(
+        el('cv-link-minutes').querySelectorAll('.link-minute').map((n) => n.textContent),
+        [`Rae Nkemelu · ${minutes(own.slice(0, 5))} min`]);
 
-    // The line the list draws where 80% of the team's time is reached.
-    const rows = [...el('cv-clusters').children];
-    const at = rows.findIndex((n) => n.classList.contains('cluster-enough'));
-    assert.ok(at > 15 && at < 30, `the "optional" line is at row ${at}`);
-    assert.equal(rows.slice(0, at).filter((n) => n.classList.contains('cluster-row')).length, at);
-    assert.match(rows[at].textContent,
-        new RegExp(`^The ${at} figures above are \\d\\d% of your team’s tracked time\\. `
-            + `The ${44 - at} shorter figures below are optional`));
-
-    // Past it, the page says so.
-    const enough = Object.fromEntries(ownLongest.slice(0, at).map((c) => [String(c.cluster_id), 'p-rae']));
-    await openFigures(figures, { ours: 'team_a', mapping: enough }, 'progress-enough');
+    // One link each for the three: every player has one, and more links are optional.
+    const three = Object.fromEntries(
+        [['p-rae', 0], ['p-amir', 1], ['p-sam', 2]].map(([id, at]) => [String(own[at].cluster_id), id]));
+    await openFigures(figures, { ours: 'team_a', mapping: three }, 'progress-all');
     assert.match(text('cv-clusters-note'),
-        new RegExp(`^${at} of your 44 tracked figures matched, covering \\d\\d% of your team’s `
-            + 'tracked time\\. That is plenty: the short ones further down are optional\\.'));
+        /^3 of 3 players linked\. Every player has a link\. More links to the same player are optional: they add minutes and distance\. /);
+    assert.equal(el('cv-link-minutes').querySelectorAll('.link-minute').length, 3);
+
+    // Nothing linked yet: 0 of 3, and no minutes list.
+    await openFigures(figures, { ours: 'team_a', mapping: {} }, 'progress-none');
+    assert.match(text('cv-clusters-note'), /^0 of 3 players linked\. One link per player is the goal/);
+    assert.match(text('cv-clusters-note'), /A figure left unmatched is simply not counted\.$/);
+    assert.equal(el('cv-link-minutes').querySelectorAll('.link-minute').length, 0);
 });
 
 test('suggestions of the same player come only from the figures on the list', async () => {

@@ -613,14 +613,14 @@ button.tl-row {
 .own-team-line { margin: 0; font-size: 12px; }
 .same-as-toggle.own-team-change { margin-left: 2px; }
 
-/* The line under the longest figures, and the one line the others hide behind. */
-.cluster-enough {
-    margin: 4px 0;
-    padding: 8px 12px;
-    border-top: 1px dashed var(--line-hi);
-    border-bottom: 1px dashed var(--line-hi);
-    font-size: 13px;
-    font-weight: 600;
+/* Who is linked and for how many minutes, and the one line the other shirts hide behind. */
+.link-minutes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.link-minutes:empty { display: none; }
+.link-minute {
+    padding: 3px 10px;
+    border: 1px solid var(--line-hi);
+    border-radius: 999px;
+    font-size: 12px;
     color: var(--text-dim);
 }
 .cluster-others { margin-top: 12px; }

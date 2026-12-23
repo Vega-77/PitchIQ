@@ -6,7 +6,7 @@
 import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=172';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
-    currentAnswers, TEAM_A, TEAM_B, ENOUGH_SHARE, ownFor, figureShown,
+    currentAnswers, TEAM_A, TEAM_B, playerCoverage, ownFor, figureShown,
     teamFigure,
 } from '../shared/report.js?v=172';
 import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=172';
@@ -71,14 +71,7 @@ export function renderClusterMapping() {
     const ordered = [...clusters]
         .filter((c) => place.has(c.cluster_id))
         .sort((a, b) => place.get(a.cluster_id) - place.get(b.cluster_id));
-    let drawn = 0;
-    for (const cluster of ordered) {
-        host.append(clusterRow(cluster, mapping));
-        drawn += 1;
-        if (own.shirts && drawn === view.enoughCount && drawn < ordered.length) {
-            host.append(enoughLine(view));
-        }
-    }
+    for (const cluster of ordered) host.append(clusterRow(cluster, mapping));
     renderOthers(view, mapping);
     restoreFocus();
 }
@@ -205,17 +198,6 @@ async function chooseOwnTeam(team) {
         toast('Could not save which shirts are yours, so this page will ask again '
             + 'next time. ' + (err.message || ''), true);
     }
-}
-
-/** The line under the longest figures that together cover most of the team's time. */
-function enoughLine(view) {
-    const line = document.createElement('p');
-    line.className = 'cluster-enough';
-    const left = view.main.length - view.enoughCount;
-    line.textContent = `The ${view.enoughCount} figures above are ${Math.round(view.enoughShare * 100)}% `
-        + `of your team’s tracked time. The ${plural(left, 'shorter figure')} below are `
-        + 'optional: match them if you like.';
-    return line;
 }
 
 /** The other team's figures and the unclear ones, behind one line that says how many. */
@@ -667,23 +649,25 @@ function updateMappingNote() {
         return;
     }
     if (own.shirts) {
-        const pct = Math.round(view.share * 100);
-        const enough = view.share >= ENOUGH_SHARE;
-        setText('cv-clusters-note', matched
-            ? `${matched} of your ${view.main.length} tracked figures matched, covering ${pct}% of `
-              + `your team’s tracked time.${tail} `
-              + (enough
-                  ? 'That is plenty: the short ones further down are optional. '
-                  : `About ${Math.round(ENOUGH_SHARE * 100)}% is enough, and the short ones at the `
-                    + 'end are optional. ')
-              + 'Publish the reports again to send these numbers to the players.'
-            : `The video tracked ${view.main.length} figures in your shirts and cannot tell who is `
-              + 'who — shirt numbers are a few pixels tall at this distance. Match the big ones to a '
-              + `player and their stats appear. About ${Math.round(ENOUGH_SHARE * 100)}% of your `
-              + 'team’s tracked time is enough: the short ones at the end are optional. A figure '
-              + 'left unmatched is simply not counted.');
+        const cover = playerCoverage({ view, mapping: state.match?.cvMapping, roster: state.match?.roster });
+        const counted = `${cover.linked} of ${cover.total} ${cover.total === 1 ? 'player' : 'players'} linked`
+            + (cover.extra ? `, plus ${cover.extra} not in the lineup` : '') + '.';
+        // One link per player is the goal. A link brings only the minutes its figure was
+        // followed, which can be a few, so the minutes stay on the page, per player below.
+        setText('cv-clusters-note', `${counted}${tail} `
+            + (cover.ready
+                ? 'Every player has a link. More links to the same player are optional: they add '
+                  + 'minutes and distance. '
+                : 'One link per player is the goal: for each of your players, pick the longest '
+                  + 'figure you can tell is them. A link brings only the minutes the video followed '
+                  + 'that figure, which can be just a few, so the minutes are shown below. '
+                  + 'More links to the same player are optional: they add minutes and distance. ')
+            + (matched ? 'Publish the reports again to send these numbers to the players.'
+                : 'A figure left unmatched is simply not counted.'));
+        renderLinkMinutes(cover);
         return;
     }
+    renderLinkMinutes(null);
 
     setText('cv-clusters-note', matched
         ? `${matched} of ${clusters.length} tracked figures matched.${tail} `
@@ -692,6 +676,22 @@ function updateMappingNote() {
           + 'who — shirt numbers are a few pixels tall at this distance. Match '
           + 'the big ones to a player and their stats appear. A figure left '
           + 'unmatched is simply not counted.');
+}
+
+/** Each linked player and the minutes the video followed them, from their linked figures. */
+function renderLinkMinutes(cover) {
+    const host = byId('cv-link-minutes');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!cover?.players.length) return;
+    const names = new Map((state.match?.roster || []).map((r) => [r.id, r.playerName]));
+    for (const player of cover.players) {
+        const chip = document.createElement('span');
+        chip.className = 'link-minute';
+        const minutes = player.minutes < 1 ? 'under a minute' : `${Math.round(player.minutes)} min`;
+        chip.textContent = `${names.get(player.id) || 'A player'} · ${minutes}`;
+        host.append(chip);
+    }
 }
 
 // ------------------------------------------------- the pictures, and dropping them
