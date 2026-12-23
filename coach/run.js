@@ -8,10 +8,10 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { watchRun, requestRun, cancelRunRequest } from '../shared/db.js?v=175';
-import { runView } from '../shared/run-view.js?v=175';
-import { byId, toast } from '../shared/ui.js?v=175';
-import { state } from './shell.js?v=175';
+import { watchRun, requestRun, cancelRunRequest } from '../shared/db.js?v=176';
+import { runView } from '../shared/run-view.js?v=176';
+import { byId, toast } from '../shared/ui.js?v=176';
+import { state } from './shell.js?v=176';
 
 const HALF_NAME = { h1: 'first half', h2: 'second half' };
 let steps = null;

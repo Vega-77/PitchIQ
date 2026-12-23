@@ -62,9 +62,9 @@ describe('the picture', () => {
         assert.equal(a.depth, -9);
         assert.equal(a.width, 5);
         assert.equal(a.band, 'back');
-        assert.equal(S.bandWord('back'), 'mostly back');
+        assert.equal(S.bandWord('back'), 'mostly at the back');
         assert.equal(S.bandWord('middle'), 'mostly in the middle');
-        assert.equal(S.bandWord('front'), 'mostly front');
+        assert.equal(S.bandWord('front'), 'mostly at the front');
         assert.equal(S.bandWord(null), null);
     });
 
@@ -78,15 +78,35 @@ describe('the picture', () => {
 describe('who is missing, and why', () => {
     test('a figure nobody linked is counted, once or many', () => {
         const one = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1)])), linkAll, people);
-        assert.deepEqual(one.halves[0].notes, ['Not linked yet: 1 figure followed for 5 minutes or more.']);
+        assert.deepEqual(one.halves[0].notes, ['Not linked yet: up to 1 more player with a figure followed for 5 minutes or more.']);
         const two = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1), fig(10, 5, 2, 2)])), linkAll, people);
-        assert.deepEqual(two.halves[0].notes, ['Not linked yet: 2 figures followed for 5 minutes or more.']);
+        assert.deepEqual(two.halves[0].notes, ['Not linked yet: up to 2 more players with a figure followed for 5 minutes or more.']);
     });
 
-    test('a figure marked not-a-player counts as not linked', () => {
+    test('a figure the coach marked not-a-player is neither drawn nor asked for', () => {
         const view = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1)])), { ...linkAll, 9: NOT_A_PLAYER }, people);
         assert.equal(view.halves[0].areas.length, 4);
-        assert.match(view.halves[0].notes[0], /^Not linked yet: 1 figure/);
+        assert.deepEqual(view.halves[0].notes, []);
+    });
+
+    test('it asks only while fewer players are linked than started, and for players not figures', () => {
+        const extra = [...four, fig(9, 6, 1, 1), fig(10, 6, 2, 2), fig(11, 6, 3, 3)];
+        const asked = (expected) => S.buildTeamShape(block(half(extra)), linkAll, people, expected).halves[0].notes;
+        assert.deepEqual(asked(5), ['Not linked yet: up to 1 more player with a figure followed for 5 minutes or more.']);
+        assert.deepEqual(asked(4), []);
+        assert.deepEqual(asked(2), []);
+    });
+
+    test('a second figure of a player already linked asks for nothing', () => {
+        const view = S.buildTeamShape(block(half([...four, fig(9, 6, -8, 5)])), { ...linkAll, 9: 'a' }, people, 4);
+        assert.deepEqual(view.halves[0].notes, []);
+    });
+
+    test('a link to someone not on the roster is skipped, not drawn as a question mark', () => {
+        const view = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1)])), { ...linkAll, 9: 'gone' }, people);
+        assert.equal(view.halves[0].areas.length, 4);
+        assert.ok(view.halves[0].areas.every((a) => a.label !== '?' && a.name !== 'A player'));
+        assert.deepEqual(view.halves[0].notes, []);
     });
 
     test('a linked player seen in the half but under 5 minutes is named', () => {
@@ -121,7 +141,7 @@ describe('who is missing, and why', () => {
 describe('too few players', () => {
     test('fewer than four draw nothing and say how many more links would', () => {
         const three = four.slice(0, 3);
-        const view = S.buildTeamShape(block(half(three)), linkAll, people);
+        const view = S.buildTeamShape(block(half([...three, fig(9, 6, 1, 1)])), linkAll, people);
         const [first] = view.halves;
         assert.equal(first.picture, false);
         assert.deepEqual(first.areas, []);
@@ -129,9 +149,18 @@ describe('too few players', () => {
         assert.equal(first.fewSentence,
             'Not enough to draw yet: 1 more player linked to a figure followed for 5 minutes or more '
             + 'would show this half.');
-        const none = S.buildTeamShape(block(half(three)), {}, people).halves[0];
+        const none = S.buildTeamShape(block(half([...three, fig(9, 6, 1, 1)])), {}, people).halves[0];
         assert.equal(none.needMore, 4);
         assert.match(none.fewSentence, /^Not enough to draw yet: 4 more players linked/);
+        const lots = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1), fig(10, 6, 1, 1)])), {}, people).halves[0];
+        assert.match(lots.fewSentence, /^Not enough to draw yet: 4 more players linked/);
+    });
+
+    test('a half nobody was followed long enough in never asks for links', () => {
+        const h = S.buildTeamShape(block(half([])), linkAll, people).halves[0];
+        assert.equal(h.fewSentence, 'No player was followed long enough in this half.');
+        const two = S.buildTeamShape(block(half(four.slice(0, 2))), linkAll, people).halves[0];
+        assert.equal(two.fewSentence, 'Too few players were followed long enough in this half to draw it.');
     });
 
     test('exactly four is enough', () => {
@@ -195,6 +224,7 @@ describe('two halves', () => {
         assert.equal(view.halves[0].picture, true);
         assert.equal(view.halves[1].picture, false);
         assert.equal(view.halves[1].needMore, 2);
+        assert.match(view.halves[1].fewSentence, /^Too few/);
         assert.equal(view.halves[1].attackingEnd, 'left');
         assert.equal(S.halfTitle(2), 'Second half');
         assert.equal(S.halfTitle(1), 'First half');
@@ -220,16 +250,19 @@ describe('the words', () => {
         const view = S.buildTeamShape(block(half([...four, fig(9, 6, 1, 1)], { cluster_ids: [40] })), { ...linkAll, 40: 'e' }, people);
         const all = [view.lede, view.softNote, ...view.halves.flatMap((h) => [...h.notes, S.halfText(h)])].join(' ');
         assert.doesNotMatch(all, /\b(left|right|centre|4-4-2|formation|wing)\b/i);
-        assert.doesNotMatch(S.halfText(view.halves[0]), /\d/);
     });
 
     test('the text version gives the order front to back, then across', () => {
         const text = S.halfText(S.buildTeamShape(block(half(four)), linkAll, people).halves[0]);
         assert.equal(text,
             'First half, the team attacking forward. From the front of the team to the back: '
-            + 'Jo Dunn (mostly front), Amir Cole (mostly front), Rae Birch (mostly in the middle) and '
-            + 'Sam Alder (mostly back). Across the team, from one touchline to the other: '
-            + 'Jo Dunn, Rae Birch, Sam Alder and Amir Cole.');
+            + 'Jo Dunn (11), mostly at the front; Amir Cole, mostly at the front; '
+            + 'Rae Birch (7), mostly in the middle; Sam Alder (4), mostly at the back. '
+            + 'Across the team, from one touchline to the other: '
+            + 'Jo Dunn (11), Rae Birch (7), Sam Alder (4) and Amir Cole. '
+            + 'The order is rough when players are close together.');
+        assert.equal(S.whoText({ name: 'Max Cedar', number: 7 }), 'Max Cedar (7)');
+        assert.equal(S.NO_LINE, 'no clear line');
     });
 
     test('a half with no picture reads as its sentence', () => {

@@ -546,8 +546,8 @@
 .teamshape-arrowhead { fill: var(--text-dim); }
 .teamshape-side { min-width: 0; }
 .teamshape-listhead { margin: 0 0 6px; }
-.teamshape-list { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
-.teamshape-list li { padding-left: 4px; }
+.teamshape-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.teamshape-rough { margin: 8px 0 0; font-size: 0.9rem; }
 .teamshape-who { font-weight: 600; margin-right: 8px; overflow-wrap: anywhere; }
 .teamshape-where { color: var(--text-dim); font-size: 0.9rem; }
 .teamshape-note { margin: 8px 0 0; }

@@ -15,7 +15,7 @@
 // more links would. A player with two figures in one half gets one area when the two agree
 // within AGREE_M on both axes (weighted by minutes), and none when they do not.
 
-import { NOT_A_PLAYER } from './report-player.js?v=175';
+import { NOT_A_PLAYER } from './report-player.js?v=176';
 
 export const MIN_PLAYERS = 4;
 const AGREE_M = 6;
@@ -25,7 +25,16 @@ const LEDE = 'About where each player usually was in the team, from the minutes 
 const SOFT_NOTE = 'The areas are soft on purpose: a place is good to about 6 metres, and '
     + 'a player who changed position during a half shows between the two places.';
 
-const BAND_WORD = { back: 'mostly back', middle: 'mostly in the middle', front: 'mostly front' };
+const BAND_WORD = {
+    back: 'mostly at the back', middle: 'mostly in the middle', front: 'mostly at the front',
+};
+export const NO_LINE = 'no clear line';
+export const ROUGH_NOTE = 'The order is rough when players are close together.';
+
+/** "Max Cedar (7)", or just the name when there is no shirt number. */
+export function whoText(area) {
+    return area.number != null && area.number !== '' ? `${area.name} (${area.number})` : area.name;
+}
 
 /** Whether the report carries a team-shape block with at least one half in it. */
 export function hasTeamShape(block) {
@@ -82,25 +91,34 @@ function isFigure(f) {
         && Number.isFinite(f.minutes) && f.minutes > 0;
 }
 
-function linkedPlayer(mapping, clusterId) {
+function linkedPlayer(mapping, clusterId, people) {
     const pid = mapping?.[String(clusterId)];
-    return pid && pid !== NOT_A_PLAYER ? pid : null;
+    // A link to someone not on the roster is no player: skipped, not drawn as "?".
+    return pid && pid !== NOT_A_PLAYER && people.has(pid) ? pid : null;
 }
 
 function nameOf(people, pid) {
     return people.get(pid)?.name || 'A player';
 }
 
-/** One half's picture and notes. */
-function buildHalf(half, mapping, people) {
+/** Asks for links only when enough unlinked figures with a place exist to make them help. */
+function fewSentence(needMore, unlinked, followed) {
+    if (!followed) return 'No player was followed long enough in this half.';
+    if (unlinked < needMore) return 'Too few players were followed long enough in this half to draw it.';
+    return `Not enough to draw yet: ${needMore} more ${needMore === 1 ? 'player' : 'players'} `
+        + 'linked to a figure followed for 5 minutes or more would show this half.';
+}
+
+/** One half's picture and notes. `expected` is how many players started or played. */
+function buildHalf(half, mapping, people, expected) {
     const figures = (half.figures || []).filter(isFigure);
     const known = half.direction_known !== false;
     const byPlayer = new Map();
     let notLinked = 0;
     for (const f of figures) {
-        const pid = linkedPlayer(mapping, f.cluster_id);
+        const pid = linkedPlayer(mapping, f.cluster_id, people);
         if (!pid) {
-            notLinked += 1;
+            if (!mapping?.[String(f.cluster_id)]) notLinked += 1;
             continue;
         }
         if (!byPlayer.has(pid)) byPlayer.set(pid, []);
@@ -118,6 +136,7 @@ function buildHalf(half, mapping, people) {
             playerId: pid,
             name: nameOf(people, pid),
             label: areaLabel(person),
+            number: person.number ?? null,
             depth: weighted(own, 'depth_m'),
             width: weighted(own, 'width_m'),
             band: commonBand(own),
@@ -130,7 +149,7 @@ function buildHalf(half, mapping, people) {
     // Linked players seen in this half whose figures were all too short to place.
     const short = new Set();
     for (const id of half.cluster_ids || []) {
-        const pid = linkedPlayer(mapping, id);
+        const pid = linkedPlayer(mapping, id, people);
         if (pid && !byPlayer.has(pid)) short.add(pid);
     }
     const shortNames = [...short].map((pid) => nameOf(people, pid)).sort();
@@ -140,9 +159,13 @@ function buildHalf(half, mapping, people) {
         notes.push('The camera could not tell which way the team attacked in this half, so '
             + 'nobody can be placed.');
     } else {
-        if (notLinked) {
-            notes.push(`Not linked yet: ${notLinked === 1 ? '1 figure' : `${notLinked} figures`} `
-                + 'followed for 5 minutes or more.');
+        // Players still missing, never figures: only while fewer players are linked here than
+        // started or played, and never more than there are figures to link.
+        const linkedHere = byPlayer.size + apart.length + short.size;
+        const missing = Math.min(notLinked, Math.max(0, expected - linkedHere));
+        if (missing) {
+            notes.push(`Not linked yet: up to ${missing} more ${missing === 1 ? 'player' : 'players'} `
+                + 'with a figure followed for 5 minutes or more.');
         }
         if (shortNames.length) {
             notes.push(`Followed for under 5 minutes: ${nameList(shortNames)}.`);
@@ -165,10 +188,7 @@ function buildHalf(half, mapping, people) {
         placed: areas.length,
         needMore,
         notes,
-        fewSentence: needMore
-            ? `Not enough to draw yet: ${needMore} more ${needMore === 1 ? 'player' : 'players'} `
-                + 'linked to a figure followed for 5 minutes or more would show this half.'
-            : null,
+        fewSentence: needMore ? fewSentence(needMore, notLinked, figures.length) : null,
     };
 }
 
@@ -177,20 +197,20 @@ function buildHalf(half, mapping, people) {
  * cluster-to-player choices (`cvMapping`), `people` a Map from player id to `{ name, number }`.
  * Returns `null` when the report has no such block, so the page draws nothing at all.
  */
-export function buildTeamShape(block, mapping, people = new Map()) {
+export function buildTeamShape(block, mapping, people = new Map(), expected = 11) {
     if (!hasTeamShape(block)) return null;
     const halves = [...block.halves]
         .sort((a, b) => (a.half ?? 1) - (b.half ?? 1))
-        .map((half) => buildHalf(half, mapping || {}, people));
+        .map((half) => buildHalf(half, mapping || {}, people, expected));
     return { lede: LEDE, softNote: SOFT_NOTE, halves };
 }
 
 /** The text version of one half's picture, for a screen reader: two orders, no numbers. */
 export function halfText(half) {
     if (!half.picture) return half.fewSentence || half.notes[0] || '';
-    const front = half.areas.map((a) => (bandWord(a.band) ? `${a.name} (${bandWord(a.band)})` : a.name));
-    const across = [...half.areas].sort((a, b) => a.width - b.width).map((a) => a.name);
+    const front = half.areas.map((a) => `${whoText(a)}, ${bandWord(a.band) || NO_LINE}`);
+    const across = [...half.areas].sort((a, b) => a.width - b.width).map(whoText);
     return `${half.title}, the team attacking forward. From the front of the team to the back: `
-        + `${nameList(front)}. Across the team, from one touchline to the other: `
-        + `${nameList(across)}.`;
+        + `${front.join('; ')}. Across the team, from one touchline to the other: `
+        + `${nameList(across)}. ${ROUGH_NOTE}`;
 }

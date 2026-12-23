@@ -2443,13 +2443,14 @@ test('team shape: a soft area per linked player in a half with four, a sentence 
     assert.match(first.querySelector('.teamshape-axis').textContent, /attacks this way/);
     assert.match(first.querySelector('svg').getAttribute('aria-label'), /From the front of the team to the back: Jo Dunn/);
     assert.deepEqual(first.querySelectorAll('.teamshape-where').map((t) => t.textContent),
-        ['mostly front', 'mostly front', 'mostly in the middle', 'mostly back']);
-    assert.match(first.textContent, /Not linked yet: 1 figure followed for 5 minutes or more\./);
+        ['mostly at the front', 'mostly at the front', 'mostly in the middle', 'mostly at the back']);
+    assert.match(first.textContent, /Not linked yet: up to \d+ more players? with a figure followed for 5 minutes or more\./);
 
     assert.equal(second.querySelector('.teamshape-title').textContent, 'Second half');
     assert.equal(second.querySelector('svg'), null, 'a picture of two players');
-    assert.match(second.textContent,
-        /Not enough to draw yet: 2 more players linked to a figure followed for 5 minutes or more would show this half\./);
+    assert.match(second.textContent, /Too few players were followed long enough in this half to draw it\./);
+    assert.doesNotMatch(first.textContent, /^\s*1\./, 'the list is numbered like a ranking');
+    assert.equal(first.querySelectorAll('ol').length, 0);
     assert.match(second.textContent, /Followed for under 5 minutes: Ola Ives\./);
 
     const body = el('cv-teamshape-block').textContent;
