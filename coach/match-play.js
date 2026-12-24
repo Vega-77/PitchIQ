@@ -621,7 +621,7 @@ function pressRow(block) {
     row.className = 'press-row';
     if (block.unchallenged) row.classList.add('is-unchallenged');
 
-    const when = block.startMin == null ? '' : `${block.startMin}–${block.endMin}'`;
+    const when = block.when ?? (block.startMin == null ? '' : `${block.startMin}–${block.endMin}'`);
     const counts = `${plural(block.allowed, 'pass', 'passes')} allowed, `
         + `${plural(block.actions, 'challenge')}`;
 

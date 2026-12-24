@@ -52,6 +52,9 @@ export function pressingTrend(segments, options = {}) {
         ppda: seg.ppda ?? null,
         startMin: seg.start_s == null ? null : minute(seg.start_s),
         endMin: seg.end_s == null ? null : minute(seg.end_s),
+        // The same span as words: "12–18'", or the half and the time into it when the clock
+        // cannot place the second half.
+        when: seg.start_s == null || seg.end_s == null ? null : clock.minuteRange(seg.start_s, seg.end_s),
         // Two different silences, and the note tells them apart.
         unchallenged: (seg.ppda ?? null) == null && !(seg.actions ?? 0),
         thin: (seg.ppda ?? null) == null && (seg.actions ?? 0) > 0,

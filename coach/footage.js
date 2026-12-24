@@ -115,11 +115,17 @@ function renderMatchNow(videoS, period) {
     clock.textContent = clockAt(videoS);
 
     const what = document.createElement('span');
-    what.textContent = period === HALF_TIME
-        ? 'the video is inside the interval'
-        : (period
+    const reading = clock.textContent;
+    if (period === HALF_TIME || reading === 'half-time') {
+        what.textContent = 'the video is inside the interval';
+    } else if (!clockMap().isMatchMinute(videoS)) {
+        // No second-half kick-off saved: the reading counts from where that half's video starts.
+        what.textContent = 'of that half\'s video, not a minute of the match';
+    } else {
+        what.textContent = period
             ? `on the match clock — ${period === SECOND_HALF ? 'second' : 'first'} half`
-            : 'on the match clock');
+            : 'on the match clock';
+    }
 
     host.append(clock, what);
 }
@@ -181,6 +187,7 @@ export function renderClockMap() {
         videoOffsetS: Number(byId('input-video-offset').value) || 0,
         secondHalfVideoS: secondHalfInput(),
         halfTimeClockS: state.match?.halfTimeClockS ?? null,
+        halvesKnown: Boolean(clockMap().periods),
     };
 
     const { tone, text } = clockMapNote(inputs, clockText);

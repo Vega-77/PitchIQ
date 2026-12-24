@@ -217,7 +217,7 @@ function renderReviewNow() {
     const what = document.createElement('span');
     // "half-time on the match clock" would be a reading that does not exist.
     // The interval has a position in the footage and no position in the match.
-    what.textContent = period === HALF_TIME
+    what.textContent = period === HALF_TIME || !clockMap().isMatchMinute(at)
         ? `— ${clockText(Math.round(at))} into the footage`
         : `on the match clock — ${clockText(Math.round(at))} into the footage`;
 
@@ -269,12 +269,12 @@ export function toMatchClock(timestampS) {
  * The clock froze at half-time, so every moment in the interval shares the
  * second the first half ended on. Printing that second is not wrong so much as
  * meaningless: three things drawn at 45:12 did not happen at the same time.
- * Only ever seen once the second-half anchor is set, since without it nothing
- * knows the break is there at all.
+ * With no second-half kick-off saved, the report's own halves say where the break and the
+ * second half are, and a moment in the second half reads "2nd half, 06:52 in": the time
+ * into that half's video, since the match minute is not known. See `stamp`.
  */
 export function clockAt(timestampS) {
-    const { clockS, period } = clockMap().toClock(timestampS || 0);
-    return period === HALF_TIME ? 'half-time' : clockText(clockS);
+    return clockMap().stamp(timestampS || 0, clockText);
 }
 
 /** Both records of this match, merged and put on the clock. See `reviewFeed`. */

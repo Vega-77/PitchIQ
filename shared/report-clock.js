@@ -4,6 +4,7 @@
 // Part of `report.js`, which re-exports it.
 
 import { num } from './report-format.js?v=178';
+import { reportHalves } from './report-halves.js?v=178';
 
 // ------------------------------------------------- who was on, and when
 //
@@ -218,6 +219,14 @@ export const FIRST_HALF = 'first_half';
 export const HALF_TIME = 'half_time';
 export const SECOND_HALF = 'second_half';
 
+// Short names for a half of the footage, in the order the report lists them.
+const PERIOD_WORDS = ['1st half', '2nd half', 'extra time', 'extra time, 2nd half'];
+
+function mmss(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
 /**
  * The map between a position in the footage and a reading on the match clock.
  *
@@ -241,6 +250,9 @@ export const SECOND_HALF = 'second_half';
  */
 export function matchClockMap(options = {}) {
     const { videoOffsetS = 0, secondHalfVideoS = null, secondHalfClockS = null } = options;
+    const given = Array.isArray(options.periods) ? options.periods : [];
+    const spans = given.length >= 2 && given.every((r) => num(r?.[0]) != null && num(r?.[1]) != null)
+        ? given.map((r) => [Number(r[0]), Number(r[1])]) : null;
 
     const offsetS = Number(videoOffsetS) || 0;
     const kickoffS = num(secondHalfVideoS);
@@ -252,6 +264,16 @@ export function matchClockMap(options = {}) {
     const breakS = paired ? (kickoffS - offsetS) - restartClockS : null;
     const inconsistent = paired && breakS < 0;
     const knowsSecondHalf = paired && !inconsistent;
+    // Where the halves sit in the video, from the report, and only used while the clock cannot
+    // place the second half itself.
+    const periods = knowsSecondHalf ? null : spans;
+    // The last period that had begun by this position in the footage, or -1.
+    const periodIndex = (videoS) => {
+        let at = -1;
+        (periods || []).forEach(([from], i) => { if (videoS >= from - 1) at = i; });
+        return at;
+    };
+    const pastEnd = (videoS, i) => i >= 0 && i < periods.length - 1 && videoS > periods[i][1] + 30;
 
     return {
         videoOffsetS: offsetS,
@@ -301,6 +323,68 @@ export function matchClockMap(options = {}) {
         periodAt(videoS) {
             return this.toClock(videoS).period;
         },
+
+        /** The halves of the footage when the clock cannot place the second half, else null. */
+        periods,
+
+        /**
+         * Whether the reading at this position is a minute of the match. False only in a half
+         * after the first, with no kick-off saved: there the match clock is not known.
+         */
+        isMatchMinute(videoS) {
+            if (!periods) return true;
+            return periodIndex(Number(videoS) || 0) <= 0;
+        },
+
+        /**
+         * A position in the footage, said for a coach.
+         *
+         * A match minute where the clock knows it; "half-time" in the break; and, in a later half
+         * whose kick-off was never saved, the half and the time into that half's video ("2nd
+         * half, 06:52 in"), because running the first half's clock through the break would put
+         * the minute late by as long as the break lasted.
+         */
+        stamp(videoS, clockText = mmss) {
+            const v = Number(videoS) || 0;
+            const read = this.toClock(v);
+            if (read.period === HALF_TIME) return 'half-time';
+            if (!periods) return clockText(read.clockS);
+            const i = periodIndex(v);
+            if (pastEnd(v, i)) return 'half-time';
+            if (i <= 0) return clockText(read.clockS);
+            return `${PERIOD_WORDS[i] || `period ${i + 1}`}, ${clockText(v - periods[i][0])} in`;
+        },
+
+        /** Two positions as one span: "12:03–31:40", or "2nd half, 02:30–40:21 in". */
+        stampRange(fromS, toS, clockText = mmss) {
+            const a = Number(fromS) || 0;
+            const b = Number(toS) || 0;
+            const ia = periods ? periodIndex(a) : 0;
+            const ib = periods ? periodIndex(b) : 0;
+            if (periods && ia >= 1 && ia === ib) {
+                const from = periods[ia][0];
+                return `${PERIOD_WORDS[ia] || `period ${ia + 1}`}, `
+                    + `${clockText(a - from)}–${clockText(b - from)} in`;
+            }
+            if (!periods || (ia <= 0 && ib <= 0)) {
+                return `${clockText(this.toClock(a).clockS)}–${clockText(this.toClock(b).clockS)}`;
+            }
+            return `${this.stamp(a, clockText)} – ${this.stamp(b, clockText)}`;
+        },
+
+        /** Whole minutes of a span, for a bar: "12–18'", or "2nd half, 3–9 min in". */
+        minuteRange(fromS, toS) {
+            const a = Number(fromS) || 0;
+            const b = Number(toS) || 0;
+            const min = (s) => Math.max(0, Math.round(s / 60));
+            const ia = periods ? periodIndex(a) : 0;
+            if (periods && ia >= 1) {
+                const from = periods[ia][0];
+                return `${PERIOD_WORDS[ia] || `period ${ia + 1}`}, `
+                    + `${min(a - from)}–${min(b - from)} min in`;
+            }
+            return `${min(this.toClock(a).clockS)}–${min(this.toClock(b).clockS)}'`;
+        },
     };
 }
 
@@ -328,8 +412,17 @@ export function matchClockMap(options = {}) {
  * and `renderMatchVideo` already takes its formatter the same way.
  */
 export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`) {
-    const { videoOffsetS = 0, secondHalfVideoS = null, halfTimeClockS = null } = inputs;
+    const {
+        videoOffsetS = 0, secondHalfVideoS = null, halfTimeClockS = null, halvesKnown = false,
+    } = inputs;
 
+    if (num(secondHalfVideoS) == null && halvesKnown) {
+        return {
+            tone: 'muted',
+            text: 'Without this, second-half moments are shown as the time into the '
+                + 'second half of the video, not as a minute of the match.',
+        };
+    }
     if (num(secondHalfVideoS) == null) {
         return {
             tone: 'muted',
@@ -365,10 +458,20 @@ export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`
 }
 
 export function clockFromMatch(match) {
+    // Where the halves are in the video, from the merged report. Only a match with a saved
+    // second-half kick-off has a clock for the second half; the rest show the half instead.
+    let periods = null;
+    if (match?.cv) {
+        const found = reportHalves({
+            cv: match.cv, clusters: match.cv.identity?.clusters, clock: null,
+        });
+        if (found.kind === 'periods' && found.source !== 'saved') periods = found.ranges;
+    }
     return matchClockMap({
         videoOffsetS: match?.videoOffsetS ?? 0,
         secondHalfVideoS: match?.secondHalfVideoS ?? null,
         secondHalfClockS: match?.halfTimeClockS ?? null,
+        periods,
     });
 }
 

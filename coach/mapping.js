@@ -350,16 +350,14 @@ function clusterRow(cluster, mapping) {
     row.prepend(clusterFace(cluster));
 
     const clock = clockMap();
-    const fromS = clock.toClock(cluster.first_seen_s ?? 0).clockS;
-    const toS = clock.toClock(cluster.last_seen_s ?? 0).clockS;
-
     row.querySelector('.title').textContent = `Figure ${cluster.cluster_id + 1}`;
     row.querySelector('.sub').textContent = [
         teamWords(cluster.team),
         plural(cluster.track_ids?.length || 1, 'fragment'),
         // On the match clock, not the video's, so it can be read against the
-        // substitutions below it.
-        `${clockText(Math.max(0, fromS))}–${clockText(Math.max(0, toS))}`,
+        // substitutions below it. With no second-half kick-off saved, a second-half figure
+        // says so and counts from the start of that half's video instead.
+        clock.stampRange(cluster.first_seen_s ?? 0, cluster.last_seen_s ?? 0, clockText),
     ].join(' · ');
 
     row.querySelector('.figures').append(figure(cluster.sightings ?? 0, 'frames'));
@@ -512,10 +510,10 @@ function sameAsWhy(row, clock) {
     if (row.sameTeam === false) return 'the other team’s kit';
 
     const bits = [];
-    const at = clock.toClock(row.cluster.first_seen_s ?? 0).clockS;
+    const at = clock.stamp(row.cluster.first_seen_s ?? 0, clockText);
     bits.push(row.gapS > 0
-        ? `${roughDuration(row.gapS)} ${row.before ? 'earlier' : 'later'}, from ${clockText(Math.max(0, at))}`
-        : `from ${clockText(Math.max(0, at))}`);
+        ? `${roughDuration(row.gapS)} ${row.before ? 'earlier' : 'later'}, from ${at}`
+        : `from ${at}`);
     if (row.kitS != null && row.kitS > SAME_KIT_CHROMA) bits.push('a different shirt');
     // Zero is the case worth naming: the player this would join was on the
     // bench for every second of it, so either the suggestion or the sub log is
