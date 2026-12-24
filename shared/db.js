@@ -7,14 +7,14 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=178';
-import { EVENT_TYPES } from './events.js?v=178';
+import { db } from './firebase-init.js?v=177';
+import { EVENT_TYPES } from './events.js?v=177';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
-} from './report.js?v=178';
+} from './report.js?v=177';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -364,117 +364,6 @@ export async function createMatch(user, teamId, { opponentName, date }) {
 
 export function updateMatch(teamId, matchId, patch) {
     return updateDoc(doc(db, 'teams', teamId, 'matches', matchId), patch);
-}
-
-/**
- * Deletes in one batch while a match is taken apart. Firestore stops at 500.
- */
-const MATCH_BATCH = 400;
-
-/**
- * What is stored under one match, in the order it is safe to remove it, as
- * `{ name, ids }` groups of document ids found by reading.
- *
- * A match is a document with ten kinds of child under it, and Firestore
- * deletes none of them with it. The old comment in firestore.rules says the same
- * of a team. The order is the point:
- *
- *   1. what the pipeline wrote (`cvStats`, which holds the `heatmaps-<hash>-<n>`
- *      documents, `cvViewer`, `cvPano`, and the run's `cvRun/progress`). These
- *      first because they are the ones the rules may refuse (a site still on
- *      rules from before the coach could delete them stops here, with nothing
- *      removed yet, instead of after the coach's own work is gone);
- *   2. the player reports, the only copy a player can read;
- *   3. what coaches made: the links, the review, the pins, the run request;
- *   4. the roster and the log;
- *
- * and the match document itself last, by `deleteMatch`, because it is the only
- * thing the coach can press delete on again.
- *
- * `cvViewer` cannot be listed (the rules read it by id only), so it is found
- * through its index, which names every chunk.
- */
-export async function matchRecords(teamId, matchId) {
-    const base = ['teams', teamId, 'matches', matchId];
-    const idsOf = async (name) => (await getDocs(collection(db, ...base, name)))
-        .docs.map((d) => d.id);
-
-    const viewerIndex = await getDoc(doc(db, ...base, 'cvViewer', 'index')).catch(() => null);
-    const viewer = [];
-    if (viewerIndex?.exists()) {
-        const halves = viewerIndex.data().halves || [];
-        const chunks = halves.flatMap((h) => h.chunks || []);
-        viewer.push(...new Set([...chunks, 'moments']));
-        viewer.push('index');
-    }
-
-    const groups = [
-        { name: 'cvStats', ids: await idsOf('cvStats') },
-        { name: 'cvViewer', ids: viewer },
-        { name: 'cvPano', ids: await idsOf('cvPano') },
-        { name: 'cvRun', ids: await idsOf('cvRun') },
-        { name: 'playerReports', ids: await idsOf('playerReports') },
-        { name: 'cvMapping', ids: await idsOf('cvMapping') },
-        { name: 'cvReview', ids: await idsOf('cvReview') },
-        { name: 'cvPins', ids: await idsOf('cvPins') },
-        { name: 'roster', ids: await idsOf('roster') },
-        { name: 'log', ids: await idsOf('log') },
-    ];
-    return groups.filter((g) => g.ids.length);
-}
-
-/**
- * Delete a match and everything that belongs only to it.
- *
- * Nothing of a player's is touched except the report copied from this match,
- * which is one of the match's own documents: the squad entry, their invite and
- * their other matches stay. Stored files do not exist (the footage is a link
- * held on the match document, which goes with it).
- *
- * Batches of at most MATCH_BATCH, group by group, the match document last. A
- * failure part way leaves the match in the list with fewer children, and
- * pressing delete again finishes the job. The children are read back before the
- * match goes; if any remain it stops, as `erasePlayer` does.
- *
- * Needs `firestore.rules` from the commit that lets a coach delete the
- * pipeline's own documents. Under the earlier rules the first group is refused
- * whole (a batch is all or nothing), so nothing is removed, and the message says
- * the site's rules are behind.
- */
-export async function deleteMatch(teamId, matchId) {
-    const base = ['teams', teamId, 'matches', matchId];
-    try {
-        for (const { name, ids } of await matchRecords(teamId, matchId)) {
-            for (let at = 0; at < ids.length; at += MATCH_BATCH) {
-                const batch = writeBatch(db);
-                for (const id of ids.slice(at, at + MATCH_BATCH)) {
-                    batch.delete(doc(db, ...base, name, id));
-                }
-                await batch.commit();
-            }
-        }
-
-        const left = await matchRecords(teamId, matchId);
-        if (left.length) {
-            throw new Error(
-                `${left.reduce((n, g) => n + g.ids.length, 0)} records of this match are `
-                + 'still there, so it has not been deleted. Press delete again.'
-            );
-        }
-        await deleteDoc(doc(db, ...base));
-    } catch (err) {
-        if (err?.code === 'permission-denied') {
-            throw new Error(
-                'The site is not allowed to remove this match\'s video results yet, so '
-                + 'the match has been kept. Ask whoever runs PitchIQ to update the site\'s rules.'
-            );
-        }
-        if (/still there/.test(err?.message || '')) throw err;
-        throw new Error(
-            'Could not finish deleting this match. What was removed stays removed and '
-            + 'the match is still in the list: check the connection and press delete again.'
-        );
-    }
 }
 
 // ---------------------------------------------------------------- match roster
