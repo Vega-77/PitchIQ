@@ -8,7 +8,7 @@ The shipped rule (evaluation/hybrid.py hyb90): a gap of 1..MAXGAP frames between
 touching a frame the shipped 3D chain calls air, takes the blend of the forward and backward TAPNext tracks when
 each lands within ANC px of the pick at its far end and they stay within AGR px of each other.  Rejected gaps keep
 what the replay had.  Only gaps holding a clicked frame are run, so the dev score is exact and the run is short.
-Reads the main checkout's tapnet clone, checkpoint and <tag>_ball3dd.npz; writes only under PitchIQ-data/ball-push.
+Reads this checkout's tapnet clone, checkpoint and <tag>_ball3dd.npz; writes under PitchIQ-data/ball-push beside it.
 """
 
 import glob
@@ -22,8 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import common  # noqa: E402
 
-MAIN = 'C:/Users/alexv/Desktop/Repos/PitchIQ/pitchiq/balltrack'
-BP = 'C:/Users/alexv/Desktop/Repos/PitchIQ-data/ball-push'
+MAIN = common.CODE_BT  # this checkout's balltrack: tapnet, the checkpoint, <tag>_ball3dd.npz
+BP = common.OUT
 VID = json.load(open(common.PIPE + '/ballfit/halfvideo.json'))
 # one video per game: a held-out half reads its game's file (nb2 -> nb1's video, etc.)
 for _h, _d in (('nb2', 'nb1'), ('pi1', 'pi2'), ('wh1', 'wh2'), ('co1', 'co2'), ('wb2', 'wb1')):

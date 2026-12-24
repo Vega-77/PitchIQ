@@ -113,14 +113,16 @@ def disk_problems(need_gb: float, where: Path = REPO) -> list[str]:
     ]
 
 
-def _top_memory(n: int = 4) -> str:
+def _top_memory(n: int = 4, held: str = 'rss') -> str:
+    """The programs holding the most memory: in use (`held` 'rss') or committed ('private')."""
     import psutil
 
     use: dict[str, float] = {}
     for p in psutil.process_iter(['name', 'memory_info']):
         mi = p.info.get('memory_info')
         if mi:
-            use[p.info['name']] = use.get(p.info['name'], 0.0) + mi.rss / 2**30
+            gb = getattr(mi, held, mi.rss) / 2**30
+            use[p.info['name']] = use.get(p.info['name'], 0.0) + gb
     top = sorted(use.items(), key=lambda kv: -kv[1])[:n]
     return ', '.join(f'{name} {gb:.1f} GB' for name, gb in top)
 
@@ -156,6 +158,146 @@ def free_commit_gb() -> float | None:
         return float(mapsched.free_commit_gb())
     except Exception:
         return None
+
+
+# Every size the start of a run asks free commit for, one constant each (GB). Measured 2026-12-24
+# on a whole match (eb, PitchIQ-data/s4-3/timing24/r2, run from 05:10 with --no-early): the
+# "sampled peak of the whole tree" lines of stats/eb/run/run.log, and the private bytes of each
+# process every 10 s in logs/procs.csv.
+# A whole pass: run.log 19.8 (pass_eb1) and 19.9 GB (pass_eb2); procs.csv 19.7 and 20.0. It is
+# also what an early pass holds beside a panorama: without its shipped chain it peaked at the
+# same 19.7 and 20.0 (near minutes 30 and 34), held 16.8 from its first minute, and from about
+# minute 6 to the early 30s went up to about 19 off and on (19 itself first at about minute 9;
+# 12 detector workers are 13 GB of it). The two panoramas take 18 and 17 min. So the two peaks
+# can meet, and one figure serves the warning before the start and the early start.
+PASS_COMMIT_GB = 20.0
+# A panorama: run.log 6.6 (pano_eb1) and 6.8 GB (pano_eb2), 6.8 on wbt (stats/wbt/run/run.log).
+PANO_COMMIT_GB = 7.0
+# A pass's shipped chain, its two lanes (half.LANES) each in a flight search: procs.csv 4.1
+# (eb1) and 4.25 GB (eb2, 07:18).
+CHAIN_COMMIT_GB = 4.5
+# The same chain when it is all a resumed pass has left (early.done), so its pass process is not
+# yet there: the whole tree once the detectors were done, procs.csv 8.7 (eb1, 06:29:58: the main
+# process 4.6 + the pools 4.1) and 8.85 GB (eb2, 07:18:22). Not measured on a resumed pass, which
+# may hold less.
+CHAIN_LEFT_COMMIT_GB = 9.0
+# The longest a pass's second try, or the first half's shipped chain, waits for that room before
+# it goes on anyway (a run nobody watches must not hang): as a map's retry waits.
+PASS_WAIT_S = 900.0
+# Kept free for the rest of the PC. In that run, with nobody at the PC, free commit plus what the
+# run's processes held fell by up to 1.8 GB within a minute and 2.5 GB within an hour
+# (logs/samples.csv, the whole run, 05:10 to 09:44), more than the 1.5 GB the ball step's pools
+# keep (POOL_KEEP_GB, unchanged); OneDrive has also grown by several GB within an hour. Too little
+# costs a crash, too much only time. (The two stopped attempts that morning, timing24/logs, went
+# down to 0.8 GB free.)
+START_KEEP_GB = 2.5
+
+
+def early_pass_room(pano: bool, free_commit=None, chain: bool = False) -> tuple[bool, str]:
+    """(whether a pass may start early, the figures) for the commit free now: room for the pass,
+    for a panorama beside it (`pano`: one is still to be made), for the other half's shipped
+    chain beside it (`chain`: it has started) and START_KEEP_GB for the rest of
+    the PC. With no reading of free commit it may, as before."""
+    commit = free_commit() if free_commit else free_commit_gb()
+    if commit is None:
+        return True, 'free commit not readable'
+    need = PASS_COMMIT_GB + (PANO_COMMIT_GB if pano else 0.0) + START_KEEP_GB
+    need += CHAIN_COMMIT_GB if chain else 0.0
+    parts = f'{PASS_COMMIT_GB:.1f} pass'
+    if pano:
+        parts += f' + {PANO_COMMIT_GB:.1f} panorama'
+    if chain:
+        parts += f' + {CHAIN_COMMIT_GB:.1f} shipped chain'
+    why = f'{commit:.1f} GB of commit free, {need:.1f} GB needed ({parts} + {START_KEEP_GB:.1f} kept free)'
+    return commit >= need, why
+
+
+def _paging_files() -> list[str]:
+    import winreg
+
+    where = r'SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, where) as key:  # read only
+        return list(winreg.QueryValueEx(key, 'PagingFiles')[0])
+
+
+def page_file(read=None) -> str | None:
+    r"""Whether the commit limit can grow, from the page file setting (read, never changed):
+    'grows' (Windows manages it, '?:\pagefile.sys' or sizes 0 0, or it is given a range),
+    'fixed' (every page file has one size), 'none' (there is none), None if it cannot be read."""
+    try:
+        entries = [e.split() for e in (read or _paging_files)() if e.strip()]
+        sizes = [(int(e[-2]), int(e[-1])) if len(e) > 2 else (0, 0) for e in entries]
+    except Exception:
+        return None
+    if not sizes:
+        return 'none'
+    return 'grows' if any(hi > lo or hi == 0 for lo, hi in sizes) else 'fixed'
+
+
+def pass_need_gb(half_dir: Path) -> float | None:
+    """The commit an unfinished pass still needs, from what it left in half/<tag>/: the whole
+    pass if it never began (no log.txt), the shipped chain if everything else is done
+    (early.done), None if it was cut off somewhere in between and it cannot be told."""
+    if not (half_dir / 'log.txt').exists():
+        return PASS_COMMIT_GB
+    return CHAIN_LEFT_COMMIT_GB if (half_dir / 'early.done').exists() else None
+
+
+def _commit_short(left, free_commit) -> tuple[float, float, str] | None:
+    """(commit free, commit needed, what needs it) when too little is free for a pass still to
+    run; `left` is pass_need_gb of each (None: a whole pass, by default). The need is the
+    largest that is known; the whole pass's where none is."""
+    commit = free_commit() if free_commit else free_commit_gb()
+    left = [PASS_COMMIT_GB] if left is None else left
+    known = [gb for gb in left if gb is not None]
+    most = max(known + ([PASS_COMMIT_GB] if None in left else []), default=0.0)
+    if commit is None or not left or commit >= most + START_KEEP_GB:
+        return None
+    what = 'a pass needs' if most == PASS_COMMIT_GB else 'what is left of the pass needs'
+    return commit, most + START_KEEP_GB, what
+
+
+def commit_problems(free_commit=None, left=None) -> list[str]:
+    """Too little free commit for a pass still to run, with a page file that cannot grow (fixed
+    or none): the only case that refuses a run. Asked only while a pass is still to run; the
+    later steps size their own processes to the commit free, and a run has gone through them
+    from 4.4 GB (2026-12-23). `left`: see _commit_short."""
+    known = None if left is None else [gb for gb in left if gb is not None]
+    short = _commit_short(known, free_commit)
+    if short is None:
+        return []
+    page = page_file()
+    if page not in ('fixed', 'none'):
+        return []
+    commit, need, what = short
+    why = 'there is no page file' if page == 'none' else 'the page file has a fixed size'
+    return [
+        f'only {commit:.1f} GB of commit (memory plus page file) is free and {what} about '
+        f'{need:.1f} GB; {why}, so the limit cannot grow. Close programs or restart the PC, '
+        f'then run again (the most now: {_top_memory(held="private")}).'
+    ]
+
+
+def commit_warnings(free_commit=None, left=None) -> list[str]:
+    """The line a run says, and goes on, when commit is short for a pass still to run and
+    commit_problems does not refuse it: Windows can grow the page file, its setting cannot be
+    read, or what is left of an unfinished pass cannot be told."""
+    short = _commit_short(left, free_commit)
+    if short is None or commit_problems(free_commit, left):
+        return []
+    commit, need, what = short
+    page = page_file()
+    if left and None in left and PASS_COMMIT_GB not in left:
+        why, what = 'how much the unfinished pass still needs cannot be told', 'at most it needs'
+    elif page == 'grows':
+        why = 'Windows manages the page file and can grow it'
+    else:
+        why = 'the page file setting could not be read'
+    return [  # plain words for whoever reads the log first, the figures after them
+        'This PC is short of memory for the run. The run goes on; closing other programs or '
+        f'restarting the PC would help. (Only {commit:.1f} GB of commit, memory plus page file, '
+        f'is free and {what} about {need:.1f} GB; {why}.)'
+    ]
 
 
 # Commit of a map step's whole process tree = the parent + one share per worker. Measured private
@@ -285,19 +427,20 @@ def ball_left(fallback_gb: float, read=None) -> tuple[float, float]:
     return max(0.0, BALL_RAM_PEAK_GB - ram_held), max(0.0, BALL_COMMIT_PEAK_GB - commit_held)
 
 
-def wait_for_map_room(
+def wait_for_room(
     say,
     wait_s: float,
-    n: int = 1,
+    need_gb: float,
+    label: str,
+    what: str,
     free_commit=None,
     sleep=None,
     clock=None,
     poll_s: float = MAP_POLL_S,
-    need_gb: float = MAP_WAIT_FREE_GB,
 ) -> bool:
-    """Before `n` map workers start: wait, checking every `poll_s`, until free commit is at least
+    """Before `what` starts: wait, checking every `poll_s`, until free commit is at least
     `need_gb`, at most `wait_s`, then say so and go on. True if the room came. An unreadable free
-    commit means no wait. The ball's reserve is not part of it (see MAP_WAIT_FREE_GB)."""
+    commit means no wait. `label` heads each line it says."""
     import time
 
     sleep, clock = sleep or time.sleep, clock or time.monotonic
@@ -306,22 +449,30 @@ def wait_for_map_room(
     if free is None or free >= need_gb:
         return True
     say(
-        f'map: waiting for {need_gb:.1f} GB of free commit to start {n} process'
-        f'{"" if n == 1 else "es"}, {free:.1f} GB now (checking every {poll_s:.0f} s, '
-        f'up to {wait_s / 60:.0f} min)'
+        f'{label}: waiting for {need_gb:.1f} GB of free commit to start {what}, {free:.1f} GB now '
+        f'(checking every {poll_s:.0f} s, up to {wait_s / 60:.0f} min)'
     )
     t0 = clock()
     while clock() - t0 < wait_s:
         sleep(poll_s)
         free = read()
         if free is None or free >= need_gb:
-            say(f'map: room came after {(clock() - t0) / 60:.1f} min ({free:.1f} GB free)')
+            say(f'{label}: room came after {(clock() - t0) / 60:.1f} min ({free:.1f} GB free)')
             return True
     say(
-        f'WARNING map: starting {n} process{"" if n == 1 else "es"} after {wait_s / 60:.0f} min '
-        f'with {free:.1f} GB of free commit, {need_gb:.1f} GB wanted: it may run out of memory'
+        f'WARNING {label}: starting {what} after {wait_s / 60:.0f} min with {free:.1f} GB of free '
+        f'commit, {need_gb:.1f} GB wanted: it may run out of memory'
     )
     return False
+
+
+def wait_for_map_room(
+    say, wait_s: float, n: int = 1, need_gb: float = MAP_WAIT_FREE_GB, **kw
+) -> bool:
+    """wait_for_room before `n` map workers start. The ball's reserve is not part of it (see
+    MAP_WAIT_FREE_GB)."""
+    what = f'{n} process{"" if n == 1 else "es"}'
+    return wait_for_room(say, wait_s, need_gb, 'map', what, **kw)
 
 
 # The ends of a log that mean a step ran out of memory, not that it is wrong.
@@ -419,10 +570,13 @@ def halves_problems(halves: list[tuple[float, float]], video_s: float | None = N
 
 def problems(need: dict) -> list[str]:
     """Every check the run's remaining steps need. `need` says which: `disk_gb`, and
-    whether `ram` and `gpu` are needed (False once the steps using them are done)."""
+    whether `ram`, `commit` and `gpu` are needed (False once the steps using them are done);
+    with `commit`, `pass_left` is pass_need_gb of each unfinished pass."""
     out = missing_inputs() + other_runs() + disk_problems(need['disk_gb'])
     if need.get('ram'):
         out += memory_problems()
+    if need.get('commit'):
+        out += commit_problems(left=need.get('pass_left'))
     if need.get('gpu'):
         out += gpu_problems()
     return out
@@ -438,8 +592,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     build_parser().parse_args(argv)
-    found = problems(dict(disk_gb=DISK_GB, ram=True, gpu=True))
-    print('\n'.join(found) or 'all checks pass')
+    found = problems(dict(disk_gb=DISK_GB, ram=True, commit=True, gpu=True))
+    warned = commit_warnings()
+    for line in warned:
+        print(f'WARNING: {line}')
+    passed = 'no check stops a run (see the warning above)' if warned else 'all checks pass'
+    print('\n'.join(found) or passed)
     return 1 if found else 0
 
 

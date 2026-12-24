@@ -9,7 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from pitchiq.cli import preflight
 from pitchiq.cli import process_match as pm
+from pitchiq.experiments import pincal
 
 FRAMES = [(0, 99), (100, 199)]
 
@@ -42,6 +44,9 @@ def run(tmp_path, monkeypatch, done):
     monkeypatch.setattr(pm, 'TRACK', tmp_path / 'track')
     monkeypatch.setattr(pm, 'load_halves', lambda: {'zz': None})
     monkeypatch.setattr(pm, 'half_frames', lambda g: FRAMES)
+    # plenty of memory and no panorama yet, unless a test says otherwise
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 40.0)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: False)
     a = SimpleNamespace(
         game='zz', plan=False, video=tmp_path / 'v.mp4', lines='white', no_early=False
     )
@@ -188,6 +193,79 @@ def test_a_pass_started_after_its_go_file_runs_at_normal_priority(run):
     pm.ship_file(run, 'zz2').touch()
     pm.early_pass(run, 'zz2', FRAMES[1])
     assert starts[0][2] is False
+
+
+# ---------------------------------------------------------------- free commit
+
+
+@pytest.mark.parametrize(
+    'free, panos_done, starts_early',
+    [
+        (30, False, True),
+        (29, False, False),
+        (12, False, False),
+        (8, False, False),
+        (4, False, False),
+        (30, True, True),
+        (23, True, True),
+        (22, True, False),
+        (8, True, False),
+        (4, True, False),
+        (None, False, True),  # free commit cannot be read: as before
+    ],
+)
+def test_the_first_pass_starts_early_only_with_commit_for_both(
+    run, monkeypatch, free, panos_done, starts_early
+):
+    starts = fake_start(run)
+    monkeypatch.setattr(pm, 'start_second', lambda r, frames: None)
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: panos_done)
+    pm.start_early(run, FRAMES)
+    assert [s[0] for s in starts] == (['pass_zz1'] if starts_early else [])
+    assert (run.early_watch is not None) == starts_early
+
+
+def test_a_pass_not_started_early_says_so_with_the_figures(run, monkeypatch):
+    fake_start(run)
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 20.0)
+    pm.start_early(run, FRAMES)
+    assert (
+        'pass zz1: not started early, it runs in its usual place: 20.0 GB of commit free, '
+        '29.5 GB needed (20.0 pass + 7.0 panorama + 2.5 kept free)'
+    ) in run_log(run)
+
+
+@pytest.mark.parametrize('free, starts_early', [(30, True), (23, True), (22, False), (4, False)])
+def test_the_second_pass_asks_for_commit_too(run, monkeypatch, free, starts_early):
+    monkeypatch.setattr(pm, 'EARLY_POLL_S', 0.01)
+    starts = fake_start(run)
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: True)
+    run.early['zz1'] = started('pass_zz1')
+    mark = pm.TRACK / 'half' / 'zz1' / 'early.done'
+    mark.parent.mkdir(parents=True)
+    mark.touch()
+    pm.start_second(run, FRAMES[1])
+    assert [s[0] for s in starts] == (['pass_zz2'] if starts_early else [])
+
+
+def test_a_pass_not_started_early_runs_in_its_usual_place(run, done, monkeypatch):
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 8.0)
+    pm.start_early(run, FRAMES)
+    tries = []
+
+    def launch(name, args):
+        tries.append((name, tuple(args)))
+        done.add(name[-3:])
+        return 0
+
+    run.launch = launch
+    pm.step_pass(run)
+    assert tries == [  # as with --no-early: in turn, and no --after
+        ('pass_zz1', ('pitchiq.balltrack.half', 'zz1', 0, 99)),
+        ('pass_zz2', ('pitchiq.balltrack.half', 'zz2', 100, 199)),
+    ]
 
 
 # ---------------------------------------------------------------- go files
@@ -385,3 +463,128 @@ def test_a_publishing_run_asks_the_site_even_with_pins_saved(run, pins_step, tmp
     run.a.no_publish = False
     pm.step_pins(run, FRAMES)
     assert calls == [1]
+
+
+# ---------------------------------------------------------------- room before a retry
+
+
+def failed_first_half(run, done, monkeypatch, free, second_running=True):
+    """step_pass with zz1's early pass failed (its shipped chain all it had left), beside zz2's,
+    on a clock that moves only when the run sleeps. Returns what happened, in order."""
+    now = [0.0]
+    seen = []
+    monkeypatch.setattr(time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(time, 'sleep', lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free(now[0]))
+    monkeypatch.setattr(pm, 'normal_priority', lambda pid: None)
+    mark = pm.TRACK / 'half' / 'zz1'
+    mark.mkdir(parents=True)
+    (mark / 'log.txt').touch()
+    (mark / 'early.done').touch()
+    (run.logs / 'pass_zz1.log').write_text('Traceback: boom\n', encoding='utf-8')
+    run.early['zz1'] = started('pass_zz1')
+    run.early['zz2'] = started('pass_zz2', rc=None if second_running else 0)
+
+    def follow(s):
+        done.add(s.name[-3:])
+        if s.name == 'pass_zz1':
+            done.discard('zz1')
+            return 1
+        return 0
+
+    def launch(name, args):
+        seen.append((name, now[0]))
+        done.add(name[-3:])
+        return 0
+
+    run.follow, run.launch = follow, launch
+    pm.step_pass(run)
+    return seen
+
+
+def test_a_retry_beside_another_pass_waits_for_room(run, done, monkeypatch):
+    seen = failed_first_half(run, done, monkeypatch, lambda t: 4.0 if t < 90 else 30.0)
+    assert seen == [('pass_zz1', 90.0)]
+    log = run_log(run)
+    assert 'pass zz1: waiting for 11.5 GB of free commit to start its second try' in log
+    assert 'pass zz1: room came after 1.5 min (30.0 GB free)' in log
+
+
+def test_a_retry_without_room_goes_on_after_the_longest_wait(run, done, monkeypatch):
+    seen = failed_first_half(run, done, monkeypatch, lambda t: 4.0)
+    assert seen == [('pass_zz1', preflight.PASS_WAIT_S)]
+    assert 'WARNING pass zz1: starting its second try after 15 min with 4.0 GB' in run_log(run)
+
+
+@pytest.mark.parametrize('why', ['room enough', 'nothing beside'])
+def test_a_retry_waits_for_nothing_otherwise(run, done, monkeypatch, why):
+    free = 30.0 if why == 'room enough' else 4.0
+    seen = failed_first_half(run, done, monkeypatch, lambda t: free, why == 'room enough')
+    assert seen == [('pass_zz1', 0.0)]
+    assert 'waiting for' not in run_log(run)
+
+
+# ---------------------------------------------------------------- the first half's shipped chain
+
+
+def shipping(run, monkeypatch, free, second):
+    """step_camera accepting the camera with zz1's early pass running and zz2's as `second`
+    (None: not started), on a clock that moves only when the run sleeps. Returns the time at
+    which zz1's go file was written."""
+    now = [0.0]
+    went = []
+    monkeypatch.setattr(time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(time, 'sleep', lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free(now[0]))
+    monkeypatch.setattr(pm, 'registered', lambda t: True)
+    monkeypatch.setattr(pm, 'health', lambda r, t: None)
+    monkeypatch.setattr(pm, 'venue', lambda r: None)
+    monkeypatch.setattr(pm, 'go', lambda r, t: went.append((t, now[0])))
+    run.early['zz1'] = started('pass_zz1')
+    if second is not None:
+        run.early['zz2'] = second
+    pm.step_camera(run)
+    return went
+
+
+def test_the_first_shipped_chain_waits_for_room_beside_the_second_pass(run, monkeypatch):
+    went = shipping(run, monkeypatch, lambda t: 4.0 if t < 60 else 30.0, started('pass_zz2'))
+    assert went == [('zz1', 60.0)]
+    assert 'pass zz1: waiting for 7.0 GB of free commit to start its shipped chain' in run_log(run)
+
+
+def test_the_first_shipped_chain_goes_on_after_the_longest_wait(run, monkeypatch):
+    went = shipping(run, monkeypatch, lambda t: 4.0, started('pass_zz2'))
+    assert went == [('zz1', preflight.PASS_WAIT_S)]
+    assert 'WARNING pass zz1: starting its shipped chain after 15 min' in run_log(run)
+
+
+@pytest.mark.parametrize('second', [None, 'ended'])
+def test_the_first_shipped_chain_waits_for_nothing_with_nothing_beside(run, monkeypatch, second):
+    other = started('pass_zz2', rc=0) if second else None
+    assert shipping(run, monkeypatch, lambda t: 4.0, other) == [('zz1', 0.0)]
+    assert 'waiting for' not in run_log(run)
+
+
+@pytest.mark.parametrize(
+    'free, shipped, starts_early',
+    [(25, False, True), (25, True, False), (30, True, True)],
+)
+def test_the_second_pass_counts_a_shipped_chain_that_is_running(
+    run, monkeypatch, free, shipped, starts_early
+):
+    monkeypatch.setattr(pm, 'EARLY_POLL_S', 0.01)
+    starts = fake_start(run)
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: True)
+    run.early['zz1'] = started('pass_zz1')
+    mark = pm.TRACK / 'half' / 'zz1' / 'early.done'
+    mark.parent.mkdir(parents=True)
+    mark.touch()
+    if shipped:
+        run.out.mkdir(parents=True, exist_ok=True)
+        pm.ship_file(run, 'zz1').touch()
+    pm.start_second(run, FRAMES[1])
+    assert [s[0] for s in starts] == (['pass_zz2'] if starts_early else [])
+    if not starts_early:
+        assert '(20.0 pass + 4.5 shipped chain + 2.5 kept free)' in run_log(run)

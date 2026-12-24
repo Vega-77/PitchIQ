@@ -154,3 +154,47 @@ def test_keep_on_a_finished_pass_stops_the_run(checks, monkeypatch):
     monkeypatch.setattr(pm, 'passed', lambda tag: True)
     with pytest.raises(pm.Stop, match='PIQ_KEEP=63 is set'):
         pm.check_inputs(checks.run)
+
+
+@pytest.mark.parametrize('passed', [False, True])
+def test_the_checks_ask_about_commit_only_while_a_pass_is_to_run(checks, monkeypatch, passed):
+    from pitchiq.cli import preflight
+
+    needs = []
+    monkeypatch.setattr(preflight, 'problems', lambda need: needs.append(need) or [])
+    monkeypatch.setattr(pm, 'passed', lambda t: passed)
+    pm.check_inputs(checks.run)
+    assert needs[0]['commit'] is (not passed)
+
+
+@pytest.mark.parametrize('page, stops', [('grows', False), ('fixed', True)])
+def test_short_commit_warns_and_goes_on_unless_the_page_file_cannot_grow(
+    data, tmp_path, monkeypatch, page, stops
+):
+    from types import SimpleNamespace
+
+    from pitchiq.cli import preflight
+
+    monkeypatch.setattr(pm, 'passed', lambda t: False)
+    monkeypatch.setattr(pm, 'TRACK', tmp_path / 'track')
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 12.0)
+    monkeypatch.setattr(preflight, 'page_file', lambda: page)
+    for name in ('missing_inputs', 'other_runs', 'gpu_problems', 'memory_problems'):
+        monkeypatch.setattr(preflight, name, lambda *a: [])
+    monkeypatch.setattr(preflight, 'disk_problems', lambda need_gb: [])
+    a = SimpleNamespace(game='zz', plan=False, video=tmp_path / 'v.mp4', lines='white',
+                        pins_from=None, trust_halves=False)  # fmt: skip
+    r = pm.Run(a)
+    if stops:
+        with pytest.raises(pm.Stop, match='cannot grow'):
+            pm.check_inputs(r)
+    else:
+        pm.check_inputs(r)
+        said = (r.out / 'run.log').read_text()
+        assert 'WARNING checks: This PC is short of memory' in said
+        # the closing line does not call the memory fine right after that
+        assert 'memory, GPU' not in said
+        assert (
+            'checks: inputs, disk, GPU and halves are fine; memory is short (see the warning above)'
+            in said
+        )

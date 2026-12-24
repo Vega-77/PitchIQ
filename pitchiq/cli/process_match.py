@@ -545,7 +545,11 @@ def check_inputs(r: Run) -> None:
     balls = passes and all(ball17.version(t) == ball17.VER for t in r.tags)
     maps = all((MAPS / f'{t}.npz').exists() for t in r.tags)
     need = dict(
-        disk_gb=preflight.DISK_GB_LATE if passes else preflight.DISK_GB, ram=not maps, gpu=not balls
+        disk_gb=preflight.DISK_GB_LATE if passes else preflight.DISK_GB,
+        ram=not maps,
+        commit=not passes,
+        pass_left=[preflight.pass_need_gb(TRACK / 'half' / t) for t in r.tags if not passed(t)],
+        gpu=not balls,
     )
     people_found = people_problems(r)
     if people_found and not r.a.plan:  # before anything long: no look model, no run
@@ -566,6 +570,9 @@ def check_inputs(r: Run) -> None:
     found += pins_from_problems(r)
     found += people_found
     found += switch_problems(r)
+    short = preflight.commit_warnings(left=need['pass_left']) if need['commit'] else []
+    for line in short:
+        r.say(f'WARNING checks: {line}')
     H = load_halves()
     if r.g in H and H[r.g].get('video') == r.a.video.name and not r.a.trust_halves:
         spans = [(lo / FPS, hi / FPS) for lo, hi in half_frames(r.g)]
@@ -574,7 +581,11 @@ def check_inputs(r: Run) -> None:
             for p in preflight.halves_problems(spans, r.video_s)
         ]
     if not found:
-        r.say('checks: inputs, disk, memory, GPU and halves are fine')
+        r.say(
+            'checks: inputs, disk, GPU and halves are fine; memory is short (see the warning above)'
+            if short
+            else 'checks: inputs, disk, memory, GPU and halves are fine'
+        )
         return
     text = '\n  - '.join(found)
     if r.a.plan:
@@ -971,6 +982,7 @@ def step_camera(r: Run) -> None:
     for t in r.tags:
         health(r, t)
     venue(r)
+    room_for_chain(r)
     go(r, r.tags[0])  # the camera is accepted: the first half's shipped chain may start
 
 
@@ -1320,6 +1332,20 @@ def passed(tag: str) -> bool:
     return done and cam and (DETS / f'{tag}_dets.npz').exists()
 
 
+def room_for_retry(r: Run, t: str) -> None:
+    """Before half t's failed pass is tried again beside another pass: wait for the commit it
+    still needs, at most preflight.PASS_WAIT_S, as a map's retry does."""
+    from pitchiq.cli import preflight
+
+    with r.early_lock:
+        beside = any(u != t and s.proc.poll() is None for u, s in r.early.items())
+    if not beside:
+        return
+    left = preflight.pass_need_gb(TRACK / 'half' / t)
+    need = (preflight.PASS_COMMIT_GB if left is None else left) + preflight.START_KEEP_GB
+    preflight.wait_for_room(r.say, preflight.PASS_WAIT_S, need, f'pass {t}', 'its second try')
+
+
 def step_pass(r: Run) -> None:
     """Each half's pass: followed if it started early (start_early), else run now. An early
     pass that failed is retried like any step (it resumes from its marks)."""
@@ -1339,7 +1365,10 @@ def step_pass(r: Run) -> None:
                     rc = 1  # it said nothing wrong but did not finish: try again
             if rc != 0:  # not started early, or failed
                 stamp_pass(t)
-                r.py(f'pass_{t}', 'pitchiq.balltrack.half', t, lo, hi, fewer=fewer_pass, first=rc)
+                r.py(
+                    f'pass_{t}', 'pitchiq.balltrack.half', t, lo, hi, fewer=fewer_pass, first=rc,
+                    wait=lambda again, t=t: room_for_retry(r, t),
+                )  # fmt: skip
             if not passed(t):
                 raise Stop(
                     f'the pass of {t} ended without HALF DONE ({TRACK / "half" / t / "log.txt"})'
@@ -1352,16 +1381,16 @@ def step_pass(r: Run) -> None:
 
 # The passes start before the camera is calibrated (session steps 3.12 and 3.11). Only a
 # pass's shipped chain reads the camera, so the first half's pass starts with the camera
-# step, beside the panoramas (a panorama commits about 7 GB with one OpenBLAS thread a
-# worker, autocal_run.spawn_pool, and a pass 20 GB, against this PC's 51 GB commit limit),
-# and runs while the coach pins, below normal priority so that the panoramas and the
-# calibration keep the processor. It does not start when the run will stop for pins, which
-# would end it. Its shipped chain waits for run/ship_<h1>, which the
-# camera step writes once the camera is accepted. When it has done everything else
-# (half/<h1>/early.done), the second half's pass starts too; its shipped chain waits for
-# run/ship_<h2>, written when the first half's pass ends, since two halves' shipped chains
-# at once ran Windows out of commit. step_pass then follows each. A pass runs below normal
-# until its own ship file is written.
+# step, beside the panoramas, when there is free commit for both (early_room; the sizes are
+# preflight.PASS_COMMIT_GB, PANO_COMMIT_GB, CHAIN_COMMIT_GB and START_KEEP_GB), and runs while
+# the coach pins, below
+# normal priority so that the panoramas and the calibration keep the processor. It does not
+# start when the run will stop for pins, which would end it. Its shipped chain waits for
+# run/ship_<h1>, which the camera step writes once the camera is accepted. When it has done
+# everything else (half/<h1>/early.done), the second half's pass starts too, if there is
+# commit for it; its shipped chain waits for run/ship_<h2>, written when the first half's
+# pass ends, since two halves' shipped chains at once ran Windows out of commit. step_pass
+# then follows each. A pass runs below normal until its own ship file is written.
 
 
 def ship_file(r: Run, t: str) -> Path:
@@ -1372,7 +1401,7 @@ def ship_file(r: Run, t: str) -> Path:
 def start_early(r: Run, halves) -> None:
     """The first half's pass, started while the coach pins; the second's follows it."""
     h1 = r.tags[0]
-    if r.a.no_early or passed(h1):
+    if r.a.no_early or passed(h1) or not early_room(r, h1):
         return
     for t in r.tags:
         ship_file(r, t).unlink(missing_ok=True)  # only this run's camera and passes say go
@@ -1382,6 +1411,20 @@ def start_early(r: Run, halves) -> None:
         target=start_second, args=(r, halves[1]), name='early', daemon=True
     )
     r.early_watch.start()
+
+
+def early_room(r: Run, t: str, chain: bool = False) -> bool:
+    """Whether half t's pass may start early: there is commit for it, for a panorama if one
+    is still to be made, and for the first half's shipped chain if it has started (`chain`;
+    preflight.early_pass_room). If not, it says so, and the pass runs after
+    the camera as with --no-early."""
+    from pitchiq.cli import preflight
+    from pitchiq.experiments import pincal as PC
+
+    ok, why = preflight.early_pass_room(any(not PC.prepped(u) for u in r.tags), chain=chain)
+    if not ok:
+        r.say(f'pass {t}: not started early, it runs in its usual place: {why}')
+    return ok
 
 
 def early_pass(r: Run, t: str, frames) -> None:
@@ -1407,8 +1450,28 @@ def start_second(r: Run, frames) -> None:
     done = TRACK / 'half' / h1 / 'early.done'
     while first.proc.poll() is None and not done.exists():
         time.sleep(EARLY_POLL_S)
-    if first.proc.poll() is None and not passed(h2):
+    if first.proc.poll() is not None or passed(h2):
+        return
+    if early_room(r, h2, chain=ship_file(r, h1).exists()):
         early_pass(r, h2, frames)
+
+
+def room_for_chain(r: Run) -> None:
+    """Before the first half's shipped chain may start beside the second half's early pass
+    (pins that came after the first had done everything else): wait for its commit, at most
+    preflight.PASS_WAIT_S. Panoramas are all made by then."""
+    from pitchiq.cli import preflight
+
+    if r.a.plan:
+        return
+    with r.early_lock:
+        passes = [r.early.get(t) for t in r.tags]
+    if not all(s is not None and s.proc.poll() is None for s in passes):
+        return
+    need = preflight.CHAIN_COMMIT_GB + preflight.START_KEEP_GB
+    preflight.wait_for_room(
+        r.say, preflight.PASS_WAIT_S, need, f'pass {r.tags[0]}', 'its shipped chain'
+    )
 
 
 def go(r: Run, t: str) -> None:
