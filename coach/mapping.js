@@ -60,7 +60,7 @@ export function renderClusterMapping() {
     host.innerHTML = '';
     byId('cv-clusters-others').innerHTML = '';
     updateMappingNote();
-    renderThumbControl();
+    renderThumbControl(view);
     renderOwnTeam(own, asking, view);
 
     // Nothing is listed until the coach has said which shirts are theirs: the
@@ -464,7 +464,7 @@ function fillClusterPicker(select, cluster, clock) {
     // figures; pitchiq/identity.py only rejoins fragments seconds apart.
     const ranked = rankRosterForCluster(state.match.roster, cluster, {
         clock,
-        matchEndS: state.match.stats?.matchEndS ?? 0,
+        matchEndS: state.match.stats?.matchEndS ?? null,
     });
 
     const onPitch = document.createElement('optgroup');
@@ -618,7 +618,7 @@ function sameAsStrip(cluster, mapping) {
         player,
         roster: state.match.roster || [],
         clock: clockMap(),
-        matchEndS: state.match.stats?.matchEndS ?? 0,
+        matchEndS: state.match.stats?.matchEndS ?? null,
     }).filter((r) => figureShown(r.cluster, drawnOurs, mapping));
     if (!rows.length) return null;
 
@@ -844,7 +844,7 @@ function renderLinkMinutes(cover) {
 // destroyed evidence the moment it judged you finished would be worse than one
 // that waits to be pressed.
 
-function renderThumbControl() {
+function renderThumbControl(view) {
     const host = byId('cv-thumb-control');
     if (!host) return;
 
@@ -864,9 +864,17 @@ function renderThumbControl() {
 
     const line = document.createElement('p');
     line.className = 'thumb-note';
-    line.textContent = `${plural(withPictures, 'picture')} of your players, cut `
-        + 'out of the footage so you could match the figures to names. Once the '
-        + 'matching is done they are not needed.';
+    // The list's own rows: the coach's shirts, and anything already linked to a player.
+    const ours = drawnOurs ? view.main.filter((row) => row.cluster.thumb).length : null;
+    const rest = withPictures - (ours ?? 0);
+    line.textContent = (ours == null
+        ? `${plural(withPictures, 'picture')} of tracked figures, both teams, cut out of the `
+          + 'footage so you could match the figures to names.'
+        : `${plural(ours, 'picture')} of your players, cut out of the footage so you could `
+          + 'match the figures to names.'
+          + (rest ? ` ${rest} more are of the other team or of figures whose team is unclear; `
+              + 'the button deletes those too.' : ''))
+        + ' Once the matching is done they are not needed.';
     host.append(line);
 
     const button = document.createElement('button');
