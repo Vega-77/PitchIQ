@@ -453,7 +453,7 @@ function renderPlayerShots(report) {
     const sized = trust === 'shot' && marks.some((mark) => mark.xg != null);
 
     const drawn = renderShotMap(byId('md-shots'), marks, {
-        onPick: (mark) => seekTo(clock.toClock(mark.video_s || 0).clockS, clock),
+        onPick: (mark) => seekToVideo(mark.video_s || 0),
         label: sized
             ? 'Your shots, placed on the pitch and sized by how good a chance each was'
             : 'Your shots, placed on the pitch',
@@ -548,9 +548,13 @@ function renderVideo(report) {
     block.classList.remove('hidden');
 
     const clock = clockFromMatch(report);
-    const marks = marksFor(report, moments, touches);
-    const videoTimes = new Set(touches);
+    // Touches are positions in the video, not readings of the match clock.
+    const marks = marksFor(clock, moments, touches);
     const unplaced = !clock.offsetKnown && moments.length > 0;
+
+    const readings = touches.length
+        ? 'are match-clock readings unless they say they are into the video.'
+        : 'are match-clock readings.';
 
     open.video = renderMatchVideo(
         {
@@ -570,21 +574,16 @@ function renderVideo(report) {
             emptyText: 'Nothing was tagged for you in this match.',
             // Taken over rather than left to the module: a tap with no video
             // should say why, and the video wants scrolling into view.
-            onSeek: (clockS) => (unplaced && !videoTimes.has(clockS)
-                ? toast(NO_KICKOFF)
-                : seekTo(clockS, clock)),
+            onSeek: (clockS, mark) => {
+                if (mark?.videoS != null) return seekToVideo(mark.videoS);
+                return unplaced ? toast(NO_KICKOFF) : seekTo(clockS, clock);
+            },
             notes: {
-                embed: unplaced ? NO_KICKOFF : touches.length
-                    ? `${plural(moments.length, 'tagged moment')} and `
-                      + `${plural(touches.length, 'touch', 'touches')} found in the `
-                      + 'video. Tap any of them to jump there, and the bar '
-                      + 'follows along as it plays.'
-                    : `${plural(moments.length, 'moment')}. Tap one to jump to `
-                      + 'it, and the bar follows along as it plays.',
+                embed: videoNote(moments.length, touches.length, unplaced),
                 link: 'That video link cannot be played inside PitchIQ, so the '
-                    + 'times below are match-clock readings.',
+                    + `times below ${readings}`,
                 none: 'No video for this match yet — ask your coach to add one. '
-                    + 'The times below are match-clock readings.',
+                    + `The times below ${readings}`,
             },
         },
     );
@@ -593,25 +592,52 @@ function renderVideo(report) {
 const NO_KICKOFF = 'Your coach has not saved when the kick-off is in this video, so a tagged '
     + 'moment cannot be jumped to. Its time is the match clock.';
 
+/** The sentence under an embedded video. */
+function videoNote(tagged, touched, unplaced) {
+    if (!touched) {
+        return unplaced ? NO_KICKOFF
+            : `${plural(tagged, 'moment')}. Tap one to jump to it, and the bar follows `
+              + 'along as it plays.';
+    }
+    const touches = `${plural(touched, 'touch', 'touches')} found in the video`;
+    if (unplaced) return `${touches}. Tap a touch to jump there. ${NO_KICKOFF}`;
+    return `${plural(tagged, 'tagged moment')} and ${touches}. Tap any of them to jump there, `
+        + 'and the bar follows along as it plays.';
+}
+
 /**
  * Everything markable in this match, as the shared timeline's mark shape.
+ *
+ * A tagged moment carries the tablet's match clock. A touch carries its place in the video
+ * (`videoS`), which a tap goes straight to; `clockS` only places it along the bar, and `text`
+ * is what it is called.
  *
  * Touches first so a tagged moment paints over one — a goal and the touch that
  * scored it land on the same pixel, and the goal is the one worth seeing.
  */
-function marksFor(report, moments, touches) {
+function marksFor(clock, moments, touches) {
     return [
-        ...touches.map((clockS) => ({ clockS, type: 'touch', label: 'Touch' })),
+        ...touches.map((videoS) => ({
+            videoS,
+            clockS: clock.toClock(videoS).clockS,
+            text: clock.videoStamp(videoS, clockText),
+            type: 'touch',
+            label: 'Touch',
+        })),
         ...moments.map((m) => ({ clockS: m.clockS, type: m.type, label: m.label })),
     ];
 }
 
 function seekTo(clockS, clock) {
+    seekToVideo(clock.toVideo(clockS));
+}
+
+function seekToVideo(videoS) {
     if (!open.video) {
         toast('No playable video for this match yet.');
         return;
     }
-    open.video.seek(clock.toVideo(clockS));
+    open.video.seek(videoS);
     byId('md-video').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 

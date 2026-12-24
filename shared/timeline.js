@@ -8,7 +8,9 @@
 //
 // So the only thing these take is a list of marks:
 //
-//     { clockS, type, label, id? }
+//     { clockS, type, label, id?, text? }
+//
+// `text` is what to print for the time when it is not a plain clock reading.
 //
 // `type` becomes a class — `is-goal`, `is-touch`, `is-pass` — which is how the
 // colours are chosen; see `.tick` and `.moment` in shared/styles/match.css. `id` is optional
@@ -84,7 +86,7 @@ export function renderStrip(host, { marks, endS, onSeek, halfS = 45 * 60, clockT
         button.type = 'button';
         button.className = `tick is-${mark.type}`;
         button.style.left = `${Math.min(100, (mark.clockS / end) * 100)}%`;
-        button.title = `${clockText(mark.clockS)} — ${mark.label}`;
+        button.title = `${mark.text ?? clockText(mark.clockS)} — ${mark.label}`;
         button.setAttribute('aria-label', button.title);
         button.addEventListener('click', () => onSeek?.(mark.clockS, mark));
         host.append(button);
@@ -154,7 +156,7 @@ export function renderMomentList(host, { marks, onSeek, emptyText, clockText }) 
         button.type = 'button';
         button.className = `moment is-${mark.type}`;
         button.innerHTML = '<span class="m-clock"></span><span class="m-label"></span>';
-        button.querySelector('.m-clock').textContent = clockText(mark.clockS);
+        button.querySelector('.m-clock').textContent = mark.text ?? clockText(mark.clockS);
         // textContent, not innerHTML: a label can carry a player's name, and
         // names come from a coach typing into a form.
         button.querySelector('.m-label').textContent = mark.label;

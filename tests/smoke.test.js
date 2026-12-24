@@ -3048,7 +3048,8 @@ test('a match never ended is published only once the coach says the score is fin
     assert.equal(asked[0],
         'This match was never ended on the tablet. Is 1\u20130 the final score?\n\n'
         + 'OK: yes, publish 1\u20130 as the final score.\n'
-        + 'Cancel: publish nothing. End the match on the tablet first.');
+        + 'Once published, the match leaves Live tagging and cannot be ended there.\n'
+        + 'Cancel: publish nothing, so it can still be ended in Live tagging.');
     assert.equal(snapshotOf(path).finalized, false);
     assert.deepEqual(reportsOf(path), []);
 
@@ -3090,4 +3091,97 @@ test('a tagged moment does not jump into a video whose kick-off was never saved'
     assert.equal(text('md-video-note'),
         'Your coach has not saved when the kick-off is in this video, so a tagged moment '
         + 'cannot be jumped to. Its time is the match clock.');
+});
+
+// ------------------------------------------------- where a tap sends the video
+
+/** A player's page on one match with a video file, and the video element on it. */
+async function openTouches(over, variant) {
+    await openEmpty({
+        [`${matchPath('match-0')}/playerReports/p-rae`]: {
+            published: true, linkedUid: STUDENT.uid, playerName: 'Rae Nkemelu', jerseyNumber: 7,
+            minutesPlayed: 80, minutesKnown: true, goals: 1, assists: 0, yellowCards: 0,
+            redCards: 0, fouls: 0, stints: [{ inS: 0, outS: 4800 }], matchDate: '2026-08-07',
+            opponentName: 'Westbrook', teamName: 'Riverside High', scoreUs: 1, scoreThem: 0,
+            tagged: true, videoUrl: 'https://example.org/match.mp4', videoOffsetS: 778,
+            secondHalfVideoS: 3965, halfTimeClockS: 2500, matchId: 'match-0',
+            cvTouchTimes: [1378, 4565],
+            timeline: [{ type: 'goal', clockS: 700, mine: true, label: 'You scored' }],
+            ...over,
+        },
+    }, {
+        html: 'player/index.html', entry: 'player/player.js',
+        url: 'http://localhost:5000/player/', user: STUDENT, variant,
+    });
+    live.document.querySelectorAll('#match-list .match-row')[0].click();
+    await settle();
+    const video = el('md-video').querySelector('video');
+    video.readyState = 1;
+    return video;
+}
+
+const momentRows = () => live.document.querySelectorAll('#md-moments .moment')
+    .map((b) => `${b.querySelector('.m-clock').textContent} ${b.querySelector('.m-label').textContent}`);
+
+function tap(video, text) {
+    video.currentTime = -1;
+    live.document.querySelectorAll('#md-moments .moment')
+        .find((b) => b.querySelector('.m-clock').textContent === text).click();
+    return video.currentTime;
+}
+
+test('a touch sends the video to the second it happened, in both halves', async () => {
+    const video = await openTouches({}, 'touch-both');
+    assert.deepEqual(momentRows(), ['10:00 Touch', '11:40 You scored', '51:40 Touch']);
+    assert.equal(tap(video, '10:00'), 1378);
+    assert.equal(tap(video, '51:40'), 4565);
+    assert.equal(tap(video, '11:40'), 778 + 700);
+    // The bar's marks go to the same seconds.
+    video.currentTime = -1;
+    live.document.querySelectorAll('#md-scrubber .tick.is-touch')[1].click();
+    assert.equal(video.currentTime, 4565);
+});
+
+test('with no kick-off saved a touch still jumps, and is called a time in the video', async () => {
+    const video = await openTouches({
+        videoOffsetS: null, secondHalfVideoS: null, halfTimeClockS: null,
+    }, 'touch-unsaved');
+    assert.equal(tap(video, '22:58 into the video'), 1378);
+    assert.equal(tap(video, '76:05 into the video'), 4565);
+    assert.match(text('md-video-note'),
+        /^2 touches found in the video\. Tap a touch to jump there\. Your coach has not saved/);
+});
+
+test('with the report\u2019s halves on the player\u2019s copy a second-half touch is named by its half', async () => {
+    const video = await openTouches({
+        secondHalfVideoS: null, halfTimeClockS: null,
+        videoHalves: [{ start_s: 630, end_s: 3385 }, { start_s: 3905, end_s: 6810 }],
+    }, 'touch-halves');
+    assert.equal(tap(video, '10:00'), 1378);
+    assert.equal(tap(video, '2nd half, 11:00 in'), 4565);
+});
+
+test('a tapped shot sends the video to its own second', async () => {
+    const video = await openTouches({
+        cvShotMap: [{ x_m: 96, y_m: 34, xg: 0.4, outcome: 'goal', on_target: true, video_s: 4565 }],
+    }, 'touch-shot');
+    video.currentTime = -1;
+    live.document.querySelector('#md-shots .shot-mark').dispatchEvent(new Event('click', { bubbles: true }));
+    assert.equal(video.currentTime, 4565);
+});
+
+test('an impossible second-half kick-off is not saved, and the coach is told why', async () => {
+    const summary = {
+        source: 'ww1+ww2', warnings: [],
+        halves: [{ start_s: 780, end_s: 3360 }, { start_s: 4020, end_s: 7005 }],
+        window: { start_s: 780, end_s: 7005 }, durationS: 5565,
+    };
+    await openFigures(twoHalves(), {
+        ours: 'team_a', summary, matchFields: { videoOffsetS: 780, secondHalfVideoS: null },
+    }, 'impossible-kickoff');
+    el('input-second-half').value = '1780';
+    el('btn-save-video').click();
+    await settle();
+    assert.match(text('toast'), /^Not saved: the second-half kick-off cannot be right, because the video shows the first half still being played then/);
+    assert.equal(snapshotOf(matchPath(MATCH_ID)).secondHalfVideoS, null);
 });
