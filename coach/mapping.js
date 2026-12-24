@@ -3,18 +3,18 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=178';
+import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=179';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS, OVERLAP_SENTENCE,
     teamFigure, minutesOf, followedMinutes, reportHalves, halfIndexOf, HALF_ROW_LABELS,
-} from '../shared/report.js?v=178';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=178';
-import { state } from './shell.js?v=178';
-import { clockMap } from './review.js?v=178';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=178';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=178';
-import { renderTeamShape } from './match-shape.js?v=178';
+} from '../shared/report.js?v=179';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=179';
+import { state } from './shell.js?v=179';
+import { clockMap } from './review.js?v=179';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=179';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=179';
+import { renderTeamShape } from './match-shape.js?v=179';
 
 // ---------------------------------------------------------------- who is who
 
