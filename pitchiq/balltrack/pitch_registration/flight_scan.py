@@ -8,11 +8,11 @@ keeping outlier-proof (trimmed) errors, so the gates can be tuned offline.
 import os
 import sys
 import time
-from multiprocessing import Pool
 
 import numpy as np
 from scipy.optimize import least_squares
 
+from .. import watched
 from . import flight_model
 from . import drag_flight
 from . import flight_scan_ballistic
@@ -146,9 +146,8 @@ def main():
     # 32 pieces whatever the process count, so the rows come out in the same order
     chunks = [(tag, starts[i::32]) for i in range(32)]
     t0 = time.time()
-    with Pool(procs) as p:
-        # (n, cols) even when no window fits: a piece before kickoff has no ball at all
-        S = np.array(sum(p.map(work, chunks), []), dtype=float).reshape(-1, len(COLS))
+    # (n, cols) even when no window fits: a piece before kickoff has no ball at all
+    S = np.array(sum(watched.pmap(work, chunks, procs), []), dtype=float).reshape(-1, len(COLS))
     out = os.path.join(flight_model.HERE, '%s_scan2%s.npz' % (tag, '_lim' if lim else ''))
     np.savez(out, S=S, cols=np.array(COLS))
     print(
