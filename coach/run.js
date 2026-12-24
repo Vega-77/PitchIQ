@@ -9,7 +9,7 @@
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
 import { watchRun, requestRun, cancelRunRequest } from '../shared/db.js?v=179';
-import { runView } from '../shared/run-view.js?v=179';
+import { runView, halvesCovered } from '../shared/run-view.js?v=179';
 import { byId, toast } from '../shared/ui.js?v=179';
 import { state } from './shell.js?v=179';
 
@@ -72,6 +72,7 @@ function draw() {
         // Stats already on the page: nothing here is left to ask for.
         hasStats: !!state.match?.cv,
     });
+    v.covers = halvesCovered(state.match?.cv);
     const was = last.phase;
     last.phase = v.phase;
     const card = byId('run-card');
@@ -85,6 +86,13 @@ function draw() {
 }
 
 // ---------------------------------------------------------------- pieces
+
+const DONE_HEAD = { first: 'First half done', second: 'Second half done', one: 'One half done' };
+const DONE_TAIL = {
+    first: ' and cover the first half only',
+    second: ' and cover the second half only',
+    one: ' and cover one half only',
+};
 
 function el(tag, attrs = {}, ...kids) {
     const e = document.createElement(tag);
@@ -236,9 +244,10 @@ const PHASES = {
     ],
 
     done: (v) => [
-        el('p', { class: 'run-text' }, el('strong', { text: 'Done' }),
+        el('p', { class: 'run-text' }, el('strong', { text: DONE_HEAD[v.covers] || 'Done' }),
             v.finishedAt ? ` on ${when(v.finishedAt)}` : '',
-            '. The stats on this page come from the video.'),
+            // One half published is not a finished match: say which half the numbers are for.
+            `. The stats on this page come from the video${DONE_TAIL[v.covers] || ''}.`),
     ],
 };
 

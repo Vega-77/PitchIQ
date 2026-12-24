@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { durationText, estimate, runView, STALE_MIN } from '../shared/run-view.js';
+import { durationText, estimate, runView, halvesCovered, STALE_MIN } from '../shared/run-view.js';
 
 const { steps } = JSON.parse(readFileSync(new URL('../shared/run-steps.json', import.meta.url)));
 const MIN = 60000;
@@ -85,4 +85,15 @@ test('durations read the way a person says them', () => {
     assert.equal(durationText(60), '1 h');
     assert.equal(durationText(200), '3 h 20 min');
     assert.equal(durationText(358), '6 h');
+});
+
+test('which half the published stats cover', () => {
+    // ww and eb: both halves. wbt1: the first half alone. An old report says nothing, so as before.
+    assert.equal(halvesCovered({ source: 'ww1+ww2', halves: [{}, {}] }), 'both');
+    assert.equal(halvesCovered({ source: 'eb1+eb2' }), 'both');
+    assert.equal(halvesCovered({ source: 'wbt1', halves: [{ start_s: 780, end_s: 3360 }] }), 'first');
+    assert.equal(halvesCovered({ source: 'xx2' }), 'second');
+    assert.equal(halvesCovered({ halves: [{ start_s: 0, end_s: 2400 }] }), 'one');
+    assert.equal(halvesCovered({ source: 'scrimmage' }), 'both');
+    assert.equal(halvesCovered(null), 'both');
 });

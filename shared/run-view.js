@@ -22,6 +22,23 @@ export function durationText(minutes) {
     return rest ? `${h} h ${rest} min` : `${h} h`;
 }
 
+/**
+ * Which half of the match the published stats cover: 'both', 'first', 'second', or 'one' (one
+ * half, and the report does not say which). A report that says nothing either way counts as
+ * both, as it always did.
+ *
+ * From the report itself: `halves` lists the halves it holds, and `source` is the tags of the
+ * half reports it was made from ("ww1+ww2", or "wbt1" for the first half alone).
+ */
+export function halvesCovered(cv) {
+    const tags = String(cv?.source || '').split('+').filter(Boolean);
+    const listed = Array.isArray(cv?.halves) ? cv.halves.length : 0;
+    if (listed >= 2 || tags.length >= 2) return 'both';
+    const digit = tags.length === 1 ? /([12])$/.exec(tags[0])?.[1] : null;
+    if (digit) return digit === '1' ? 'first' : 'second';
+    return listed === 1 ? 'one' : 'both';
+}
+
 /** How long a run takes and when the coach is asked to pin, before it starts. */
 export function estimate(steps) {
     const work = steps.filter((s) => !s.you && !s.beside);
