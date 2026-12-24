@@ -81,9 +81,11 @@ export function seasonGroups(reports, totals, options = {}) {
     // between a starter and a squad player. Below 45 minutes the denominator is
     // too small to divide into. Per full match as this site counts one — the
     // professional "per 90" would be a match these players never play.
-    if (t.minutes >= 45) {
+    // Over the minutes of tagged matches only: an untagged one has no goals to have scored.
+    const rated = t.taggedMinutes ?? t.minutes;
+    if (!none && rated >= 45) {
         tagged.push({
-            value: ((t.goals + t.assists) / t.minutes * FULL_MATCH_MIN).toFixed(2),
+            value: ((t.goals + t.assists) / rated * FULL_MATCH_MIN).toFixed(2),
             label: `G+A per ${FULL_MATCH_MIN} min`,
             tone: 'is-muted',
         });
@@ -243,6 +245,8 @@ export function seasonTotals(reports) {
         // unknown would blank a whole season to fix a handful of matches.
         minutes: acc.minutes + (knownMinutes(r) ? (r.minutesPlayed || 0) : 0),
         minutesUnknown: acc.minutesUnknown + (knownMinutes(r) ? 0 : 1),
+        taggedMinutes: acc.taggedMinutes
+            + (reportTagged(r) && knownMinutes(r) ? (r.minutesPlayed || 0) : 0),
         goals: acc.goals + (r.goals || 0),
         assists: acc.assists + (r.assists || 0),
         yellowCards: acc.yellowCards + (r.yellowCards || 0),
@@ -290,7 +294,7 @@ export function seasonTotals(reports) {
             acc.cvTopAcceleration, r.cvTopAcceleration || 0,
         ),
     }), {
-        matches: 0, tagged: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
+        matches: 0, tagged: 0, taggedMinutes: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
         yellowCards: 0, redCards: 0, fouls: 0,
         cvMatches: 0, filmedMatches: 0, matchesWith: Object.fromEntries(Object.keys(CV_HAVE).map((key) => [key, 0])),
         cvTouches: 0, cvPassesAttempted: 0, cvPassesCompleted: 0,

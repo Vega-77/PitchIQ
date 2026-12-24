@@ -20,6 +20,7 @@
 import './module-hooks.js';
 import {
     coveredMinutes, formGuide, matchLine, clockBasisNote, clockFromMatch, clockMapNote,
+    seasonGroups, seasonTotals,
 } from '../shared/report.js';
 
 import { test, before, beforeEach, after } from 'node:test';
@@ -2869,6 +2870,18 @@ test('a player\'s page for a match nobody tagged has no score, goals or fouls', 
     assert.ok(!/Drew/.test(text('md-line')));
     const values = el('md-stats').querySelectorAll('.value').map((n) => n.textContent);
     assert.deepEqual(values, ['—', '—', '—', '—']);
+});
+
+test('goals a minute are not worked out over matches nobody tagged', () => {
+    const untagged = { minutesPlayed: 90, minutesKnown: true, timeline: [], teamCounts: null };
+    const tagged = {
+        minutesPlayed: 80, minutesKnown: true, goals: 1,
+        timeline: [{ type: 'goal' }], teamCounts: null,
+    };
+    const rate = (reports) => seasonGroups(reports, seasonTotals(reports))
+        .find((g) => g.id === 'tagged').rows.find((r) => r.label.startsWith('G+A per'))?.value;
+    assert.equal(rate([untagged]), undefined);
+    assert.equal(rate([untagged, tagged]), '1.00');
 });
 
 test('with no end of the match known, nobody is said to have been off the pitch', async () => {
