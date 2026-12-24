@@ -3,7 +3,7 @@
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
 import { listMatches, publishReports } from '../shared/db.js?v=187';
-import { shotLedger, reportLengthS, neverEnded } from '../shared/report.js?v=187';
+import { shotLedger, reportLengthS, neverEnded, hasTagLog, matchScore } from '../shared/report.js?v=187';
 import { byId, toast } from '../shared/ui.js?v=187';
 import { state } from './shell.js?v=187';
 import { renderHero } from './season.js?v=187';
@@ -24,6 +24,15 @@ export async function doPublish() {
                   + 'Cancel: publish nothing, so it can still be ended in Live tagging.')
         )) return;
     }
+
+    // A stray goal tap, or a match tagged to full time with no goals, must not quietly replace
+    // a score the match already holds. The 0-0 it was set up with is not one.
+    const held = hasTagLog(match.log, match) ? matchScore(match) : null;
+    const us = match.stats.counts.us.goal ?? 0;
+    const them = match.stats.counts.them.goal ?? 0;
+    if (held && (match.finalized || held.us + held.them > 0) && (held.us !== us || held.them !== them)
+        && !confirm(`The tablet log says ${us}\u2013${them}, but the saved score is `
+            + `${held.us}\u2013${held.them}. Publish ${us}\u2013${them}?`)) return;
 
     const button = byId('btn-publish');
     button.disabled = true;
