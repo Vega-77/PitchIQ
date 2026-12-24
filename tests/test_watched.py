@@ -104,11 +104,47 @@ def test_workers_leave_when_their_parent_is_killed(tmp_path):
     finally:
         for p in [psutil.Process(parent.pid)]:
             p.kill()  # only it, not its children
-    worker.wait(30)
-    assert not worker.is_running()
-    for k in kids:  # a venv's launcher process, if it outlived the kill
+    gone_or_killed(worker, kids)
+
+
+def gone_or_killed(child, kids):
+    """Fail unless `child` ends by itself; leave nothing running either way."""
+    try:
+        child.wait(30)
+    except psutil.TimeoutExpired:
+        pass
+    left = child.is_running()
+    for k in [child, *kids]:  # kids: a venv's launcher process, if it outlived the kill
         if k.is_running():
             k.kill()
+    assert not left
+
+
+def test_the_shared_matcher_leaves_when_its_parent_is_killed(tmp_path):
+    pytest.importorskip('torch')  # the server imports it
+    code = (
+        'import time\n'
+        'from pitchiq.balltrack import shared_matcher\n'
+        'if __name__ == "__main__":\n'
+        '    server, req, args = shared_matcher.start(1)\n'
+        '    print(server.pid, flush=True)\n'
+        '    time.sleep(600)\n'
+    )
+    (tmp_path / 'parent.py').write_text(code, encoding='utf-8')
+    parent = subprocess.Popen(
+        [sys.executable, str(tmp_path / 'parent.py')],
+        env=dict(os.environ, PYTHONPATH=REPO),
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        server = psutil.Process(int(parent.stdout.readline()))
+        time.sleep(10)  # past its imports: waiting for work
+        kids = psutil.Process(parent.pid).children(recursive=True)
+        assert server.is_running()
+    finally:
+        psutil.Process(parent.pid).kill()  # only it, not its children
+    gone_or_killed(server, kids)
 
 
 def test_the_pass_log_gets_the_detector_s_line(tmp_path):

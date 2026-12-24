@@ -17,9 +17,12 @@ the same queue as the matches it must precede.
 
 import multiprocessing as mp
 
+from . import watched
+
 
 def serve(req, resps):
     """Server loop: ('start', i) | ('match', i, queries, fb, db) | ('evict', i, oldest) | None."""
+    watched.leave_with_parent()  # else it waits on the queue for ever, holding its memory
     from . import gpu_matcher
     import torch
 

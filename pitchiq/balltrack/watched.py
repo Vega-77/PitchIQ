@@ -23,8 +23,14 @@ def _leave_with_parent():
     os._exit(1)  # nothing is left to hand a result to
 
 
+def leave_with_parent():
+    """End this multiprocessing child as soon as its parent is gone."""
+    if mp.parent_process() is not None:
+        threading.Thread(target=_leave_with_parent, daemon=True).start()
+
+
 def _start(initializer, initargs):
-    threading.Thread(target=_leave_with_parent, daemon=True).start()
+    leave_with_parent()
     if initializer:
         initializer(*initargs)
 
