@@ -160,26 +160,30 @@ def free_commit_gb() -> float | None:
         return None
 
 
-# Every size the start of a run asks free commit for, one constant each (GB). The first two were
-# measured 2026-12-24 on eb1, private bytes of each process tree every 10 s in both stopped
-# attempts of PitchIQ-data/s4-3/timing24 (logs/procs.csv; free commit in logs/samples.csv).
-# The pass: peaked at 16.8 GB (16.83 at 05:04:37, 16.66 in the second attempt: the main process
-# 3.8, 12 detector workers 0.9 each, the player detector 2.0). It was stopped there, with 0.8 GB
-# free, so this is what it reached in its first minutes, not the most it can reach. To be
-# measured over a whole pass in timing24/r2.
-PASS_COMMIT_GB = 17.0
-# A panorama: 6.45 GB beside that pass, 6.8 GB on wbt1 and wbt2 (stats/wbt/run/run.log).
+# Every size the start of a run asks free commit for, one constant each (GB). Measured 2026-12-24
+# on a whole match (eb, PitchIQ-data/s4-3/timing24/r2, run from 05:10 with --no-early): the
+# "sampled peak of the whole tree" lines of stats/eb/run/run.log, and the private bytes of each
+# process every 10 s in logs/procs.csv.
+# A whole pass: run.log 19.8 (pass_eb1) and 19.9 GB (pass_eb2); procs.csv 19.7 and 20.0. It is
+# also what an early pass holds beside a panorama: without its shipped chain it peaked at the
+# same 19.7 and 20.0, held 16.8 from its first minute and 19 or more from about minute 5 to 34
+# (12 detector workers, 13 GB of it), and the two panoramas take 18 and 17 min. So the two peaks
+# can meet, and one figure serves the warning before the start and the early start.
+PASS_COMMIT_GB = 20.0
+# A panorama: run.log 6.6 (pano_eb1) and 6.8 GB (pano_eb2), 6.8 on wbt (stats/wbt/run/run.log).
 PANO_COMMIT_GB = 7.0
-# A pass's shipped chain, once its detectors are done. TO BE MEASURED in timing24/r2; until then
-# an estimate: its two lanes (half.LANES) each in a flight search of 16 processes, at the 3D's
-# measured 0.3 GB + 0.15 GB a process (ball17.FS_BASE_GB, FS_WORKER_GB; s4-3/balltest, eb1).
-CHAIN_COMMIT_GB = 5.5
+# A pass's shipped chain, its two lanes (half.LANES) each in a flight search: procs.csv 4.1
+# (eb1) and 4.25 GB (eb2, 07:18).
+CHAIN_COMMIT_GB = 4.5
 # The longest a pass's second try, or the first half's shipped chain, waits for that room before
 # it goes on anyway (a run nobody watches must not hang): as a map's retry waits.
 PASS_WAIT_S = 900.0
-# Kept free for the rest of the PC: the ball step's figure (POOL_KEEP_GB below), thin, since
-# OneDrive alone has grown by several GB within an hour.
-START_KEEP_GB = 1.5
+# Kept free for the rest of the PC. In that run, with nobody at the PC, free commit plus what the
+# run's processes held fell by up to 1.8 GB within a minute and 2.1 GB within an hour
+# (logs/samples.csv), more than the 1.5 GB the ball step's pools keep (POOL_KEEP_GB, unchanged);
+# OneDrive has also grown by several GB within an hour. Too little costs a crash, too much only
+# time. (The two stopped attempts that morning, timing24/logs, went down to 0.8 GB free.)
+START_KEEP_GB = 2.5
 
 
 def early_pass_room(pano: bool, free_commit=None, chain: bool = False) -> tuple[bool, str]:

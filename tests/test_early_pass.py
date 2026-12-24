@@ -202,13 +202,13 @@ def test_a_pass_started_after_its_go_file_runs_at_normal_priority(run):
     'free, panos_done, starts_early',
     [
         (30, False, True),
-        (20, False, False),
+        (29, False, False),
         (12, False, False),
         (8, False, False),
         (4, False, False),
         (30, True, True),
-        (20, True, True),
-        (12, True, False),
+        (23, True, True),
+        (22, True, False),
         (8, True, False),
         (4, True, False),
         (None, False, True),  # free commit cannot be read: as before
@@ -232,11 +232,11 @@ def test_a_pass_not_started_early_says_so_with_the_figures(run, monkeypatch):
     pm.start_early(run, FRAMES)
     assert (
         'pass zz1: not started early, it runs in its usual place: 20.0 GB of commit free, '
-        '25.5 GB needed (17.0 pass + 7.0 panorama + 1.5 kept free)'
+        '29.5 GB needed (20.0 pass + 7.0 panorama + 2.5 kept free)'
     ) in run_log(run)
 
 
-@pytest.mark.parametrize('free, starts_early', [(30, True), (20, True), (12, False), (4, False)])
+@pytest.mark.parametrize('free, starts_early', [(30, True), (23, True), (22, False), (4, False)])
 def test_the_second_pass_asks_for_commit_too(run, monkeypatch, free, starts_early):
     monkeypatch.setattr(pm, 'EARLY_POLL_S', 0.01)
     starts = fake_start(run)
@@ -568,7 +568,7 @@ def test_the_first_shipped_chain_waits_for_nothing_with_nothing_beside(run, monk
 
 @pytest.mark.parametrize(
     'free, shipped, starts_early',
-    [(20, False, True), (20, True, False), (30, True, True)],
+    [(25, False, True), (25, True, False), (30, True, True)],
 )
 def test_the_second_pass_counts_a_shipped_chain_that_is_running(
     run, monkeypatch, free, shipped, starts_early
@@ -587,4 +587,4 @@ def test_the_second_pass_counts_a_shipped_chain_that_is_running(
     pm.start_second(run, FRAMES[1])
     assert [s[0] for s in starts] == (['pass_zz2'] if starts_early else [])
     if not starts_early:
-        assert '(17.0 pass + 5.5 shipped chain + 1.5 kept free)' in run_log(run)
+        assert '(20.0 pass + 4.5 shipped chain + 2.5 kept free)' in run_log(run)

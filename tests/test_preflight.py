@@ -48,7 +48,7 @@ def test_every_fixed_input_is_on_this_pc():
 
 
 @pytest.mark.parametrize(
-    'free, refused', [(30, False), (20, False), (12, True), (8, True), (4, True)]
+    'free, refused', [(30, False), (23, False), (20, True), (8, True), (4, True)]
 )
 def test_too_little_commit_for_a_pass_is_said_before_anything_starts(monkeypatch, free, refused):
     monkeypatch.setattr(pf, 'free_commit_gb', lambda: float(free))
@@ -57,7 +57,7 @@ def test_too_little_commit_for_a_pass_is_said_before_anything_starts(monkeypatch
     assert bool(found) == refused
     if refused:
         assert f'only {free:.1f} GB of commit' in found[0]
-        assert 'about 18.5 GB' in found[0]
+        assert 'about 22.5 GB' in found[0]
         assert 'Close programs or restart the PC' in found[0]
 
 
@@ -78,8 +78,8 @@ def test_commit_is_looked_at_only_while_a_pass_is_to_run(monkeypatch):
 
 
 def test_the_sizes_of_the_start_are_constants_of_their_own(monkeypatch):
-    assert (pf.PASS_COMMIT_GB, pf.PANO_COMMIT_GB, pf.START_KEEP_GB) == (17.0, 7.0, 1.5)
-    assert pf.CHAIN_COMMIT_GB > 0
+    sizes = (pf.PASS_COMMIT_GB, pf.PANO_COMMIT_GB, pf.CHAIN_COMMIT_GB, pf.START_KEEP_GB)
+    assert sizes == (20.0, 7.0, 4.5, 2.5)
     # a new reserve for the start of a run leaves the ball step's pools as they were
     monkeypatch.setattr(pf, 'START_KEEP_GB', 3.0)
     assert '3.0 kept free' in pf.early_pass_room(True, lambda: 40.0)[1]
@@ -110,17 +110,17 @@ def test_a_page_file_setting_that_cannot_be_read_is_none():
     assert pf.page_file(boom) is None
 
 
-@pytest.mark.parametrize('free', [30, 20, 12, 4])
+@pytest.mark.parametrize('free', [30, 23, 20, 4])
 @pytest.mark.parametrize('page', ['grows', None, 'fixed', 'none'])
 def test_only_a_page_file_that_cannot_grow_refuses(monkeypatch, free, page):
     monkeypatch.setattr(pf, 'free_commit_gb', lambda: float(free))
     monkeypatch.setattr(pf, 'page_file', lambda: page)
     found, warned = pf.commit_problems(), pf.commit_warnings()
-    short = free < 18.5
+    short = free < 22.5
     assert bool(found) == (short and page in ('fixed', 'none'))
     assert bool(warned) == (short and page in ('grows', None))
     for line in found + warned:
-        assert f'only {free:.1f} GB of commit' in line and 'about 18.5 GB' in line
+        assert f'only {free:.1f} GB of commit' in line and 'about 22.5 GB' in line
         assert 'restart the PC' in line and '\n' not in line
     if found:
         assert 'cannot grow' in found[0]
@@ -129,7 +129,7 @@ def test_only_a_page_file_that_cannot_grow_refuses(monkeypatch, free, page):
 @pytest.mark.parametrize(
     'marks, need',
     [
-        ([], 17.0),  # never started: the whole pass
+        ([], 20.0),  # never started: the whole pass
         (['log.txt'], None),  # cut off somewhere: what is left cannot be told
         (['log.txt', 'zz1_q000.build.done'], None),
         (['log.txt', 'early.done'], 'chain'),  # only the shipped chain and the stitch are left
@@ -151,9 +151,9 @@ def test_what_a_pass_still_needs_is_read_from_its_marks(tmp_path, marks, need):
         ([pf.CHAIN_COMMIT_GB], 4.0, True, False),
         ([None], 12.0, False, True),  # cannot be told: warn, never refuse
         ([None], 30.0, False, False),
-        ([None, 17.0], 12.0, True, False),  # the other half's pass has not begun
+        ([None, 20.0], 12.0, True, False),  # the other half's pass has not begun
         ([None, pf.CHAIN_COMMIT_GB], 12.0, False, True),
-        ([17.0, 17.0], 20.0, False, False),
+        ([20.0, 20.0], 23.0, False, False),
     ],
 )
 def test_a_resumed_pass_is_asked_only_what_it_still_needs(monkeypatch, left, free, refused, warned):
