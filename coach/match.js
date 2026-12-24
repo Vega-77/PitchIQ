@@ -239,7 +239,7 @@ export function renderMatchStatus() {
         const them = match.stats?.counts.them.goal ?? 0;
         // With nothing tagged there is nothing to compare with: re-publishing keeps the
         // stored score.
-        const differs = match.finalized && match.scoreUs != null && hasTagLog(match.log)
+        const differs = match.finalized && match.scoreUs != null && hasTagLog(match.log, match)
             && (match.scoreUs !== us || (match.scoreThem ?? 0) !== them);
         stale.classList.toggle('hidden', !differs);
         setText('match-stale-text', differs

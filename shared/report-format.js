@@ -21,11 +21,16 @@ export function matchScore(match) {
 }
 
 /**
- * Whether a match's log says anything about its score: a period or an event. A log of
- * substitutions alone does not.
+ * Whether a match's log gives its score: it has a goal, or the tablet started the match (a
+ * period was tapped) and either ran it to full time or has no entered score to overrule. A
+ * stray foul, or a kick-off tapped by mistake, does not turn a stored 3-2 into 0-0.
  */
-export function hasTagLog(log) {
-    return (log || []).some((e) => e.kind !== 'sub');
+export function hasTagLog(log, match) {
+    const entries = log || [];
+    if (entries.some((e) => e.type === 'goal')) return true;
+    if (!entries.some((e) => e.kind === 'period')) return false;
+    if (entries.some((e) => e.type === 'full_time')) return true;
+    return (num(match?.scoreUs) ?? 0) + (num(match?.scoreThem) ?? 0) === 0;
 }
 
 /**
@@ -34,14 +39,14 @@ export function hasTagLog(log) {
  * gone out.
  */
 export function shownScore(match, counts, log) {
-    if (hasTagLog(log)) return { us: counts?.us?.goal ?? 0, them: counts?.them?.goal ?? 0 };
+    if (hasTagLog(log, match)) return { us: counts?.us?.goal ?? 0, them: counts?.them?.goal ?? 0 };
     const stored = matchScore(match);
     return stored && (match.finalized || stored.us + stored.them > 0) ? stored : null;
 }
 
 /** A match the tablet started and never ended: its status is stuck in a half or the break. */
 export function neverEnded(match, log) {
-    return ['first_half', 'halftime', 'second_half'].includes(match?.status) && hasTagLog(log);
+    return ['first_half', 'halftime', 'second_half'].includes(match?.status) && hasTagLog(log, match);
 }
 
 /**

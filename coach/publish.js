@@ -19,8 +19,9 @@ export async function doPublish() {
         if (!confirm(
             `This match was never ended on the tablet. Is ${so} the final score?\n\n`
             + `OK: yes, publish ${so} as the final score.\n`
-            + 'Cancel: publish nothing'
-            + (match.finalized ? '.' : '. End the match on the tablet first.')
+            + (match.finalized ? 'Cancel: publish nothing.'
+                : 'Once published, the match leaves Live tagging and cannot be ended there.\n'
+                  + 'Cancel: publish nothing, so it can still be ended in Live tagging.')
         )) return;
     }
 
