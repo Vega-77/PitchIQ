@@ -10,26 +10,26 @@
 // It has to be readable standing up, on a phone, in three minutes, by someone
 // who is about to talk to fifteen teenagers.
 
-import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=189';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=189';
+import { onUser, resolveAccess, configWarning } from '../shared/auth.js?v=190';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=190';
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch,
     readCvStats, cvConfidence,
-} from '../shared/db.js?v=189';
-import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=189';
+} from '../shared/db.js?v=190';
+import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=190';
 import {
     possessionIsInPlay, cvReads, xgTrust, groupStats, clockFromMatch,
     taggedTeamRows, shownScore,
     SHARE, COUNT, RATE,
-} from '../shared/report.js?v=189';
-import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=189';
-import { passResultsSeen, SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=189';
-import { isHidden } from '../shared/report-bar.js?v=189';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=189';
+} from '../shared/report.js?v=190';
+import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=190';
+import { passResultsSeen, SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=190';
+import { isHidden } from '../shared/report-bar.js?v=190';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=190';
 import {
     byId, setText, toast, showOnly, clockText, timelineRow, plural, cardChips,
     tally, groupHead,
-} from '../shared/ui.js?v=189';
+} from '../shared/ui.js?v=190';
 
 const VIEWS = ['view-error', 'view-report'];
 
