@@ -9,7 +9,7 @@ import {
     cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
-    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
+    minutesNote, FROM_LAST_TAG, clockBasisNote, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
 } from '../shared/report.js?v=179';
 import { CARD_COLOURS } from '../shared/events.js?v=179';
 import { barRows } from '../shared/report-bar.js?v=179';
@@ -307,8 +307,11 @@ function cvWarnings() {
     // The few that change how a number is read, in plain words and with the halves together; the
     // run's own lines are kept behind a fold. A line nothing here knows is shown as it was.
     const clock = clockFromMatch(state.match);
-    const { shown: list, folded } = plainWarnings(activeCv()?.warnings, source, {
+    const cv = activeCv();
+    const { shown: list, folded } = plainWarnings(cv?.warnings, source, {
         when: (videoS) => clock.stamp(videoS, clockText),
+        // How much of what the run covered had no ball in it, from the run's own figures.
+        ball: { noBallS: cv?.quality?.no_ball_s ?? cv?.quality?.noBallS, totalS: cv?.durationS },
     });
     if (!list.length) return null;
 
@@ -390,6 +393,15 @@ function cvNote() {
 
     const bar = blindBar(quality);
     if (bar) note.append(bar);
+    // What every time on this page counts from, said once here rather than at each time.
+    // The preview's numbers are made up and its clock is not this match's.
+    const basis = state.cvPreview ? null : clockBasisNote(clockFromMatch(state.match));
+    if (basis) {
+        const line = document.createElement('p');
+        line.className = 'cv-clock-basis';
+        line.textContent = basis;
+        note.append(line);
+    }
     return note;
 }
 
@@ -439,7 +451,7 @@ function blindBar(quality) {
     // which is what somebody would type into the player.
     const worst = blind.worst
         ? ` · longest ${roughDuration(blind.worst.durationS)} `
-            + `at ${clockText(blind.worst.startS)}`
+            + `at ${clockText(blind.worst.startS)} in the video`
         : '';
     return stackBar(
         blind.segments.map((part) => ({

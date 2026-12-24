@@ -46,8 +46,30 @@ const RULES = [
         kind: 'rows',
         re: /^per-player rows: (\d+) of (\d+) track clusters kept, the ones tracked for ([\d.]+) min or more; team figures count every one$/i,
     },
-    { kind: 'oldpossession', re: /^self-check \(possession\): (\d+) spells, [\d.]+ s each on average: (under|over) /i },
+    {
+        kind: 'merged',
+        re: new RegExp(`^(\\d+) tracks merged into (\\d+) clusters \\([\\d.]+ tracks each\\)\\s*${DASH}\\s*per-player figures are fragments until a human confirms the mapping$`, 'i'),
+    },
+    { kind: 'oldpossession', re: /^self-check \(possession\): (\d+) spells, ([\d.]+) s each on average: (under|over) /i },
 ];
+
+/**
+ * How much of the match something took, in words: "about half of the match", "about a third",
+ * or "about 60%". `ball` is `{ noBallS, totalS }` from the run's own quality figures; null with
+ * nothing to go on, or when it was a small part (the lines below it say enough then).
+ */
+export function shareWords(ball) {
+    const lost = Number(ball?.noBallS);
+    const total = Number(ball?.totalS);
+    if (!(lost > 0) || !(total > 0)) return null;
+    const p = Math.min(1, lost / total);
+    if (p < 0.1) return null;
+    const named = [[1 / 4, 'a quarter'], [1 / 3, 'a third'], [1 / 2, 'half'], [2 / 3, 'two thirds'], [3 / 4, 'three quarters']]
+        .find(([at]) => Math.abs(p - at) <= 0.05);
+    const of = ball.unit || 'match';
+    if (named) return `about ${named[1]} of the ${of}`;
+    return p >= 0.95 ? `nearly all of the ${of}` : `about ${Math.round(p * 20) * 5}% of the ${of}`;
+}
 
 const halfName = (i) => (HALF_ROW_LABELS[i] || `Period ${i + 1}`).toLowerCase();
 
@@ -110,6 +132,7 @@ const inHalf = (item, total) => (total > 1 && item.at >= 0 ? ` in the ${halfName
  */
 export function plainWarnings(warnings, source, options = {}) {
     const { when = mmss } = options;
+    // `options.ball`: `{ noBallS, totalS }`, the run's seconds with no ball over the seconds it covered.
     const tags = typeof source === 'string' ? source.split('+') : [];
     const total = Math.max(1, tags.length);
     const items = (warnings || []).map((text) => parse(text, tags));
@@ -126,33 +149,54 @@ export function plainWarnings(warnings, source, options = {}) {
             const clauses = list.map((item) => {
                 const more = Number(item.m[3] || 0);
                 return `${1 + more}${inHalf(item, total) || ' in all'} (the longest ${lengthText(Number(item.m[1]))}, `
-                    + `starting at ${when(Number(item.m[2]))})`;
+                    + `from ${when(Number(item.m[2]))})`;
             });
+            // "of the match" for a whole game; one half's report is "of the footage".
+            const share = shareWords(options.ball && { unit: total > 1 ? 'match' : 'footage', ...options.ball });
             const unchecked = list.map((i) => /no tagged log/i.test(i.m[4]));
             const why = unchecked.every(Boolean)
                 ? ' With nothing tagged, nothing explains them.'
                 : unchecked.some(Boolean) ? '' : ' Nothing that was tagged explains them.';
             const joined = clauses.length > 1
                 ? `${clauses.slice(0, -1).join(', ')} and ${clauses.at(-1)}` : clauses[0];
-            return `The video lost the ball for long stretches: ${joined}.${why} `
+            const lead = share
+                ? `The video did not see the ball for ${share}, including long stretches: `
+                : 'The video lost the ball for long stretches: ';
+            return `${lead}${joined}.${why} `
                 + 'Nothing in those stretches reached the possession or territory figures or the event list.';
         },
         holder: () => {
             const list = of('holder');
             const pct = (item) => `${item.m[1]}%`;
             const same = new Set(list.map(pct)).size === 1;
-            const span = same || list.length === 1 ? `${pct(list[0])} of frames`
-                : list.map((item) => `${pct(item)} of the ${halfName(item.at)}`).join(' and ');
+            // The share of the time a team could be named, so it is said as a share of the time,
+            // and of the half it was measured in when only that half warned.
+            let span;
+            if (total > 1 && list.length === 1 && list[0].at >= 0) {
+                span = `${pct(list[0])} of the ${halfName(list[0].at)}`;
+            } else if (same) {
+                span = `${pct(list[0])} of ${list.length > 1 ? 'each half' : 'the time'}`;
+            } else {
+                span = list.map((item) => `${pct(item)} of the ${halfName(item.at)}`).join(' and ');
+            }
             return `The video could tell which team had the ball in only ${span}, `
                 + 'so the possession split rests on little play.';
         },
-        several: () => 'Players show up as several figures, each only a piece of a player: link every '
-            + 'figure that is the same player, or their minutes and distance come out too low.',
+        several: () => 'Players show up as several figures, so one figure is often only a piece of a '
+            + 'player: link every figure that is the same player, or their minutes and distance '
+            + 'come out too low.',
         tracks: () => {
             const list = of('tracks');
-            const counts = list.map((item) => `${item.m[1]}${inHalf(item, total)}`).join(' and ');
-            return `The video followed ${counts} separate pieces for about 22 players, `
+            const counts = list.map((item, i) => `${item.m[1]}${i ? '' : ' separate pieces'}`
+                + `${inHalf(item, total)}`).join(' and ');
+            return `The video followed ${counts} for about 22 players, `
                 + 'so a per-player figure is a piece of a player, not a total.';
+        },
+        merged: () => {
+            const [, pieces, figures] = of('merged')[0].m;
+            return `The video followed ${pieces} separate pieces and grouped them into ${figures} `
+                + 'figures. Until you link each figure to its player, a figure is only a piece '
+                + 'of a player, not a total.';
         },
         rows: () => of('rows').map((item) => {
             const half = inHalf(item, total);
@@ -161,12 +205,14 @@ export function plainWarnings(warnings, source, options = {}) {
                 + `${min} min or more, of ${all}; the team figures count all ${all}.`;
         }).join(' '),
         oldpossession: () => {
-            const n = Number(of('oldpossession')[0].m[1]);
-            const pieces = `${n} separate piece${n === 1 ? '' : 's'}`;
-            return of('oldpossession')[0].m[2].toLowerCase() === 'under'
-                ? `The video lost sight of the ball too often: possession came out as ${pieces}.`
+            const [, count, each, side] = of('oldpossession')[0].m;
+            const n = Number(count);
+            const spells = `${n} separate possession${n === 1 ? '' : 's'} averaging ${each} s`;
+            return side.toLowerCase() === 'under'
+                ? `The video lost sight of the ball too often: possession came out as ${spells}, `
+                    + 'too short to be real.'
                 : 'The video kept a player on the ball through stoppages: possession came out as '
-                    + `only ${pieces} for the time the ball was seen.`;
+                    + `only ${spells}, far longer than real possession.`;
         },
     };
 
@@ -181,7 +227,9 @@ export function plainWarnings(warnings, source, options = {}) {
         doneKinds.add(item.kind);
         // The per-run count of pieces is the same fact as "several figures", said without the
         // advice, so it is said alone only where the advice is missing.
-        if (item.kind === 'tracks' && of('several').length) continue;
+        if ((item.kind === 'tracks' || item.kind === 'merged') && of('several').length) continue;
+        // The merged line says the same and more.
+        if (item.kind === 'tracks' && of('merged').length) continue;
         shown.push(said[item.kind]());
     }
 

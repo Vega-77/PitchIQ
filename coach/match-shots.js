@@ -152,11 +152,11 @@ function renderShotLog() {
         `${marked} of ${plural(live.length, 'shot')} marked. `
         + (videoResultsShown(state.match?.cv?.statBar)
             ? 'What the video made of each one is printed beside it and is not an '
-              + 'answer to this — it is read off a ball the pipeline only sees in '
-              + 'some frames, and grading the model against another guess measures '
+              + 'answer to this — it is read off a ball the pipeline only sees part '
+              + 'of the time, and grading the model against another guess measures '
               + 'nothing. '
             : 'What the video made of each one is not shown: it is read off a ball '
-              + 'the pipeline only sees in some frames, so what each shot did is '
+              + 'the pipeline only sees part of the time, so what each shot did is '
               + 'yours to say. ')
         // The other half of the row, and the one that changes a published
         // figure rather than adding to it. The instruction to tap it is in the

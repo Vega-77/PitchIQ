@@ -7,7 +7,7 @@
 
 export {
     FROM_WHISTLE, FROM_LAST_TAG, whistleFrom, minutesFrom, knownMinutes, minutesNote, onPitchAt,
-    stintOverlapS, FIRST_HALF, HALF_TIME, SECOND_HALF, matchClockMap, clockMapNote,
+    stintOverlapS, FIRST_HALF, HALF_TIME, SECOND_HALF, matchClockMap, clockMapNote, clockBasisNote,
     clockFromMatch, rankRosterForCluster, TRACKED_SHARE_FLOOR, windowClockRange, trackedCoverage,
     metresPerMinute, coverageNote,
 } from './report-clock.js?v=179';
@@ -50,7 +50,7 @@ export {
     ACCEL_NOISE_CEILING_M, playerWobbleNote, blindSplit, cvQualityNotes, officialsFromMap,
 } from './report-quality-notes.js?v=179';
 
-export { plainWarnings } from './report-warnings.js?v=179';
+export { plainWarnings, shareWords } from './report-warnings.js?v=179';
 
 export {
     railTarget,

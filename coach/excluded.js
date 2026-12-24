@@ -68,7 +68,7 @@ function excludedNote(excluded, officials, shown, fromMap = false) {
     }
     if (officials && fromMap) {
         // The map named them, so nothing here is a guess between a referee and a keeper.
-        parts.push(`${plural(officials, 'track')} matching neither kit — marked as referees on `
+        parts.push(`${plural(officials, 'figure')} matching neither kit — marked as referees on `
             + 'the map. They belong to neither team and are in no player’s figures.');
     } else if (officials) {
         // The one that needs saying out loud. Without a calibration there is no

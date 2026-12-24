@@ -259,12 +259,12 @@ describe('cvQualityNotes', () => {
         const notes = report.cvQualityNotes({ ball_seen_share: 0.83, no_ball_s: 260 });
         const coverage = notes.filter((n) => n.includes('visible'));
         assert.equal(coverage.length, 1);
-        assert.match(coverage[0], /83% of frames/);
+        assert.match(coverage[0], /83% of the time/);
         assert.match(coverage[0], /4m 20s/);
     });
 
     test('seconds with no ball still get said when coverage is missing', () => {
-        assert.match(joined({ no_ball_s: 90 }), /1m 30s of the clip with no ball/);
+        assert.match(joined({ no_ball_s: 90 }), /1m 30s of the footage with no ball/);
     });
 
     test('no tagged log is stated, not left as an absence', () => {
@@ -559,7 +559,7 @@ describe('the quality note about what was missed', () => {
         // 459s of blindness and 95s of missing football are very different
         // reports, and the second is the one a coach can do anything with.
         const note = joined({ ball_seen_share: 0.83, no_ball_s: 459, blind });
-        assert.match(note, /83% of frames/);
+        assert.match(note, /83% of the time/);
         assert.match(note, /of the 7m 39s with no ball in sight/);
         assert.match(note, /1m 35s was live play nothing accounts for/);
     });
@@ -569,7 +569,7 @@ describe('the quality note about what was missed', () => {
         // tagged run reported a bigger number for the same tracking.
         const tagged = joined({ ball_seen_share: 0.83, no_ball_s: 459, blind });
         const untagged = joined({ ball_seen_share: 0.83, no_ball_s: 459 });
-        assert.match(untagged, /7m 39s of the clip with no ball in sight/);
+        assert.match(untagged, /7m 39s of the footage with no ball in sight/);
         assert.doesNotMatch(untagged, /nothing accounts for/);
         assert.ok(tagged.includes('1m 35s'));
     });
@@ -580,7 +580,7 @@ describe('the quality note about what was missed', () => {
             blind: { total_s: 459, checked: false, dead_s: null,
                      accounted_s: null, unexplained_s: null },
         });
-        assert.match(note, /7m 39s of the clip with no ball in sight/);
+        assert.match(note, /7m 39s of the footage with no ball in sight/);
         assert.doesNotMatch(note, /accounts for/);
     });
 
@@ -733,9 +733,9 @@ describe('officials on a report made from the map', () => {
 
     test('the map names its referees: they are in no figure, so nothing says counted', () => {
         const said = notes({ flagged_officials: 272 }, { officialsFromMap: true });
-        assert.match(said, /272 tracks matching neither kit marked as referees on the map\. They belong to neither team and are in no player’s figures/);
+        assert.match(said, /272 figures matching neither kit, marked as referees on the map\. They belong to neither team and are in no player’s figures/);
         assert.doesNotMatch(said, /still counted|goalkeeper/);
-        assert.match(notes({ flagged_officials: 1 }, { officialsFromMap: true }), /1 track matching neither kit marked/);
+        assert.match(notes({ flagged_officials: 1 }, { officialsFromMap: true }), /1 figure matching neither kit, marked/);
     });
 
     test('any other report keeps the older sentence, and a clean map run says nothing', () => {

@@ -2480,10 +2480,10 @@ test('the warnings say the few things that change a number, both halves together
     const shown = warningTexts();
     assert.equal(shown.length, 5);
     assert.equal(live.document.querySelector('.cv-warnings strong').textContent, '5 things to know about this run');
-    assert.match(shown[0], /^The video lost sight of the ball too often: possession came out as 594 separate pieces\.$/);
+    assert.match(shown[0], /^The video lost sight of the ball too often: possession came out as 594 separate possessions averaging 4\.5 s, too short to be real\.$/);
     assert.equal(shown[1], 'Nobody tagged this match, so pauses in play count as possession: a throw-in reads as the taker holding the ball.');
     // Minutes: the first half's minute, and the second half's time into its video (no kick-off saved).
-    assert.match(shown[2], /^The video lost the ball for long stretches: 3 in the first half \(the longest 34 s, starting at 10:00\) and 8 in the second half \(the longest 1 min 3 s, starting at 2nd half, 00:10 in\)\./);
+    assert.match(shown[2], /^The video lost the ball for long stretches: 3 in the first half \(the longest 34 s, from 10:00\) and 8 in the second half \(the longest 1 min 3 s, from 2nd half, 00:10 in\)\./);
     assert.match(shown[3], /^Players show up as several figures/);
     assert.equal(shown[4], 'the camera moved during the first half');
     assert.ok(!/ww[12]:|tracks for a match|\d+s from/.test(shown.join(' ')), shown.join(' '));
@@ -2511,7 +2511,7 @@ test('figures matching neither kit: counted for the older way, referees on the m
 
     await open(mapped, 'officials-map');
     assert.equal(text('cv-excluded-note'),
-        '272 tracks matching neither kit — marked as referees on the map. '
+        '272 figures matching neither kit — marked as referees on the map. '
         + 'They belong to neither team and are in no player’s figures. Showing the 2 that were on screen longest.');
     assert.ok(!/counted/i.test(text('cv-excluded-note')), text('cv-excluded-note'));
     const badges = live.document.querySelectorAll('.excluded-badge').map((n) => n.textContent);
@@ -2519,7 +2519,7 @@ test('figures matching neither kit: counted for the older way, referees on the m
     assert.ok(!/Counted in everything/.test(text('cv-excluded')));
     assert.match(text('cv-excluded'), /On the map only: in no team’s or player’s figures\./);
     assert.ok(limitTexts().includes(
-        '272 tracks matching neither kit marked as referees on the map. They belong to neither team and are in no player’s figures.',
+        '272 figures matching neither kit, marked as referees on the map. They belong to neither team and are in no player’s figures.',
     ), limitTexts().join('|'));
     assert.ok(!limitTexts().some((t) => /still counted/.test(t)));
 
@@ -2676,4 +2676,26 @@ test('team shape: a soft area per linked player in a half with four, a sentence 
     const body = el('cv-teamshape-block').textContent;
     assert.doesNotMatch(body, /NaN|undefined|Infinity/);
     assert.match(text('cv-teamshape-note'), /soft on purpose/);
+});
+
+test('no kick-off saved: the page says once what its times count from, and the first half reads from its start', async () => {
+    const game = twoHalves();
+    const warnings = [
+        'ww1: the ball was not located for 34s from 600s, and 2 more like it, and with no tagged log there is nothing that could explain it. Nothing in that stretch reached possession, territory or the event list',
+    ];
+    const summary = {
+        source: 'ww1+ww2', warnings, quality: { no_ball_s: 2400 },
+        halves: [{ start_s: 0, end_s: 2400 }, { start_s: 3000, end_s: 5400 }],
+        window: { start_s: 0, end_s: 5400 }, durationS: 4800,
+    };
+    // Nothing saved: the offset is missing, which is not the same as saved as 0.
+    await openFigures(game, { ours: 'team_a', summary, matchFields: { videoOffsetS: null } }, 'clock-none');
+    assert.equal(live.document.querySelectorAll('.cv-clock-basis').length, 1);
+    assert.match(live.document.querySelector('.cv-clock-basis').textContent, /^No kick-off time is saved for this match, so times count from where the run marks each half starting/);
+    assert.match(warningTexts()[0], /^The video did not see the ball for about half of the match, including long stretches: 3 in the first half \(the longest 34 s, from 1st half, 10:00 in\)/);
+
+    // Offset saved as 0 (a kick-off at the start of the file): minutes of the match, second half still from its start.
+    await openFigures(game, { ours: 'team_a', summary, matchFields: { videoOffsetS: 0 } }, 'clock-zero');
+    assert.match(warningTexts()[0], /from 10:00\)/);
+    assert.match(live.document.querySelector('.cv-clock-basis').textContent, /^No second-half kick-off is saved/);
 });

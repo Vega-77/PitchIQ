@@ -379,10 +379,10 @@ export function cvQualityNotes(quality, options = {}) {
         lost = `of the ${roughDuration(blind.totalS)} with no ball in sight, `
             + `${roughDuration(blind.unexplainedS)} was live play nothing accounts for`;
     } else if (noBall) {
-        lost = `${roughDuration(noBall)} of the clip with no ball in sight`;
+        lost = `${roughDuration(noBall)} of the footage with no ball in sight`;
     }
     if (seen != null) {
-        notes.push(`the ball was visible in ${pct(seen)} of frames`
+        notes.push(`the ball was visible for ${pct(seen)} of the time`
             + (lost ? ` — ${lost}` : ''));
     } else if (lost) {
         notes.push(lost);
@@ -575,7 +575,7 @@ export function cvQualityNotes(quality, options = {}) {
     // its referees (`officialsFromMap`), they belong to no team, and they are in no figure.
     const officials = q.flagged_officials ?? q.flaggedOfficials;
     if (officials && options.officialsFromMap) {
-        notes.push(`${officials} track${officials === 1 ? '' : 's'} matching neither kit `
+        notes.push(`${officials} figure${officials === 1 ? '' : 's'} matching neither kit, `
             + 'marked as referees on the map. They belong to neither team and are in no '
             + 'player’s figures');
     } else if (officials) {

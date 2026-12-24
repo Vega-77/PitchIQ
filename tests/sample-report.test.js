@@ -134,7 +134,7 @@ describe('the sample match', () => {
             reconciliation: cv.reconciliation,
         }).join(' | ');
 
-        assert.match(notes, /83% of frames/);
+        assert.match(notes, /83% of the time/);
         assert.match(notes, /into about 3 pieces/);
         assert.match(notes, /matching neither kit/);
         assert.match(notes, /agree on 3 of 4 goals/);
