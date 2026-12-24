@@ -160,30 +160,37 @@ def free_commit_gb() -> float | None:
         return None
 
 
-# Commit of the two steps that run at once at the start of a run (process_match.start_early),
+# Every size the start of a run asks free commit for, one constant each (GB). The first two were
 # measured 2026-12-24 on eb1, private bytes of each process tree every 10 s in both stopped
 # attempts of PitchIQ-data/s4-3/timing24 (logs/procs.csv; free commit in logs/samples.csv).
-# The pass peaked at 16.8 GB (16.83 at 05:04:37, 16.66 in the second attempt: the main process
+# The pass: peaked at 16.8 GB (16.83 at 05:04:37, 16.66 in the second attempt: the main process
 # 3.8, 12 detector workers 0.9 each, the player detector 2.0). It was stopped there, with 0.8 GB
-# free, so this is what it reached in its first minutes, not the most it can reach. A panorama
-# peaked at 6.45 GB beside it, and at 6.8 GB on wbt1 and wbt2 (stats/wbt/run/run.log). Together
-# the two took 22.7 GB: free commit fell from 23.6 to 0.9 GB.
+# free, so this is what it reached in its first minutes, not the most it can reach. To be
+# measured over a whole pass in timing24/r2.
 PASS_COMMIT_GB = 17.0
+# A panorama: 6.45 GB beside that pass, 6.8 GB on wbt1 and wbt2 (stats/wbt/run/run.log).
 PANO_COMMIT_GB = 7.0
+# A pass's shipped chain, once its detectors are done. TO BE MEASURED in timing24/r2; until then
+# an estimate: its two lanes (half.LANES) each in a flight search of 16 processes, at the 3D's
+# measured 0.3 GB + 0.15 GB a process (ball17.FS_BASE_GB, FS_WORKER_GB; s4-3/balltest, eb1).
+CHAIN_COMMIT_GB = 5.5
+# Kept free for the rest of the PC: the ball step's figure (POOL_KEEP_GB below), thin, since
+# OneDrive alone has grown by several GB within an hour.
+START_KEEP_GB = 1.5
 
 
 def early_pass_room(pano: bool, free_commit=None) -> tuple[bool, str]:
     """(whether a pass may start early, the figures) for the commit free now: room for the pass,
-    for a panorama beside it (`pano`: one is still to be made) and POOL_KEEP_GB for the rest of
-    the PC, as the ball step keeps. With no reading of free commit it may, as before."""
+    for a panorama beside it (`pano`: one is still to be made) and START_KEEP_GB for the rest of
+    the PC. With no reading of free commit it may, as before."""
     commit = free_commit() if free_commit else free_commit_gb()
     if commit is None:
         return True, 'free commit not readable'
-    need = PASS_COMMIT_GB + (PANO_COMMIT_GB if pano else 0.0) + POOL_KEEP_GB
+    need = PASS_COMMIT_GB + (PANO_COMMIT_GB if pano else 0.0) + START_KEEP_GB
     parts = f'{PASS_COMMIT_GB:.1f} pass'
     if pano:
         parts += f' + {PANO_COMMIT_GB:.1f} panorama'
-    why = f'{commit:.1f} GB of commit free, {need:.1f} GB needed ({parts} + {POOL_KEEP_GB:.1f} kept free)'
+    why = f'{commit:.1f} GB of commit free, {need:.1f} GB needed ({parts} + {START_KEEP_GB:.1f} kept free)'
     return commit >= need, why
 
 
@@ -192,7 +199,7 @@ def commit_problems(free_commit=None) -> list[str]:
     clear message. Asked only while a pass is still to run; the later steps size their own
     processes to the commit free, and a run has gone through them from 4.4 GB (2026-12-23)."""
     commit = free_commit() if free_commit else free_commit_gb()
-    need = PASS_COMMIT_GB + POOL_KEEP_GB
+    need = PASS_COMMIT_GB + START_KEEP_GB
     if commit is None or commit >= need:
         return []
     return [

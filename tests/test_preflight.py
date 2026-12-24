@@ -73,3 +73,12 @@ def test_commit_is_looked_at_only_while_a_pass_is_to_run(monkeypatch):
     monkeypatch.setattr(pf, 'disk_problems', lambda need_gb: [])
     assert pf.problems(dict(disk_gb=5, commit=False)) == []
     assert len(pf.problems(dict(disk_gb=45, commit=True))) == 1
+
+
+def test_the_sizes_of_the_start_are_constants_of_their_own(monkeypatch):
+    assert (pf.PASS_COMMIT_GB, pf.PANO_COMMIT_GB, pf.START_KEEP_GB) == (17.0, 7.0, 1.5)
+    assert pf.CHAIN_COMMIT_GB > 0
+    # a new reserve for the start of a run leaves the ball step's pools as they were
+    monkeypatch.setattr(pf, 'START_KEEP_GB', 3.0)
+    assert '3.0 kept free' in pf.early_pass_room(True, lambda: 40.0)[1]
+    assert pf.pool_procs(8, 1.0, free_commit=lambda: 9.5)[0] == 8
