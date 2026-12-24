@@ -125,11 +125,12 @@ SIZE = (1920, 1080)
 CAMERA_FRAMES = 1800  # a minute of the first half for the camera alone
 CAMERA_TRIES = (0.25, 0.5, 0.75, 0.1, 0.9)  # where in the half to try that minute
 MIN_MINUTES = 1.0  # per-player rows shorter than this are left out (Firestore's 1 MB a document)
-# At most this many map processes, fewer when memory is short (MAP_GB each, see map_one).
+# At most this many map processes (PIQ_MAP_PROCS is an upper limit, not an order), fewer when
+# free RAM or free commit is short (see map_one, preflight.map_procs).
 # 8 ran this 32 GB PC out of memory on wb1 (2026-11-19) while each held its own copy of the
 # half's player features; they now share one memory-mapped copy (player_lab.feature_cache).
 MAP_PROCS = int(os.environ.get('PIQ_MAP_PROCS', '8'))
-MAP_GB = 3.0  # measured on wb1 2026-11-21: 2.5 GB working set, 3.6 GB committed a process
+MAP_GB = 3.0  # RAM each map process is assumed to need (the commit rule is preflight.MAP_WORKER_GB)
 # What the maps leave free for the ball step running beside them (step_ball_and_maps).
 # Estimated, not measured: the fit holds about 110k 40 x 40 x 7 crops (1.2 GB) plus torch
 # and CUDA, and TAPNext one half's frames. Each step's peak now goes in run.log ("peak").
@@ -391,7 +392,15 @@ class Run:
         notify.send(self.out, f'PitchIQ {self.g}: {what}', text[:NOTE_CHARS], priority)
 
     def py(
-        self, name: str, *args, check=True, fewer=None, first=None, no_retry=None, card=None
+        self,
+        name: str,
+        *args,
+        check=True,
+        fewer=None,
+        first=None,
+        no_retry=None,
+        card=None,
+        wait=None,
     ) -> int:
         """Run `python -m <module> args` from the repo root, its output to logs/<name>.log.
         While it runs, the coach page's progress bar is kept up to date.
@@ -403,6 +412,7 @@ class Run:
         `no_retry` is {exit code: text for the coach's card}: a step that ends with one of those
         has refused for a reason a second try cannot change, so the run stops at once (the text may
         be a function of the log's end, for a card that depends on why it refused).
+        `wait(again)` runs just before the second try (a map waits for free commit).
         `card` is a function of the log's end for a step that failed twice: its text, or None for
         the usual 'failed twice'.
         """
@@ -422,6 +432,8 @@ class Run:
             again = tuple(fewer(args)) if oom and fewer else args
             how = f' with {" ".join(map(str, again[1:]))}' if again != args else ''
             self.say(f'{name} failed (rc {rc}{", out of memory" if oom else ""}): once more{how}')
+            if wait:
+                wait(again)
             rc = self.launch(name, again)
             if rc:
                 tail = last_try(log)[-15:]
@@ -1565,13 +1577,20 @@ def map_one(r: Run, t: str, reserve_gb: float) -> None:
     from pitchiq.cli import preflight
 
     extra = ['--final'] if t in HELD_OUT else []
-    if 'PIQ_MAP_PROCS' in os.environ:  # an explicit setting wins
-        n, why = MAP_PROCS, 'PIQ_MAP_PROCS is set'
-    else:
-        n, why = preflight.map_procs(MAP_PROCS, MAP_GB, 3.0 + reserve_gb, reserve_gb)
+    n, why = preflight.map_procs(MAP_PROCS, MAP_GB, 3.0 + reserve_gb, reserve_gb)
+    if 'PIQ_MAP_PROCS' in os.environ:
+        why += f' (PIQ_MAP_PROCS={MAP_PROCS} is the most)'
     kept = f', {reserve_gb:.0f} GB kept for the ball' if reserve_gb else ''
     r.say(f'map {t}: {n} processes (at most {MAP_PROCS}): {why}{kept}')
-    r.py(f'map_{t}', 'pitchiq.experiments.wholemap', t, '--procs', n, *extra, fewer=fewer_map)
+    if n == 1:  # too little room even for one: wait for it (up to 15 min), then go on
+        preflight.wait_for_map_room(1, r.say, reserve_gb)
+
+    def room_for_retry(again):  # a retry at 1 process waits the same way
+        if int(again[again.index('--procs') + 1]) == 1:
+            preflight.wait_for_map_room(1, r.say, reserve_gb)
+
+    r.py(f'map_{t}', 'pitchiq.experiments.wholemap', t, '--procs', n, *extra, fewer=fewer_map,
+        wait=room_for_retry)  # fmt: skip
     (DETS / f'{t}_feat.npy').unlink(missing_ok=True)  # the map's unpacked copy (5 GB)
 
 

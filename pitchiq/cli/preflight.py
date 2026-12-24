@@ -163,11 +163,22 @@ def free_commit_gb() -> float | None:
         return None
 
 
-# Commit one map process adds: 1.8-2.3 GB (wbt and wbr run.log; the scheduler's Policy.each_gb);
-# ww1 (fullmatch RESULT.md): 3 workers 6.9 GB tree private, 2 workers 3.9-4.3 GB committed.
-MAP_COMMIT_GB = 2.3
-# Commit left free for the rest of the PC: the successful 2-worker ww1 run kept a minimum of 2.0 GB.
-MAP_COMMIT_RESERVE_GB = 2.0
+# Commit of a map step's whole process tree = the parent + one share per worker. Measured private
+# bytes of the tree (run.log, PitchIQ-data/s4-3/fullmatch/RESULT.md): wbr 3 workers 8.8 GB, 2 workers
+# 6.5; wbt 2 workers 6.1, 1 worker 4.3; ww1/ww2 2 workers 3.9/4.3; ww 3 workers 6.88. That is
+# 1.8-2.3 GB a worker and a parent of 0.3 GB (ww) to 2.5 (wb). The parent holds every window's
+# result and the imports, so it grows with the half, and nothing cheap read before the start
+# (file sizes, row counts) was found to predict it: 2 GB is used.
+MAP_WORKER_GB = 2.3
+MAP_PARENT_GB = 2.0
+MAP_KEEP_GB = 1.0  # commit left free for the rest of the PC
+MAP_WAIT_S = 900.0  # the most a map waits for room to start, checked every MAP_POLL_S
+MAP_POLL_S = 30.0
+
+
+def map_need_gb(n: int, extra_gb: float = 0.0, parent_gb: float = MAP_PARENT_GB) -> float:
+    """Free commit `n` map workers need: the parent, n shares, the kept GB, `extra_gb` beside."""
+    return parent_gb + MAP_WORKER_GB * n + MAP_KEEP_GB + extra_gb
 
 
 def map_procs(
@@ -177,24 +188,64 @@ def map_procs(
     extra_commit_reserve_gb: float = 0.0,
     free_ram=None,
     free_commit=None,
+    parent_gb: float = MAP_PARENT_GB,
 ) -> tuple[int, str]:
     """(how many map processes, why) for the memory free now: the fewer of what free RAM allows
-    (`procs_for`, as before) and what free commit allows (MAP_COMMIT_GB each, MAP_COMMIT_RESERVE_GB
-    left over, plus `extra_commit_reserve_gb` for what runs beside), never under 1. With no reading
-    of free commit only RAM counts."""
+    (`procs_for`, as before) and the most workers n with map_need_gb(n) <= free commit; at most
+    `want` (PIQ_MAP_PROCS), never under 1. With no reading of free commit only RAM counts."""
     ram = free_ram() if free_ram else free_gb()
     by_ram = max(1, min(want, int((ram - ram_reserve_gb) // each_ram_gb)))
     commit = free_commit() if free_commit else free_commit_gb()
     if commit is None:
         return by_ram, f'{ram:.0f} GB RAM free (free commit not readable)'
-    reserve = MAP_COMMIT_RESERVE_GB + extra_commit_reserve_gb
-    by_commit = max(1, min(want, int((commit - reserve) // MAP_COMMIT_GB)))
+    spare = commit - map_need_gb(0, extra_commit_reserve_gb, parent_gb)
+    by_commit = max(1, min(want, int((spare + 1e-6) // MAP_WORKER_GB)))
     n = min(by_ram, by_commit)
     limit = 'commit' if by_commit < by_ram else 'RAM'
     why = f'{ram:.0f} GB RAM and {commit:.0f} GB commit free'
     if n < want:
         why += f', limited by {limit}'
     return n, why
+
+
+def wait_for_map_room(
+    n: int,
+    say,
+    extra_gb: float = 0.0,
+    free_commit=None,
+    sleep=None,
+    clock=None,
+    wait_s: float = MAP_WAIT_S,
+    poll_s: float = MAP_POLL_S,
+) -> bool:
+    """Before `n` map workers start: wait, checking every `poll_s`, until free commit covers
+    map_need_gb(n), at most `wait_s`, then say so and go on. True if the room came. An
+    unreadable free commit means no wait."""
+    import time
+
+    sleep, clock = sleep or time.sleep, clock or time.monotonic
+    read = free_commit or free_commit_gb
+    need = map_need_gb(n, extra_gb)
+    free = read()
+    if free is None or free >= need:
+        return True
+    say(
+        f'map: waiting for {need:.1f} GB of free commit to start {n} process'
+        f'{"" if n == 1 else "es"}, {free:.1f} GB now (checking every {poll_s:.0f} s, '
+        f'up to {wait_s / 60:.0f} min)'
+    )
+    t0 = clock()
+    while clock() - t0 < wait_s:
+        sleep(poll_s)
+        free = read()
+        if free is None or free >= need:
+            say(f'map: room came after {(clock() - t0) / 60:.1f} min ({free:.1f} GB free)')
+            return True
+    say(
+        f'WARNING map: starting {n} process{"" if n == 1 else "es"} after {wait_s / 60:.0f} min '
+        f'with {free:.1f} GB of free commit, {need:.1f} GB wanted: it may run out of memory'
+    )
+    return False
 
 
 # The ends of a log that mean a step ran out of memory, not that it is wrong.

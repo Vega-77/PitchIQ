@@ -135,14 +135,19 @@ def test_processes_fit_the_free_memory(monkeypatch):
 # ---- the number of map processes follows free RAM and free commit (2026-12-23) ----
 
 
-def _procs(ram, commit, want=8, ball=0.0):
+def _procs(ram, commit, want=8, ball=0.0, parent=preflight.MAP_PARENT_GB):
     return preflight.map_procs(
-        want, 3.0, 3.0 + ball, ball, free_ram=lambda: ram, free_commit=lambda: commit
+        want,
+        3.0,
+        3.0 + ball,
+        ball,
+        free_ram=lambda: ram,
+        free_commit=lambda: commit,
+        parent_gb=parent,
     )
 
 
 def test_map_procs_plenty_of_memory_is_what_it_was(monkeypatch):
-    # the RAM-only rule of procs_for, with commit far from the limit
     for ram in (19.0, 60.0, 2.0):
         monkeypatch.setattr(preflight, 'free_gb', lambda ram=ram: ram)
         assert _procs(ram, 80.0)[0] == preflight.procs_for(8, 3.0)
@@ -150,13 +155,22 @@ def test_map_procs_plenty_of_memory_is_what_it_was(monkeypatch):
     assert n == 8 and 'limited' not in why
 
 
-def test_map_procs_low_commit_wins_over_free_ram():
-    # the fullmatch run: 14 GB RAM free chose 3 (6.9 GB commit) with about 7 GB commit free
-    assert _procs(14.0, 7.0)[0] == 2
+def test_the_estimate_covers_every_measured_tree():
+    # (workers, measured private GB of the whole map tree): wbr, wbt, ww1, ww2, ww
+    measured = [(3, 8.8), (2, 6.5), (2, 6.1), (1, 4.3), (2, 3.9), (2, 4.3), (3, 6.88)]
+    for n, gb in measured:
+        assert preflight.map_need_gb(n) - preflight.MAP_KEEP_GB >= gb - 1e-9, (n, gb)
+        # and with that much free (plus the kept GB) the rule starts at least that many
+        assert _procs(60.0, preflight.map_need_gb(n))[0] >= n
+
+
+def test_map_procs_follows_free_commit_with_a_big_and_a_small_parent():
+    big = {c: _procs(60.0, c)[0] for c in (8, 7, 5, 3)}
+    small = {c: _procs(60.0, c, parent=0.3)[0] for c in (8, 7, 5, 3)}
+    assert big == {8: 2, 7: 1, 5: 1, 3: 1}  # (c - 2 - 1) // 2.3, never under 1
+    assert small == {8: 2, 7: 2, 5: 1, 3: 1}  # (c - 0.3 - 1) // 2.3
     n, why = _procs(14.0, 5.0)
     assert n == 1 and 'limited by commit' in why
-    assert _procs(14.0, 3.0)[0] == 1  # never under 1
-    assert _procs(14.0, 0.5)[0] == 1
 
 
 def test_map_procs_low_ram_still_limits():
@@ -166,8 +180,14 @@ def test_map_procs_low_ram_still_limits():
 
 
 def test_map_procs_ball_reserve_counts_against_commit():
-    assert _procs(60.0, 20.0)[0] == 7  # (20 - 2) // 2.3
-    assert _procs(60.0, 20.0, ball=6.0)[0] == 5  # (20 - 8) // 2.3
+    assert _procs(60.0, 20.0)[0] == 7  # (20 - 3) // 2.3
+    assert _procs(60.0, 20.0, ball=6.0)[0] == 4  # (20 - 9) // 2.3
+
+
+def test_pim_map_procs_is_an_upper_limit_for_ram_and_commit():
+    assert _procs(60.0, 80.0, want=3)[0] == 3
+    assert _procs(60.0, 8.0, want=6)[0] == 2  # commit still limits under the setting
+    assert _procs(8.0, 80.0, want=6)[0] == 1  # and so does RAM
 
 
 def test_map_procs_without_a_commit_reading_is_ram_only(monkeypatch):
@@ -188,17 +208,64 @@ def test_map_procs_a_failed_reading_is_none(monkeypatch):
     assert preflight.free_commit_gb() is None
 
 
-def test_explicit_map_procs_wins(monkeypatch, tmp_path):
-    from types import SimpleNamespace
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
 
+    def sleep(self, s):
+        self.t += s
+
+    def __call__(self):
+        return self.t
+
+
+def test_the_map_waits_for_room_then_goes_on():
+    clock, said = _Clock(), []
+    free = lambda: 2.0 if clock.t < 120 else 9.0  # noqa: E731
+    ok = preflight.wait_for_map_room(
+        1, said.append, free_commit=free, sleep=clock.sleep, clock=clock
+    )
+    assert ok and clock.t == 120.0  # checked every 30 s
+    assert 'waiting for 5.3 GB' in said[0] and 'every 30 s' in said[0] and 'up to 15 min' in said[0]
+    assert 'room came' in said[-1]
+
+
+def test_the_map_waits_at_most_15_minutes_then_warns():
+    clock, said = _Clock(), []
+    ok = preflight.wait_for_map_room(
+        1, said.append, free_commit=lambda: 1.0, sleep=clock.sleep, clock=clock
+    )
+    assert not ok and clock.t == 900.0
+    assert said[-1].startswith('WARNING map: starting 1 process after 15 min')
+
+
+def test_no_wait_when_there_is_room_or_no_reading():
+    clock = _Clock()
+    for reading in (9.0, None):
+        said = []
+        assert preflight.wait_for_map_room(
+            1, said.append, free_commit=lambda r=reading: r, sleep=clock.sleep, clock=clock
+        )
+        assert not said and clock.t == 0.0
+
+
+def test_map_one_waits_before_one_process_and_before_a_retry_at_one(monkeypatch, tmp_path):
     monkeypatch.setenv('PIQ_MAP_PROCS', '6')
     monkeypatch.setattr(pm, 'MAP_PROCS', 6)
     monkeypatch.setattr(pm, 'DETS', tmp_path)
+    monkeypatch.setattr(preflight, 'map_procs', lambda *a, **k: (1, 'made-up memory'))
+    waits = []
     monkeypatch.setattr(
-        preflight, 'map_procs', lambda *a, **k: (_ for _ in ()).throw(AssertionError('asked'))
+        preflight, 'wait_for_map_room', lambda n, say, extra=0.0, **k: waits.append(n)
     )
     said, ran = [], []
-    r = SimpleNamespace(say=said.append, py=lambda name, mod, *a, **k: ran.append(a))
+
+    def py(name, mod, *a, fewer=None, wait=None):
+        ran.append(a)
+        wait(('zz1', '--procs', 1))  # the retry at 1 process
+        wait(('zz1', '--procs', 3))  # a retry with more does not wait
+
+    r = SimpleNamespace(say=said.append, py=py)
     pm.map_one(r, 'zz1', 0.0)
-    assert ran == [('zz1', '--procs', 6)]
-    assert 'PIQ_MAP_PROCS is set' in said[0] and '6 processes' in said[0]
+    assert ran == [('zz1', '--procs', 1)] and waits == [1, 1]
+    assert 'PIQ_MAP_PROCS=6 is the most' in said[0]
