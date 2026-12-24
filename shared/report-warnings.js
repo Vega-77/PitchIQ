@@ -23,7 +23,7 @@
 //   - the possession self-check, as it used to be written ("self-check (possession): 531
 //     spells, 4.1 s each on average: under 5 s, ...").
 
-import { halfWarning, HALF_ROW_LABELS } from './report-halves.js?v=180';
+import { halfWarning, HALF_ROW_LABELS } from './report-halves.js?v=181';
 
 const DASH = '[\\u2014\\u2013-]';
 
@@ -40,7 +40,7 @@ const RULES = [
     },
     {
         kind: 'several',
-        re: /^some players show up as several figures in the list, so link every figure that is the same player, or their minutes and distance will come out too low$/i,
+        re: /^some players show up as several figures in the list, so (?:link every figure that is the same player, or their minutes and distance will come out too low|one link per player in each half they played says who is who; their minutes and distance then count only the time that figure was followed)$/i,
     },
     {
         kind: 'rows',
@@ -51,6 +51,18 @@ const RULES = [
         re: new RegExp(`^(\\d+) tracks merged into (\\d+) clusters \\([\\d.]+ tracks each\\)\\s*${DASH}\\s*per-player figures are fragments until a human confirms the mapping$`, 'i'),
     },
     { kind: 'oldpossession', re: /^self-check \(possession\): (\d+) spells, ([\d.]+) s each on average: (under|over) /i },
+    // The sentences the run itself writes now (run_checks.plain_possession), with or without the
+    // closing words an earlier run left off. Same three groups as above: count, (unused), side.
+    {
+        kind: 'oldpossession',
+        re: /^the video lost sight of the ball too often: possession came out as ()(\d+) separate pieces?(?:, too many to be real)?\.?$/i,
+        side: 'under',
+    },
+    {
+        kind: 'oldpossession',
+        re: /^the video kept a player on the ball through stoppages: possession came out as only ()(\d+) separate pieces? for the time the ball was seen(?:, too few to be real)?\.?$/i,
+        side: 'over',
+    },
 ];
 
 /**
@@ -99,7 +111,7 @@ function parse(text, tags) {
     }
     for (const rule of RULES) {
         const m = rule.re.exec(body);
-        if (m) return { kind: rule.kind, m, at, text };
+        if (m) return { kind: rule.kind, m: rule.side ? [m[0], m[2], null, rule.side] : m, at, text };
     }
     return { kind: null, m: null, at, text };
 }
@@ -153,17 +165,12 @@ export function plainWarnings(warnings, source, options = {}) {
             });
             // "of the match" for a whole game; one half's report is "of the footage".
             const share = shareWords(options.ball && { unit: total > 1 ? 'match' : 'footage', ...options.ball });
-            const unchecked = list.map((i) => /no tagged log/i.test(i.m[4]));
-            const why = unchecked.every(Boolean)
-                ? ' With nothing tagged, nothing explains them.'
-                : unchecked.some(Boolean) ? '' : ' Nothing that was tagged explains them.';
             const joined = clauses.length > 1
                 ? `${clauses.slice(0, -1).join(', ')} and ${clauses.at(-1)}` : clauses[0];
             const lead = share
                 ? `The video did not see the ball for ${share}, including long stretches: `
                 : 'The video lost the ball for long stretches: ';
-            return `${lead}${joined}.${why} `
-                + 'Nothing in those stretches reached the possession or territory figures or the event list.';
+            return `${lead}${joined}. The possession and territory figures and the event list leave those stretches out.`;
         },
         holder: () => {
             const list = of('holder');
@@ -183,8 +190,8 @@ export function plainWarnings(warnings, source, options = {}) {
                 + 'so the possession split rests on little play.';
         },
         several: () => 'Players show up as several figures, so one figure is often only a piece of a '
-            + 'player: link every figure that is the same player, or their minutes and distance '
-            + 'come out too low.',
+            + 'player. One link per player in each half they played says who is who; their minutes '
+            + 'and distance then count only the time that figure was followed.',
         tracks: () => {
             const list = of('tracks');
             const counts = list.map((item, i) => `${item.m[1]}${i ? '' : ' separate pieces'}`
@@ -195,8 +202,9 @@ export function plainWarnings(warnings, source, options = {}) {
         merged: () => {
             const [, pieces, figures] = of('merged')[0].m;
             return `The video followed ${pieces} separate pieces and grouped them into ${figures} `
-                + 'figures. Until you link each figure to its player, a figure is only a piece '
-                + 'of a player, not a total.';
+                + 'figures, so a figure is only a piece of a player, not a total. One link per '
+                + 'player in each half they played says who is who; their minutes and distance '
+                + 'then count only the time that figure was followed.';
         },
         rows: () => of('rows').map((item) => {
             const half = inHalf(item, total);
@@ -205,14 +213,16 @@ export function plainWarnings(warnings, source, options = {}) {
                 + `${min} min or more, of ${all}; the team figures count all ${all}.`;
         }).join(' '),
         oldpossession: () => {
-            const [, count, each, side] = of('oldpossession')[0].m;
+            // Only what the check measures: the number of pieces. Its "4.5 s each" is the time the
+            // ball was seen over the pieces, not how long a piece lasted, so it is never repeated.
+            const [, count, , side] = of('oldpossession')[0].m;
             const n = Number(count);
-            const spells = `${n} separate possession${n === 1 ? '' : 's'} averaging ${each} s`;
+            const pieces = `${n} separate piece${n === 1 ? '' : 's'}`;
             return side.toLowerCase() === 'under'
-                ? `The video lost sight of the ball too often: possession came out as ${spells}, `
-                    + 'too short to be real.'
+                ? `The video lost sight of the ball too often: possession came out as ${pieces}`
+                    + `${n > 1 ? ', too many to be real' : ''}.`
                 : 'The video kept a player on the ball through stoppages: possession came out as '
-                    + `only ${spells}, far longer than real possession.`;
+                    + `only ${pieces} for the time the ball was seen, too few to be real.`;
         },
     };
 

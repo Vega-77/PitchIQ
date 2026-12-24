@@ -14,13 +14,13 @@
 // works too when it is the same recording, uncut. A trimmed upload would put every dot
 // the trim's length out, which is why the link is the second choice.
 
-import { readCvViewerDoc } from '../shared/db.js?v=180';
-import { mount, mountLocalFile, videoKind } from '../shared/video.js?v=180';
-import { mountViewer } from '../shared/match-viewer.js?v=180';
-import { playersByTrack } from '../shared/passing.js?v=180';
-import { NOT_A_PLAYER, videoResultsShown } from '../shared/report.js?v=180';
-import { byId, setText, plural } from '../shared/ui.js?v=180';
-import { state, teamLabels } from './shell.js?v=180';
+import { readCvViewerDoc } from '../shared/db.js?v=181';
+import { mount, mountLocalFile, videoKind } from '../shared/video.js?v=181';
+import { mountViewer } from '../shared/match-viewer.js?v=181';
+import { playersByTrack } from '../shared/passing.js?v=181';
+import { NOT_A_PLAYER, videoResultsShown } from '../shared/report.js?v=181';
+import { byId, setText, plural } from '../shared/ui.js?v=181';
+import { state, teamLabels } from './shell.js?v=181';
 
 let viewer = null;
 let opening = 0; // bumped by every start and every redraw, so a slow read can't land late
@@ -72,13 +72,13 @@ export function renderViewerBlock() {
         `The video with the map beside it, in step: everyone the camera tracked, the ball, `
         + `the stats so far and why each moment went to its player. `
         + `${plural(halves, 'half', 'halves')}, ${plural(counts.moments || 0, 'moment')}. `
-        + `Choose the video file the run processed, from this computer: it keeps the map in `
+        + `Choose the video file that was processed, from this computer: it keeps the map in `
         + `step to the frame, and nothing is uploaded.`,
     );
     const link = state.match?.videoUrl || '';
     const linkButton = byId('btn-viewer-link');
     linkButton.classList.toggle('hidden', !videoKind(link));
-    linkButton.title = 'Only if the link is the same recording as the file the run processed, uncut';
+    linkButton.title = 'Only if the link is the same recording as the file that was processed, uncut';
 }
 
 async function start(mountVideo) {

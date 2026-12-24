@@ -33,11 +33,11 @@ describe('a whole game: both halves said once', () => {
 
     test('twelve lines become six sentences, in the order they first came', () => {
         assert.deepEqual(shown, [
-            'The video lost sight of the ball too often: possession came out as 531 separate possessions averaging 4.1 s, too short to be real.',
+            'The video lost sight of the ball too often: possession came out as 531 separate pieces, too many to be real.',
             'Nobody tagged this match, so pauses in play count as possession: a throw-in reads as the taker holding the ball.',
-            'The video lost the ball for long stretches: 9 in the first half (the longest 1 min 7 s, from 70:59) and 12 in the second half (the longest 2 min 2 s, from 93:45). With nothing tagged, nothing explains them. Nothing in those stretches reached the possession or territory figures or the event list.',
+            'The video lost the ball for long stretches: 9 in the first half (the longest 1 min 7 s, from 70:59) and 12 in the second half (the longest 2 min 2 s, from 93:45). The possession and territory figures and the event list leave those stretches out.',
             'The video could tell which team had the ball in only 10% of the first half and 11% of the second half, so the possession split rests on little play.',
-            'Players show up as several figures, so one figure is often only a piece of a player: link every figure that is the same player, or their minutes and distance come out too low.',
+            'Players show up as several figures, so one figure is often only a piece of a player. One link per player in each half they played says who is who; their minutes and distance then count only the time that figure was followed.',
             'The player list shows the 200 figures followed for 1 min or more, of 663; the team figures count all 663.',
         ]);
     });
@@ -71,9 +71,37 @@ describe('what each sentence rests on', () => {
         assert.equal(line, 'The video could tell which team had the ball in only 12% of each half, so the possession split rests on little play.');
     });
 
+    test('possession says only what was measured: the pieces, never a length, however it was stored', () => {
+        const under = 'The video lost sight of the ball too often: possession came out as 594 separate pieces, too many to be real.';
+        const stored = [
+            'self-check (possession): 594 spells, 4.5 s each on average: under 5 s, the ball is lost too often to follow a possession',
+            'The video lost sight of the ball too often: possession came out as 594 separate pieces.',
+            under,
+        ];
+        for (const text of stored) assert.deepEqual(report.plainWarnings([text], null).shown, [under], text);
+        assert.deepEqual(report.plainWarnings(['x1: ' + stored[1]], 'x1').shown, [under]);
+        const over = 'The video kept a player on the ball through stoppages: possession came out as only 12 separate pieces for the time the ball was seen, too few to be real.';
+        for (const text of [
+            'self-check (possession): 12 spells, 61.0 s each on average: over 40 s, a holder was kept through stoppages',
+            'The video kept a player on the ball through stoppages: possession came out as only 12 separate pieces for the time the ball was seen.',
+            over,
+        ]) assert.deepEqual(report.plainWarnings([text], null).shown, [over], text);
+        const all = JSON.stringify(report.plainWarnings([stored[0]], null).shown);
+        assert.ok(!/averag|\d s |short/.test(all), all);
+    });
+
+    test('the demand to link every figure is the one-link-per-player advice, old and new report alike', () => {
+        const old = 'Some players show up as several figures in the list, so link every figure that is the same player, or their minutes and distance will come out too low';
+        const now = 'Some players show up as several figures in the list, so one link per player in each half they played says who is who; their minutes and distance then count only the time that figure was followed';
+        const a = report.plainWarnings([old], null).shown;
+        assert.deepEqual(a, report.plainWarnings([now], null).shown);
+        assert.match(a[0], /One link per player in each half they played/);
+        assert.doesNotMatch(a[0], /every figure/);
+    });
+
     test('a stretch with a log that explained nothing is said as that, not as no log', () => {
         const [line] = plain(['x1: the ball was not located for 40s from 600s, with nothing tagged to explain it. Nothing in that stretch reached possession, territory or the event list'], 'x1');
-        assert.match(line, /^The video lost the ball for long stretches: 1 in all \(the longest 40 s, from 10:00\)\. Nothing that was tagged explains them\./);
+        assert.match(line, /^The video lost the ball for long stretches: 1 in all \(the longest 40 s, from 10:00\)\. The possession and territory figures and the event list leave those stretches out\.$/);
     });
 
     test('the piece count is said alone only when the advice is missing', () => {
@@ -110,7 +138,7 @@ describe('what each sentence rests on', () => {
 
     test('an old possession line is said as the newer one is', () => {
         assert.deepEqual(plain(['self-check (possession): 1 spells, 90.0 s each on average: over 60 s, the ball is held through stoppages']),
-            ['The video kept a player on the ball through stoppages: possession came out as only 1 separate possession averaging 90.0 s, far longer than real possession.']);
+            ['The video kept a player on the ball through stoppages: possession came out as only 1 separate piece for the time the ball was seen, too few to be real.']);
     });
 });
 
@@ -153,7 +181,7 @@ describe('what the warnings say to a coach', () => {
     test('the old one-half line about merged tracks has plain words', () => {
         const old = `wbt1: 4918 tracks merged into 501 clusters (4.8 tracks each) ${DASH} per-player figures are fragments until a human confirms the mapping`;
         const { shown, folded } = report.plainWarnings([old], 'wbt1');
-        assert.deepEqual(shown, ['The video followed 4918 separate pieces and grouped them into 501 figures. Until you link each figure to its player, a figure is only a piece of a player, not a total.']);
+        assert.deepEqual(shown, ['The video followed 4918 separate pieces and grouped them into 501 figures, so a figure is only a piece of a player, not a total. One link per player in each half they played says who is who; their minutes and distance then count only the time that figure was followed.']);
         assert.equal(folded.length, 1);
         assert.match(folded[0], /tracks merged into 501 clusters/);
         // Beside the piece count, only the merged line is said.

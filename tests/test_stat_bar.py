@@ -115,7 +115,8 @@ def test_a_failed_possession_check_is_the_reason_where_possession_is_missing():
     said = bar['stats']['possession']
     assert said['state'] == sb.HIDDEN
     assert said['text'] == (
-        'The video lost sight of the ball too often: possession came out as 594 separate pieces.'
+        'The video lost sight of the ball too often: possession came out as 594 separate pieces, '
+        'too many to be real.'
     )
     assert 'spell' not in said['text'] and 'run' not in said['text'].split()
     # Everything that stands on possession says the same, once, and nothing else changes.
@@ -143,7 +144,7 @@ def test_every_possession_failure_reads_plainly():
         '12 spells, 61.0 s each on average: over 40 s, a holder was kept through stoppages'
     ) == (
         'The video kept a player on the ball through stoppages: possession came out as only '
-        '12 separate pieces for the time the ball was seen.'
+        '12 separate pieces for the time the ball was seen, too few to be real.'
     )
     assert reason(
         '1 spells, 3.0 s each on average: under 5 s, the ball is lost too often to follow'

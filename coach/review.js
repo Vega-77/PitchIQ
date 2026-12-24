@@ -11,21 +11,21 @@
  * way directly would be a cycle. See `onReviewChange`.
  */
 
-import { saveCvReview, updateMatch } from '../shared/db.js?v=180';
-import { EVENTS, describeEvent } from '../shared/events.js?v=180';
+import { saveCvReview, updateMatch } from '../shared/db.js?v=181';
+import { EVENTS, describeEvent } from '../shared/events.js?v=181';
 import {
     BY_CLOCK, BY_DOUBT, CONFIRMED_STATUS, EDITED_STATUS, FROM_TAGGED,
     FROM_VIDEO, HALF_TIME, NOT_A_PLAYER, REJECTED_STATUS, clockFromMatch,
     currentAnswers,
     hasVerdict, keeperOfTrack, orderCaveat, orderFeed, reviewFeed,
     reviewLabels, reviewScore, shownOutcome,
-} from '../shared/report.js?v=180';
-import { renderStrip, timelineEnd } from '../shared/timeline.js?v=180';
+} from '../shared/report.js?v=181';
+import { renderStrip, timelineEnd } from '../shared/timeline.js?v=181';
 import {
     byId, clockText, confidenceMark, plural, setText, toast,
-} from '../shared/ui.js?v=180';
-import { mount as mountVideo, videoKind } from '../shared/video.js?v=180';
-import { download, matchXgTally, state, teamLabels } from './shell.js?v=180';
+} from '../shared/ui.js?v=181';
+import { mount as mountVideo, videoKind } from '../shared/video.js?v=181';
+import { download, matchXgTally, state, teamLabels } from './shell.js?v=181';
 
 // Two things outside this module have to be redrawn when a verdict lands, and
 // they are not the same thing. The shot views are drawn *from* the ledger, so
@@ -64,7 +64,8 @@ export const REVIEW_TYPES = [
 // The three verdicts are declared in `report.js` and imported above, so
 // the buttons below carry the same strings the scorecard reads back.
 
-const reviewState = {
+// Exported so a page test can put the video at a position without mounting a player.
+export const reviewState = {
     filter: 'all', unreviewedOnly: false, inPlayOnly: false, video: null,
     // Match order by default. Every row seeks the video, so going in order is
     // one forward scrub through a half; going by doubt is a jump across ninety
@@ -227,7 +228,20 @@ function renderReviewNow() {
 /** Put the video's own position into the miss box, as a clock reading. */
 export function useVideoPosition() {
     if (reviewState.atS == null) return;
-    const { clockS, period } = clockMap().toClock(reviewState.atS);
+    const map = clockMap();
+    // No kick-off saved (or a second half with no second-half kick-off saved): the position in
+    // the footage is not a minute of the match, and writing it into the box would store a false
+    // minute that the review and the exported labels read as the match clock. Leave the minute to
+    // the coach, who knows it, and say why.
+    if (!map.isMatchMinute(reviewState.atS)) {
+        toast(map.offsetKnown
+            ? 'No second-half kick-off is saved, so the video\u2019s time is not a minute of the match. '
+                + 'Type the minute, or save the second-half kick-off under Video link.'
+            : 'No kick-off time is saved, so the video\u2019s time is not a minute of the match. '
+                + 'Type the minute, or save the kick-off under Video link.', true, 8000);
+        return;
+    }
+    const { clockS, period } = map.toClock(reviewState.atS);
     // Half-time is a real answer to "where is the video" and a useless one to
     // "when did this happen": every second of the interval reads as the same
     // second, so a miss recorded here would be filed at a moment the match was

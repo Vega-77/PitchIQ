@@ -2479,8 +2479,8 @@ test('the warnings say the few things that change a number, both halves together
 
     const shown = warningTexts();
     assert.equal(shown.length, 5);
-    assert.equal(live.document.querySelector('.cv-warnings strong').textContent, '5 things to know about this run');
-    assert.match(shown[0], /^The video lost sight of the ball too often: possession came out as 594 separate possessions averaging 4\.5 s, too short to be real\.$/);
+    assert.equal(live.document.querySelector('.cv-warnings strong').textContent, '5 things to know about this match');
+    assert.match(shown[0], /^The video lost sight of the ball too often: possession came out as 594 separate pieces, too many to be real\.$/);
     assert.equal(shown[1], 'Nobody tagged this match, so pauses in play count as possession: a throw-in reads as the taker holding the ball.');
     // Minutes: the first half's minute, and the second half's time into its video (no kick-off saved).
     assert.match(shown[2], /^The video lost the ball for long stretches: 3 in the first half \(the longest 34 s, from 10:00\) and 8 in the second half \(the longest 1 min 3 s, from 2nd half, 00:10 in\)\./);
@@ -2691,11 +2691,43 @@ test('no kick-off saved: the page says once what its times count from, and the f
     // Nothing saved: the offset is missing, which is not the same as saved as 0.
     await openFigures(game, { ours: 'team_a', summary, matchFields: { videoOffsetS: null } }, 'clock-none');
     assert.equal(live.document.querySelectorAll('.cv-clock-basis').length, 1);
-    assert.match(live.document.querySelector('.cv-clock-basis').textContent, /^No kick-off time is saved for this match, so times count from where the run marks each half starting/);
+    assert.match(live.document.querySelector('.cv-clock-basis').textContent, /^No kick-off time is saved for this match, so times count from the start of each half in the video/);
     assert.match(warningTexts()[0], /^The video did not see the ball for about half of the match, including long stretches: 3 in the first half \(the longest 34 s, from 1st half, 10:00 in\)/);
 
     // Offset saved as 0 (a kick-off at the start of the file): minutes of the match, second half still from its start.
     await openFigures(game, { ours: 'team_a', summary, matchFields: { videoOffsetS: 0 } }, 'clock-zero');
     assert.match(warningTexts()[0], /from 10:00\)/);
     assert.match(live.document.querySelector('.cv-clock-basis').textContent, /^No second-half kick-off is saved/);
+});
+
+test('"Use the video\u2019s time" never writes a video position into the box as a match minute', async () => {
+    const game = twoHalves();
+    const summary = {
+        source: 'ww1+ww2', warnings: [],
+        halves: [{ start_s: 0, end_s: 2400 }, { start_s: 3000, end_s: 5400 }],
+        window: { start_s: 0, end_s: 5400 }, durationS: 4800,
+    };
+    const stamp = /\.\/review\.js\?v=(\d+)/.exec(readFileSync(new URL('../coach/coach.js', import.meta.url), 'utf8'))[1];
+    const press = async (matchFields, atS) => {
+        await openFigures(game, { ours: 'team_a', summary, matchFields }, 'missed-here');
+        const { reviewState } = await import(`../coach/review.js?v=${stamp}`);
+        el('input-missed-clock').value = '';
+        reviewState.atS = atS;
+        el('btn-missed-here').click();
+        await settle();
+        reviewState.atS = null;
+        return { box: el('input-missed-clock').value, toast: text('toast') };
+    };
+
+    // No kick-off saved: 20:03 into the video is not a minute of the match; the box stays the coach's.
+    let out = await press({ videoOffsetS: null }, 1203);
+    assert.equal(out.box, '');
+    assert.match(out.toast, /^No kick-off time is saved, so the video\u2019s time is not a minute of the match\. Type the minute, or save the kick-off under Video link\.$/);
+    // A second-half position with only the first-half kick-off saved: the same, said for that half.
+    out = await press({ videoOffsetS: 120 }, 3300);
+    assert.equal(out.box, '');
+    assert.match(out.toast, /^No second-half kick-off is saved/);
+    // The first half with its kick-off saved is a real minute: 20:03 of footage is 18:03 of football.
+    out = await press({ videoOffsetS: 120 }, 1203);
+    assert.equal(out.box, '18:03');
 });

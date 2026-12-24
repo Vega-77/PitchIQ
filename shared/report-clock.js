@@ -3,8 +3,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num } from './report-format.js?v=180';
-import { reportHalves } from './report-halves.js?v=180';
+import { num } from './report-format.js?v=181';
+import { reportHalves } from './report-halves.js?v=181';
 
 // ------------------------------------------------- who was on, and when
 //
@@ -488,6 +488,11 @@ export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`
     };
 }
 
+// The halves' starts in the video are placed by eye or fitted from the footage (halves.json): good
+// to about a minute, and the fitted ones were up to 2.6 minutes out on the games where it was checked.
+const OFF_BY = 'The start of a half is estimated from the video, so a time can be a minute or more off the match clock.';
+const WHERE_TO_SAVE = 'Save the kick-off under Video link on the match page.';
+
 /**
  * One short sentence on what the times on a match page count from, or null when they are all
  * minutes of the match (or when an old report gives nothing to say about them).
@@ -500,20 +505,20 @@ export function clockBasisNote(clock) {
     if (!clock.offsetKnown) {
         if (!periods) {
             return 'No kick-off time is saved for this match, so times are positions in the '
-                + 'video (\u201c12:03 into the video\u201d), not minutes of the match.';
+                + `video (\u201c12:03 into the video\u201d), not minutes of the match. ${WHERE_TO_SAVE}`;
         }
         return periods.length === 1
-            ? 'No kick-off time is saved for this match, so times count from where the run marks '
-                + 'the half starting in the video (\u201c12:03 into the half\u201d), not as '
-                + 'minutes of the match.'
-            : 'No kick-off time is saved for this match, so times count from where the run marks '
-                + 'each half starting in the video (\u201c1st half, 42:20 in\u201d, \u201c2nd '
-                + 'half, 06:52 in\u201d), not as minutes of the match.';
+            ? 'No kick-off time is saved for this match, so times count from the start of the half '
+                + `in the video (\u201c12:03 into the half\u201d). ${OFF_BY} ${WHERE_TO_SAVE}`
+            : 'No kick-off time is saved for this match, so times count from the start of each half '
+                + 'in the video (\u201c1st half, 42:20 in\u201d, \u201c2nd half, 06:52 in\u201d). '
+                + `${OFF_BY} ${WHERE_TO_SAVE}`;
     }
     if (periods && periods.length >= 2) {
         return 'No second-half kick-off is saved, so first-half times are minutes of the match '
-            + 'and second-half times count from where the run marks that half starting in the '
-            + 'video (\u201c2nd half, 06:52 in\u201d).';
+            + 'and second-half times count from the start of that half in the video '
+            + `(\u201c2nd half, 06:52 in\u201d). ${OFF_BY} Save the second-half kick-off under `
+            + 'Video link on the match page.';
     }
     return null;
 }

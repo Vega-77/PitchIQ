@@ -2,10 +2,10 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, count, passRate } from './report-format.js?v=180';
-import { knownMinutes } from './report-clock.js?v=180';
-import { distanceShown } from './report-bar.js?v=180';
-import { positionOf } from './report-positions.js?v=180';
+import { num, count, passRate } from './report-format.js?v=181';
+import { knownMinutes } from './report-clock.js?v=181';
+import { distanceShown } from './report-bar.js?v=181';
+import { positionOf } from './report-positions.js?v=181';
 
 // ------------------------------------------------ a player's season, grouped
 //

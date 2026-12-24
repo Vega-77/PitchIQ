@@ -208,9 +208,9 @@ describe('a first half with no kick-off offset saved', () => {
 describe('the one sentence about what the times count from', () => {
     test('says it once, for each state of the clock', () => {
         const note = (match) => report.clockBasisNote(report.clockFromMatch(match));
-        assert.equal(note(WW_NONE), 'No kick-off time is saved for this match, so times count from where the run marks each half starting in the video (\u201c1st half, 42:20 in\u201d, \u201c2nd half, 06:52 in\u201d), not as minutes of the match.');
-        assert.equal(note({ ...EB_NONE, videoOffsetS: 2560 }), 'No second-half kick-off is saved, so first-half times are minutes of the match and second-half times count from where the run marks that half starting in the video (\u201c2nd half, 06:52 in\u201d).');
-        assert.match(note({ cv: { halves: [{ start_s: 780, end_s: 3360 }] } }), /where the run marks the half starting.*12:03 into the half/);
+        assert.equal(note(WW_NONE), 'No kick-off time is saved for this match, so times count from the start of each half in the video (\u201c1st half, 42:20 in\u201d, \u201c2nd half, 06:52 in\u201d). The start of a half is estimated from the video, so a time can be a minute or more off the match clock. Save the kick-off under Video link on the match page.');
+        assert.equal(note({ ...EB_NONE, videoOffsetS: 2560 }), 'No second-half kick-off is saved, so first-half times are minutes of the match and second-half times count from the start of that half in the video (\u201c2nd half, 06:52 in\u201d). The start of a half is estimated from the video, so a time can be a minute or more off the match clock. Save the second-half kick-off under Video link on the match page.');
+        assert.match(note({ cv: { halves: [{ start_s: 780, end_s: 3360 }] } }), /from the start of the half in the video.*12:03 into the half/);
         assert.match(note({ cv: { durationS: 5330 } }), /times are positions in the video/);
         assert.equal(note({ ...EB_NONE, videoOffsetS: 2560, secondHalfVideoS: 5625, halfTimeClockS: 2585 }), null);
         assert.equal(note({ videoOffsetS: 2560, cv: { durationS: 5330 } }), null, 'an old report with an offset reads as it did');

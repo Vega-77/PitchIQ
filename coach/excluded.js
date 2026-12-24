@@ -2,9 +2,9 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { roughDuration, officialsFromMap } from '../shared/report.js?v=180';
-import { byId, setText, plural } from '../shared/ui.js?v=180';
-import { activeCv } from './shell.js?v=180';
+import { roughDuration, officialsFromMap } from '../shared/report.js?v=181';
+import { byId, setText, plural } from '../shared/ui.js?v=181';
+import { activeCv } from './shell.js?v=181';
 
 // --------------------------------------------------- who was left out, and why
 //
@@ -80,7 +80,7 @@ function excludedNote(excluded, officials, shown, fromMap = false) {
             + 'matching neither kit — a referee, or your goalkeeper. They are '
             + 'still counted, because dropping a keeper is the worse mistake.');
     }
-    if (!parts.length) parts.push('Nothing was left out of this run.');
+    if (!parts.length) parts.push('Nothing was left out of this match.');
     if (shown && shown < excluded + officials) {
         parts.push(`Showing the ${shown} that were on screen longest.`);
     }

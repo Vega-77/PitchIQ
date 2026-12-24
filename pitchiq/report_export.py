@@ -943,8 +943,9 @@ def build_report_json(
         # Carried next to the per-track numbers rather than only in the summary,
         # because the summary is not what a frontend reads.
         warnings.append(
-            'Some players show up as several figures in the list, so link every figure that '
-            'is the same player, or their minutes and distance will come out too low'
+            'Some players show up as several figures in the list, so one link per player in each '
+            'half they played says who is who; their minutes and distance then count only the '
+            'time that figure was followed'
         )
 
     data = {

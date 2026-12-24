@@ -3,21 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=180';
-import { isSample } from '../shared/sample-report.js?v=180';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=181';
+import { isSample } from '../shared/sample-report.js?v=181';
 import {
     cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
     minutesNote, FROM_LAST_TAG, clockBasisNote, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
-} from '../shared/report.js?v=180';
-import { CARD_COLOURS } from '../shared/events.js?v=180';
-import { barRows } from '../shared/report-bar.js?v=180';
-import { mountRail } from '../shared/rail.js?v=180';
+} from '../shared/report.js?v=181';
+import { CARD_COLOURS } from '../shared/events.js?v=181';
+import { barRows } from '../shared/report-bar.js?v=181';
+import { mountRail } from '../shared/rail.js?v=181';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=180';
-import { activeCv, state, teamLabels } from './shell.js?v=180';
+} from '../shared/ui.js?v=181';
+import { activeCv, state, teamLabels } from './shell.js?v=181';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.
@@ -319,8 +319,8 @@ function cvWarnings() {
     block.className = 'cv-warnings';
     block.innerHTML = '<strong></strong><ul></ul>';
     block.querySelector('strong').textContent = list.length === 1
-        ? 'One thing to know about this run'
-        : `${list.length} things to know about this run`;
+        ? 'One thing to know about this match'
+        : `${list.length} things to know about this match`;
 
     const ul = block.querySelector('ul');
     for (const text of list) {
@@ -334,7 +334,7 @@ function cvWarnings() {
         const all = document.createElement('details');
         all.className = 'cv-warn-lines';
         all.innerHTML = '<summary></summary>';
-        all.querySelector('summary').textContent = 'What the run wrote, line by line';
+        all.querySelector('summary').textContent = 'The same lines as the video check wrote them';
         for (const text of folded) {
             const line = document.createElement('div');
             line.textContent = text;

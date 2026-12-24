@@ -7,26 +7,26 @@
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
     readCvReview, readCvViewer, readCvOurs,
-} from '../shared/db.js?v=180';
-import { taggedCount, printStamp } from '../shared/report.js?v=180';
-import { byId, setText, toast, plural } from '../shared/ui.js?v=180';
-import { activeCv, download, show, state } from './shell.js?v=180';
-import { renderReview } from './review.js?v=180';
+} from '../shared/db.js?v=181';
+import { taggedCount, printStamp } from '../shared/report.js?v=181';
+import { byId, setText, toast, plural } from '../shared/ui.js?v=181';
+import { activeCv, download, show, state } from './shell.js?v=181';
+import { renderReview } from './review.js?v=181';
 import {
     renderMatchVideoBlock, updateVideoHint, renderClockMap, renderTimeline,
-} from './footage.js?v=180';
+} from './footage.js?v=181';
 import {
     renderTeamStats, matchRail, renderMatchRail, redrawCvNote, renderPlayerTable, mergeCvPlayers,
-} from './match-overview.js?v=180';
+} from './match-overview.js?v=181';
 import {
     renderShape, renderTeamMap, renderPositions, renderPassing, renderPressing, renderSubs,
-} from './match-play.js?v=180';
-import { renderTeamShape } from './match-shape.js?v=180';
-import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=180';
-import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=180';
-import { renderExcluded } from './excluded.js?v=180';
-import { renderRun } from './run.js?v=180';
-import { renderViewerBlock } from './viewer.js?v=180';
+} from './match-play.js?v=181';
+import { renderTeamShape } from './match-shape.js?v=181';
+import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=181';
+import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=181';
+import { renderExcluded } from './excluded.js?v=181';
+import { renderRun } from './run.js?v=181';
+import { renderViewerBlock } from './viewer.js?v=181';
 
 // ---------------------------------------------------------------- one match
 

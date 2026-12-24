@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count } from './report-format.js?v=180';
+import { count } from './report-format.js?v=181';
 
 // ------------------------------------------------- what the figures rest on
 //
@@ -478,7 +478,7 @@ export function cvQualityNotes(quality, options = {}) {
     const live = q.live_share ?? q.liveShare;
     const stoppages = q.stoppages ?? null;
     if (live == null) {
-        notes.push('no tagged log reached this run, so stoppages still count as play');
+        notes.push('no tagged log was supplied for this match, so stoppages still count as play');
     } else {
         notes.push(`the tagged log puts ${pct(live)} of it in play`
             + (stoppages ? ` across ${stoppages} stoppage${stoppages === 1 ? '' : 's'}` : ''));

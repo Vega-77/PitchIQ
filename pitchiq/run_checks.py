@@ -217,10 +217,12 @@ def plain_possession(text: str) -> str:
         n = int(m.group(1))
         pieces = f'{n} separate piece{"" if n == 1 else "s"}'
         if m.group(2) == 'under':
-            return f'The video lost sight of the ball too often: possession came out as {pieces}.'
+            # One piece is not "too many"; the check only fails it when the ball was seen < 5 s.
+            many = ', too many to be real' if n > 1 else ''
+            return f'The video lost sight of the ball too often: possession came out as {pieces}{many}.'
         return (
             f'The video kept a player on the ball through stoppages: possession came out as only '
-            f'{pieces} for the time the ball was seen.'
+            f'{pieces} for the time the ball was seen, too few to be real.'
         )
     if text.startswith('no possession spells'):
         return 'The video found no possession at all.'

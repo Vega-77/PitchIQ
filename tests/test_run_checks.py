@@ -184,7 +184,8 @@ def test_a_failed_possession_check_is_a_plain_warning_with_the_same_words_as_the
     checks = [rc.Check('possession', False, text), rc.Check('goals', False, 'found 0-0')]
     out = rc.flags(checks)
     assert out == [
-        'The video lost sight of the ball too often: possession came out as 594 separate pieces.',
+        'The video lost sight of the ball too often: possession came out as 594 separate pieces, '
+        'too many to be real.',
         'self-check (goals): found 0-0',
     ]
     assert all('spell' not in w for w in out[:1])
