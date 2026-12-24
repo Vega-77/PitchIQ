@@ -10,86 +10,86 @@ export {
     stintOverlapS, FIRST_HALF, HALF_TIME, SECOND_HALF, matchClockMap, clockMapNote,
     clockFromMatch, rankRosterForCluster, TRACKED_SHARE_FLOOR, windowClockRange, trackedCoverage,
     metresPerMinute, coverageNote,
-} from './report-clock.js?v=177';
+} from './report-clock.js?v=178';
 
 export {
     FROM_VIDEO, FROM_TAGGED, BY_CLOCK, BY_DOUBT, orderFeed, orderCaveat, GOAL_PAIR_S, reviewFeed,
     CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS, hasVerdict, currentAnswers, reviewScore,
     reviewLabels,
-} from './report-review.js?v=177';
+} from './report-review.js?v=178';
 
 export {
     SHOT_RESULTS, shotLedger, headerCorrection, headerNote, correctedShotMarks, xgTally,
     sumXgTallies, xgCalibration, calibrationNote,
-} from './report-shots.js?v=177';
+} from './report-shots.js?v=178';
 
 export {
     MAX_TOUCH_TIMES, NOT_A_PLAYER, figuresClashNote, coveredMinutes, reportLengthS, minutesOf, followedNote, cvStatsByPlayer, cvReportFields, matchLine, playerTimeline,
-} from './report-player.js?v=177';
+} from './report-player.js?v=178';
 
 export {
     FLOOR, HIDDEN, statState, isHidden, barRows, hiddenLines, floorLines, barPlayerFields,
     distanceShown, videoResultsShown, shownOutcome,
-} from './report-bar.js?v=177';
+} from './report-bar.js?v=178';
 
-export { OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN, pairOverlapS, overlapOf } from './report-overlap.js?v=177';
-export { reportHalves, halfIndexOf, halfWarning, HALF_ROW_LABELS } from './report-halves.js?v=177';
+export { OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN, pairOverlapS, overlapOf } from './report-overlap.js?v=178';
+export { reportHalves, halfIndexOf, halfWarning, HALF_ROW_LABELS } from './report-halves.js?v=178';
 
 export {
     SAME_KIT_CHROMA, BRIDGE_S, kitDistance, sameFigureCandidates,
-} from './report-same-person.js?v=177';
+} from './report-same-person.js?v=178';
 
 export {
     TEAM_A, TEAM_B, SIDE_SIZE, MIN_LINEUP, playerCoverage, figureMinutes, hasBothTeams, teamFigure,
     ownTeam, figureShown, ownFigures, ownFor,
-} from './report-own-team.js?v=177';
+} from './report-own-team.js?v=178';
 
 export {
     possessionIsInPlay, printStamp, roughDuration, shapeConfidence, shapeError, xgTrust,
     periodNote,
     ACCEL_NOISE_CEILING_M, playerWobbleNote, blindSplit, cvQualityNotes, officialsFromMap,
-} from './report-quality-notes.js?v=177';
+} from './report-quality-notes.js?v=178';
 
 export {
     railTarget,
-} from './report-rail.js?v=177';
+} from './report-rail.js?v=178';
 
 export {
     STAT_TYPES, groupStats,
-} from './report-stats.js?v=177';
+} from './report-stats.js?v=178';
 
 export {
     POSITIONS, positionOf, positionLabel, isKeeper, groupByPosition, MAX_BAND_M, positionBand,
     coverageVerdict, positionalPlay,
-} from './report-positions.js?v=177';
+} from './report-positions.js?v=178';
 
 export {
     FULL_MATCH_MIN, seasonGroups, seasonTotals, formGuide, daysBetween, nextFixture, whenLabel, seasonJobs,
     seasonMoments,
-} from './report-season.js?v=177';
+} from './report-season.js?v=178';
 
 export {
     SHARE, COUNT, RATE, comparePair, verdict, insideNoise, taggedCount, taggedTeamRows,
     teamStatRows, shapeStatRows, positionStatRows, keeperStatRows, combineKeepers, keeperOfTrack,
-} from './report-teams.js?v=177';
+} from './report-teams.js?v=178';
 
 export {
     syncState, safeToClose,
-} from './report-sync.js?v=177';
+} from './report-sync.js?v=178';
 
 export {
     pressingTrend, pressingRead, pressingNote, cvReads,
-} from './report-press.js?v=177';
+} from './report-press.js?v=178';
 
 export {
     matchBrief,
-} from './report-brief.js?v=177';
+} from './report-brief.js?v=178';
 
 export {
     shareShifted, substitutionChanges, substitutionWindows, substitutionRead, CHANGE_REASONS,
     substitutionNote,
-} from './report-substitutions.js?v=177';
+} from './report-substitutions.js?v=178';
 
 export {
     mappingWithout, erasureNote,
-} from './report-erasure.js?v=177';
+} from './report-erasure.js?v=178';

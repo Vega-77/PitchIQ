@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count } from './report-format.js?v=177';
+import { count } from './report-format.js?v=178';
 
 // ------------------------------------------------- what the figures rest on
 //
