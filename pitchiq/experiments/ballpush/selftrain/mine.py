@@ -73,7 +73,9 @@ def run(name, d, tags):
     os.makedirs(out, exist_ok=True)
     jobs = [(pt, d) for pt in st.pieces(tags)]
     t0 = time.time()
-    with Pool(int(os.environ.get('RP_PROCS', '4'))) as pool:
+    from pitchiq.cli import preflight
+
+    with Pool(preflight.pool_for('mine', 'RP_PROCS', 4, preflight.POOL_EACH_GB['mine'])) as pool:
         res = pool.map(piece, jobs, chunksize=1)
     for tag in tags:
         R = [r for r in res if r[0].startswith(tag + '_q')]

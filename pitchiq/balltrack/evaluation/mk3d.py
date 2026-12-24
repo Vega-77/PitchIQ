@@ -107,7 +107,15 @@ def chain(ver, tag, variants):
             run(d, ver, log, 'ball_on_pitch', tag)
             run(d, ver, log, 'image_track', tag)
             run(d, ver, log, 'flight_scan', tag, os.environ.get('FS_WORKERS', '16'))
-            run(d, ver, log, 'roll_speed_cache', tag)
+            # the same rows whatever the count (8 unless FS_WORKERS, the step's own limit, is fewer)
+            run(
+                d,
+                ver,
+                log,
+                'roll_speed_cache',
+                tag,
+                str(min(8, int(os.environ.get('FS_WORKERS', '8')))),
+            )
             run(d, ver, log, 'flight_chain', tag)
             run(d, ver, log, 'smooth_ball', tag, env=dict(VS_B3='%s_ball3d2.npz' % tag))
             run(

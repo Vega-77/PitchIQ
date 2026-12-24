@@ -102,7 +102,11 @@ def main():
         if os.path.exists(os.path.join(st.CACHE, '%s.npz' % pt))
     ]
     t0 = time.time()
-    with Pool(int(os.environ.get('ST_PROCS', '6'))) as pool:
+    from pitchiq.cli import preflight
+
+    with Pool(
+        preflight.pool_for('tcache', 'ST_PROCS', 6, preflight.POOL_EACH_GB['tcache'])
+    ) as pool:
         for pt, n, dt in pool.imap_unordered(build, jobs):
             print('%s  %d rows  %.0f s  (total %.0f s)' % (pt, n, dt, time.time() - t0), flush=True)
     print('TCACHE DONE', flush=True)

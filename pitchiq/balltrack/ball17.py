@@ -96,7 +96,19 @@ HGAMES = [
 ]  # held.HGAMES: a game's seed is its index there + the offset (else 0)
 # 3D: one half at a time (commit limit). 6 scan workers, or 16 when process_match takes them out of
 # efficiency mode (pitchiq.fast_cores): on the efficiency cores alone 16 were slower than 6.
-FS_ENV = dict(FS_WORKERS='16' if fast_cores.ON else '6', OPENBLAS_NUM_THREADS='1')
+FS_WANT = 16 if fast_cores.ON else 6
+FS_ENV = dict(OPENBLAS_NUM_THREADS='1')
+# Commit the 3D chain asks for (private bytes of its process tree, measured on eb1 2026-12-23, BLAS on one
+# thread, PitchIQ-data/s4-3/balltest): 2.6 GB with 16 flight-search workers = 0.15 GB each + 0.3 GB for
+# mk3d and the search's parent. The other half's TAPNext bridges run beside it (about 4.5 GB at their
+# start, see BRIDGE_BESIDE_GB), so a 3D that starts before them keeps that much free.
+FS_WORKER_GB = 0.15
+FS_BASE_GB = 0.3
+BRIDGE_BESIDE_GB = 4.5
+# One BLAS thread in every child. A child of this step that imports numpy and scipy takes about 0.75 GB
+# of commit for each 14 OpenBLAS threads it is given (1.5 GB at the 28 threads of this PC) and 0.05 GB with
+# one; torch, cv2 and the pools below hold nothing that needs more. A setting made by hand stays.
+ONE_BLAS = dict(OPENBLAS_NUM_THREADS='1')
 
 
 # ---- readers --------------------------------------------------------------------------------------------------
@@ -165,6 +177,8 @@ class Game:
         )
         e = {k: v for k, v in os.environ.items() if not k.startswith(knobs)}
         e.update(PYTHONPATH=REPO, BP_HELD=','.join(self.tags), PYTHONIOENCODING='utf-8')
+        for k, v in ONE_BLAS.items():
+            e.setdefault(k, v)
         if not own_bt:
             assert os.path.isdir(DEVPASS), (
                 'the fit needs the frozen dev pieces in %s (see its README)' % DEVPASS
@@ -383,8 +397,24 @@ class Game:
                 np.savez(rp, **r)
                 self.say('%s: dropped %d registrations outside the pan' % (t, bad.sum()))
         self.run(
-            '3d_' + t, ['-m', 'pitchiq.balltrack.evaluation.mk3d', VER, t], REPO, self.env(**FS_ENV)
+            '3d_' + t,
+            ['-m', 'pitchiq.balltrack.evaluation.mk3d', VER, t],
+            REPO,
+            self.env(FS_WORKERS=self.scan_workers(t), **FS_ENV),
         )
+
+    def scan_workers(self, t):
+        """How many flight-search (and roll-speed) processes half t's 3D chain starts: FS_WORKERS (or 16, 6
+        in efficiency mode) at most, fewer when the commit free now less what the other half's bridges
+        may still ask for (they run beside the 3D of every half but the last) is short. One line says why.
+        The scan is cut into 32 pieces whatever the count, so its output does not depend on it."""
+        from pitchiq.cli import preflight
+
+        beside = BRIDGE_BESIDE_GB if t != self.tags[-1] else 0.0
+        want = int(os.environ.get('FS_WORKERS', FS_WANT))
+        n, why = preflight.pool_procs(want, FS_WORKER_GB, base_gb=FS_BASE_GB, beside_gb=beside)
+        self.say('3D %s: %d flight-search processes (at most %d): %s' % (t, n, want, why))
+        return n
 
     def go(self, three_d=True):
         """One half's 3D (CPU) runs while the next half's bridges (GPU) run; 3D halves stay one at a time."""

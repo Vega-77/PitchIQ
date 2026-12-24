@@ -140,7 +140,11 @@ def main():
             if os.path.exists(os.path.join(cdir, '%scls.npz' % pt)):
                 jobs.append((pt, cdir, names))
     t0 = time.time()
-    with Pool(int(os.environ.get('RP_PROCS', '6'))) as pool:
+    from pitchiq.cli import preflight
+
+    with Pool(
+        preflight.pool_for('replay', 'RP_PROCS', 6, preflight.POOL_EACH_GB['replay'])
+    ) as pool:
         res = pool.map(piece, jobs, chunksize=1)
     print(
         'replayed %d pieces in %.0f s (%.0f s per piece)'

@@ -12,6 +12,7 @@ stops on any of them; with `--plan` it only lists them.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import time
@@ -212,6 +213,55 @@ def map_procs(
     if n < want:
         why += f', limited by {limit}'
     return n, why
+
+
+# The ball step's own pools (the crop caches, the replays, the flight search of the 3D chain) take the
+# number of processes the commit free when they start allows. A pool process holds its own
+# interpreter, numpy, scipy and cv2: measured 2026-12-23 on eb (PitchIQ-data/s4-3/balltest, private
+# bytes of the process tree, BLAS on one thread), see POOL_EACH_GB. The most that may be left over is
+# never under POOL_KEEP_GB, and a pool never has fewer than one process.
+POOL_KEEP_GB = 1.5
+# Private bytes a process of each pool holds (BLAS on one thread, the ball step's setting).
+POOL_EACH_GB = {'cache': 1.0, 'tcache': 1.0, 'mine': 0.8, 'replay': 0.8}
+
+
+def pool_procs(
+    want: int,
+    each_gb: float,
+    base_gb: float = 0.0,
+    beside_gb: float = 0.0,
+    keep_gb: float = POOL_KEEP_GB,
+    free_commit=None,
+) -> tuple[int, str]:
+    """(how many pool processes, why) for the commit free now: the most n, at most `want` and at
+    least 1, with base_gb + n * each_gb + beside_gb + keep_gb <= free commit. `base_gb` is what the
+    pool's own parent adds, `beside_gb` what a step running beside it may still ask for, `keep_gb`
+    (never under POOL_KEEP_GB) what stays free for the rest of the PC. With room for `want` it is
+    `want`, as it always was; with no reading of free commit too. The work is cut into the same
+    pieces whatever n is, so the output does not depend on it."""
+    keep_gb = max(keep_gb, POOL_KEEP_GB)
+    commit = free_commit() if free_commit else free_commit_gb()
+    if commit is None:
+        return want, 'free commit not readable'
+    spare = commit - base_gb - beside_gb - keep_gb
+    room = max(1, int((spare + 1e-6) // each_gb))
+    n = max(1, min(want, room))
+    why = f'{commit:.1f} GB commit free'
+    if n < want:
+        why += f', {keep_gb:.1f} GB kept free'
+        if beside_gb:
+            why += f' and {beside_gb:.1f} GB for the step beside it'
+        why += f', {each_gb:.2f} GB each'
+    return n, why
+
+
+def pool_for(label: str, env_name: str, default: int, each_gb: float, **kw) -> int:
+    """The process count of one of the ball step's pools: `env_name` (default `default`) is the most,
+    pool_procs the rest. Says how many and why on the step's own log, in one line."""
+    want = int(os.environ.get(env_name, default))
+    n, why = pool_procs(want, each_gb, **kw)
+    print(f'{label}: {n} processes (at most {want}): {why}', flush=True)
+    return n
 
 
 def ball_left(fallback_gb: float, read=None) -> tuple[float, float]:
