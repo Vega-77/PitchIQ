@@ -366,7 +366,8 @@ class TestTheScanCouldBeLying:
         # (shared/report-bar.js, 2026-11-30), and to 69 with the linking page showing only the
         # coach's own team (shared/report-own-team.js, 2026-12-22), and to 71 with the halves
         # and the overlap rule it reads (shared/report-halves.js, shared/report-overlap.js), and to 73 with the team shape block
-        # (shared/team-shape.js, coach/match-shape.js).
+        # (shared/team-shape.js, coach/match-shape.js), and to 74 with the short list of
+        # things to know about a match (shared/report-warnings.js, 2026-12-23).
         seen = js()
-        assert len(seen) == 73
+        assert len(seen) == 74
         assert IMPL in seen and 'live-tagging/tagging.js' in seen

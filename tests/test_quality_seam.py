@@ -216,7 +216,11 @@ class TestTheScannerActuallyScans:
         # `q.no_ball_s`, where q came from `const q = quality || {}`. A scanner
         # that only followed the literal name would report it as an orphan and
         # somebody would 'fix' that by deleting a figure the note depends on.
-        assert readers('no_ball_s', seen) == {'shared/report-quality-notes.js'}
+        # The match page's estimates note passes it on to those words as `noBallS`.
+        assert readers('no_ball_s', seen) == {
+            'shared/report-quality-notes.js',
+            'coach/match-overview.js',
+        }
 
     def test_the_scan_reaches_past_the_shared_module(self, seen):
         # shared/report-*.js is where most of these are read. If the walk quietly

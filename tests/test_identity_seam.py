@@ -624,6 +624,15 @@ READ_ELSEWHERE = {
 }
 
 
+# Published, and read, but only off some clusters: `PlayerCluster.to_json` adds it after the
+# dict literal the key scan reads, and only on an entry the people step made.
+# `shared/report-own-team.js::followedMinutes` reads it, so a page that read nothing here
+# would be a page that lost the minutes a person was actually followed.
+PUBLISHED_ON_PEOPLE_ONLY = {
+    'seen_s': 'added by PlayerCluster.to_json on a people entry only, after the dict literal',
+}
+
+
 def readers(key, seen):
     return sorted(seen.get(key, ()))
 
@@ -715,9 +724,10 @@ class TestNothingIsReadThatIsNotPublished:
         self, clusters, seen_clusters
     ):
         ghosts = set(seen_clusters) - set(clusters)
-        assert ghosts == set(READ_ELSEWHERE), (
+        assert ghosts == set(READ_ELSEWHERE) | set(PUBLISHED_ON_PEOPLE_ONLY), (
             'Expected exactly the two thumbnail fields, which arrive from the '
-            'thumbs document rather than this one. Got: %s' % ', '.join(sorted(ghosts))
+            'thumbs document rather than this one, and the one field only a people '
+            'entry carries. Got: %s' % ', '.join(sorted(ghosts))
         )
 
     def test_nothing_else_is_read_off_the_identity_document(
@@ -726,7 +736,13 @@ class TestNothingIsReadThatIsNotPublished:
         # The document-level root matches the bare name, so the row fields
         # reached through it show up here too. Anything outside that union is
         # a field of something that is not this document.
-        allowed = set(doc_keys) | set(tracks) | set(clusters) | set(READ_ELSEWHERE)
+        allowed = (
+            set(doc_keys)
+            | set(tracks)
+            | set(clusters)
+            | set(READ_ELSEWHERE)
+            | set(PUBLISHED_ON_PEOPLE_ONLY)
+        )
         stray = sorted(set(seen_doc) - allowed)
         assert not stray, 'Read off `identity` and not part of it at any level: %s' % ', '.join(
             stray
@@ -850,9 +866,20 @@ class TestTheScannerCannotPassVacuously:
             'readers. It is matching on something other than the seed.'
         )
 
+    def test_the_people_only_field_is_still_published_that_way(self):
+        # The excuse above is true only while to_json sets it conditionally and the
+        # key scan cannot see it. If it moves into the literal, delete the excuse.
+        src = (ROOT / 'pitchiq' / 'identity.py').read_text(encoding='utf-8')
+        for key in PUBLISHED_ON_PEOPLE_ONLY:
+            assert "out['%s'] =" % key in src
+            assert key not in cluster_keys()
+
     def test_the_hop_across_a_call_is_load_bearing(self, tracks, clusters):
         unread, _ = verdict(ROOTS['tracks'], tracks, cross=False)
-        assert unread == tracks, unread
+        # `coach/mapping.js::clusterRow` reads `cluster_id` straight off a track row, with
+        # no call between, so that one key is found without the hop. Every other figure
+        # goes dark, which is what this guard is for.
+        assert unread == [k for k in tracks if k != 'cluster_id'], unread
         unread, _ = verdict(ROOTS['clusters'], clusters, cross=False)
         assert 'team' in unread
 

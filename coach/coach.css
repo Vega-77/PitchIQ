@@ -519,6 +519,8 @@
 }
 .cv-why > ul { margin: 6px 0 0; padding-left: 18px; }
 .cv-why li + li { margin-top: 3px; }
+/* What the times on the page count from: its own line under the sentence, not beside it. */
+.cv-clock-basis { flex-basis: 100%; margin: 0; }
 
 /* ------------------------------------------------ players table, phone */
 

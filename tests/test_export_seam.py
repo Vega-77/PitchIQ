@@ -332,8 +332,9 @@ def test_static_imports_are_load_bearing():
 
 def test_dynamic_imports_are_load_bearing():
     # `tests/smoke.test.js` pulls the shot map in mid-test rather than at the
-    # top, because it only wants it once the DOM shim is standing up.
-    assert local_only_without('dynamic') == {'shotMapSvg'}
+    # top, because it only wants it once the DOM shim is standing up. It does the same
+    # with the review page's `reviewState`, to set the video position before a render.
+    assert local_only_without('dynamic') == {'reviewState', 'shotMapSvg'}
 
 
 def test_namespace_imports_are_load_bearing():
