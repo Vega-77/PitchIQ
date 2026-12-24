@@ -149,7 +149,7 @@ function drawMatch({ match, matchId, stats, log, roster }) {
     renderMatchRail();
 
     byId('input-video-url').value = match.videoUrl || '';
-    byId('input-video-offset').value = match.videoOffsetS ?? 0;
+    byId('input-video-offset').value = match.videoOffsetS ?? '';
     byId('input-second-half').value = match.secondHalfVideoS ?? '';
     updateVideoHint();
     renderClockMap();
@@ -197,7 +197,7 @@ export function doDownloadLog() {
         // The numbers typed in above. The log runs on the match clock and the
         // footage does not, and these are what relate them — all three, since
         // the offset alone stops being right at half-time.
-        videoOffsetS: state.match.videoOffsetS ?? 0,
+        videoOffsetS: state.match.videoOffsetS ?? null,
         secondHalfVideoS: state.match.secondHalfVideoS ?? null,
         halfTimeClockS: state.match.halfTimeClockS ?? null,
         entries: state.match.log ?? [],

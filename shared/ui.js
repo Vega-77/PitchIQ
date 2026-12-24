@@ -103,7 +103,7 @@ export function statCard(value, label, tone = '', confidence = null) {
     const el = document.createElement('div');
     el.className = `stat ${tone}`.trim();
     el.innerHTML = '<div class="value"></div><div class="label"></div>';
-    el.querySelector('.value').textContent = value ?? 0;
+    el.querySelector('.value').textContent = value ?? '—';
     el.querySelector('.label').textContent = label;
     if (confidence) el.append(confidenceMark(confidence));
     return el;
