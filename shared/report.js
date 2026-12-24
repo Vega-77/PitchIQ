@@ -50,6 +50,8 @@ export {
     ACCEL_NOISE_CEILING_M, playerWobbleNote, blindSplit, cvQualityNotes, officialsFromMap,
 } from './report-quality-notes.js?v=178';
 
+export { plainWarnings } from './report-warnings.js?v=178';
+
 export {
     railTarget,
 } from './report-rail.js?v=178';

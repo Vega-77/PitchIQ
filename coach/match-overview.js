@@ -9,7 +9,7 @@ import {
     cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
-    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, figuresClashNote, halfWarning,
+    minutesNote, FROM_LAST_TAG, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
 } from '../shared/report.js?v=178';
 import { CARD_COLOURS } from '../shared/events.js?v=178';
 import { barRows } from '../shared/report-bar.js?v=178';
@@ -304,7 +304,12 @@ export function redrawCvNote() {
 function cvWarnings() {
     // A whole game's warnings start with their half's tag; the page says which half instead.
     const source = activeCv()?.source;
-    const list = (activeCv()?.warnings || []).map((text) => halfWarning(text, source));
+    // The few that change how a number is read, in plain words and with the halves together; the
+    // run's own lines are kept behind a fold. A line nothing here knows is shown as it was.
+    const clock = clockFromMatch(state.match);
+    const { shown: list, folded } = plainWarnings(activeCv()?.warnings, source, {
+        when: (videoS) => clock.stamp(videoS, clockText),
+    });
     if (!list.length) return null;
 
     const block = document.createElement('div');
@@ -321,6 +326,18 @@ function cvWarnings() {
         // interpolate a source filename among other things.
         li.textContent = text;
         ul.append(li);
+    }
+    if (folded.length) {
+        const all = document.createElement('details');
+        all.className = 'cv-warn-lines';
+        all.innerHTML = '<summary></summary>';
+        all.querySelector('summary').textContent = 'What the run wrote, line by line';
+        for (const text of folded) {
+            const line = document.createElement('div');
+            line.textContent = text;
+            all.append(line);
+        }
+        block.append(all);
     }
     return block;
 }

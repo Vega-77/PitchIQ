@@ -2452,6 +2452,53 @@ test('a whole game names its halves in the warnings, and only where a tag starts
     assert.deepEqual(warningTexts(), warnings);
 });
 
+test('the warnings say the few things that change a number, both halves together, the rest behind a fold', async () => {
+    const game = twoHalves();
+    const dash = '\u2014';
+    const warnings = [
+        'self-check (possession): 594 spells, 4.5 s each on average: under 5 s, the ball is lost too often',
+        `ww1: no tagged log supplied, so stoppages count as possession ${dash} a throw-in reads as the taker holding the ball`,
+        'ww1: the ball was not located for 34s from 600s, and 2 more like it, and with no tagged log there is nothing that could explain it. Nothing in that stretch reached possession, territory or the event list',
+        `ww1: 3656 tracks for a match with ~22 players ${dash} per-player figures are fragments, not totals`,
+        'ww1: Some players show up as several figures in the list, so link every figure that is the same player, or their minutes and distance will come out too low',
+        `ww2: no tagged log supplied, so stoppages count as possession ${dash} a throw-in reads as the taker holding the ball`,
+        'ww2: the ball was not located for 63s from 3010s, and 7 more like it, and with no tagged log there is nothing that could explain it. Nothing in that stretch reached possession, territory or the event list',
+        `ww2: 3969 tracks for a match with ~22 players ${dash} per-player figures are fragments, not totals`,
+        'ww2: Some players show up as several figures in the list, so link every figure that is the same player, or their minutes and distance will come out too low',
+        'the camera moved during the first half',
+    ];
+    const summary = {
+        source: 'ww1+ww2', warnings,
+        halves: [{ start_s: 0, end_s: 2400 }, { start_s: 3000, end_s: 5400 }],
+        window: { start_s: 0, end_s: 5400 }, durationS: 4800,
+    };
+    await openFigures(game, {
+        ours: 'team_a', summary,
+        matchFields: { videoOffsetS: 0, secondHalfVideoS: null, halfTimeClockS: null },
+    }, 'warn-plain');
+
+    const shown = warningTexts();
+    assert.equal(shown.length, 5);
+    assert.equal(live.document.querySelector('.cv-warnings strong').textContent, '5 things to know about this run');
+    assert.match(shown[0], /^The video lost sight of the ball too often: possession came out as 594 separate pieces\.$/);
+    assert.equal(shown[1], 'Nobody tagged this match, so pauses in play count as possession: a throw-in reads as the taker holding the ball.');
+    // Minutes: the first half's minute, and the second half's time into its video (no kick-off saved).
+    assert.match(shown[2], /^The video lost the ball for long stretches: 3 in the first half \(the longest 34 s, starting at 10:00\) and 8 in the second half \(the longest 1 min 3 s, starting at 2nd half, 00:10 in\)\./);
+    assert.match(shown[3], /^Players show up as several figures/);
+    assert.equal(shown[4], 'the camera moved during the first half');
+    assert.ok(!/ww[12]:|tracks for a match|\d+s from/.test(shown.join(' ')), shown.join(' '));
+    // Every original line is still there, behind the fold.
+    const fold = live.document.querySelector('.cv-warnings .cv-warn-lines');
+    assert.ok(fold, 'no fold');
+    assert.equal(fold.querySelectorAll('div').length, warnings.length);
+    assert.match(fold.textContent, /First half: the ball was not located for 34s from 600s/);
+
+    // A run whose lines nothing here knows shows them as before, with no fold.
+    await openFigures(game, { ours: 'team_a', summary: { source: 'ww1+ww2', warnings: ['ww1: something new', 'plain'] } }, 'warn-unknown');
+    assert.deepEqual(warningTexts(), ['First half: something new', 'plain']);
+    assert.equal(live.document.querySelector('.cv-warnings .cv-warn-lines'), null);
+});
+
 test('figures matching neither kit: counted for the older way, referees on the map for a map report', async () => {
     const game = twoHalves();
     const note = (reason) => ({ trackId: 2, role: 'official', reason, screenTimeS: 16.5 });

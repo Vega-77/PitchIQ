@@ -739,6 +739,10 @@
 .cv-warnings ul { margin: 0; padding-left: 18px; }
 .cv-warnings li { margin-bottom: 4px; overflow-wrap: anywhere; }
 .cv-warnings li:last-child { margin-bottom: 0; }
+/* The run's own lines, folded under the plain ones. */
+.cv-warn-lines { margin-top: 8px; }
+.cv-warn-lines > summary { cursor: pointer; color: var(--text-dim); font-weight: 600; }
+.cv-warn-lines > div { margin-top: 4px; overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------ sample data */
 /*
