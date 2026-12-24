@@ -2,12 +2,12 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate, reportScore } from './report-format.js?v=188';
-import { knownMinutes } from './report-clock.js?v=188';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=188';
-import { correctedShotMarks } from './report-shots.js?v=188';
-import { barPlayerFields } from './report-bar.js?v=188';
-import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=188';
+import { count, passRate, reportScore } from './report-format.js?v=189';
+import { knownMinutes } from './report-clock.js?v=189';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=189';
+import { correctedShotMarks } from './report-shots.js?v=189';
+import { barPlayerFields } from './report-bar.js?v=189';
+import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=189';
 
 // What a player is allowed to see of a match they played in.
 //

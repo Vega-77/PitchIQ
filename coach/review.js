@@ -11,21 +11,21 @@
  * way directly would be a cycle. See `onReviewChange`.
  */
 
-import { saveCvReview, updateMatch } from '../shared/db.js?v=188';
-import { EVENTS, describeEvent } from '../shared/events.js?v=188';
+import { saveCvReview, updateMatch } from '../shared/db.js?v=189';
+import { EVENTS, describeEvent } from '../shared/events.js?v=189';
 import {
     BY_CLOCK, BY_DOUBT, CONFIRMED_STATUS, EDITED_STATUS, FROM_TAGGED,
     FROM_VIDEO, HALF_TIME, NOT_A_PLAYER, REJECTED_STATUS, clockFromMatch,
     currentAnswers,
     hasVerdict, keeperOfTrack, orderCaveat, orderFeed, reviewFeed,
     reviewLabels, reviewScore, shownOutcome,
-} from '../shared/report.js?v=188';
-import { renderStrip, timelineEnd } from '../shared/timeline.js?v=188';
+} from '../shared/report.js?v=189';
+import { renderStrip, timelineEnd } from '../shared/timeline.js?v=189';
 import {
     byId, clockText, confidenceMark, plural, setText, toast,
-} from '../shared/ui.js?v=188';
-import { mount as mountVideo, videoKind } from '../shared/video.js?v=188';
-import { download, matchXgTally, state, teamLabels } from './shell.js?v=188';
+} from '../shared/ui.js?v=189';
+import { mount as mountVideo, videoKind } from '../shared/video.js?v=189';
+import { download, matchXgTally, state, teamLabels } from './shell.js?v=189';
 
 // Two things outside this module have to be redrawn when a verdict lands, and
 // they are not the same thing. The shot views are drawn *from* the ledger, so

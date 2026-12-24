@@ -13,21 +13,21 @@
 // Ordering never uses createdAt: serverTimestamp() reads as null locally until
 // acknowledged and then resolves to sync time, not tap time.
 
-import { onUser, signIn, resolveAccess, configWarning } from '../shared/auth.js?v=188';
+import { onUser, signIn, resolveAccess, configWarning } from '../shared/auth.js?v=189';
 import {
     listMatches, getMatch, listPlayers, setLineup, listMatchRoster, listLog,
     writeEvent, writePeriod, writeSubstitution, undoEntry, watchSync,
     logId, PERIOD_STATUS,
-} from '../shared/db.js?v=188';
+} from '../shared/db.js?v=189';
 import {
     EVENTS, CARD_COLOURS, describeEvent, timelineTone, PERIOD_LABELS,
-} from '../shared/events.js?v=188';
-import { syncState, safeToClose } from '../shared/report.js?v=188';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=188';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=188';
+} from '../shared/events.js?v=189';
+import { syncState, safeToClose } from '../shared/report.js?v=189';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=189';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=189';
 import { byId, toast, clockText, timelineRow, tally, groupHead }
-    from '../shared/ui.js?v=188';
-import { openSheet, closeSheet, mountSheets } from './sheet.js?v=188';
+    from '../shared/ui.js?v=189';
+import { openSheet, closeSheet, mountSheets } from './sheet.js?v=189';
 
 /** Stable per-device id, so two taggers cannot collide on log document ids. */
 function deviceId() {

@@ -2,8 +2,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { clockOf } from './report-clock.js?v=188';
-import { isHidden } from './report-bar.js?v=188';
+import { clockOf } from './report-clock.js?v=189';
+import { isHidden } from './report-bar.js?v=189';
 
 // ------------------------------------------------------- the press, over time
 //
