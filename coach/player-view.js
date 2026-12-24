@@ -2,18 +2,18 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { playerSeason, seasonTotals, knownMinutes } from '../shared/db.js?v=186';
+import { playerSeason, seasonTotals, knownMinutes } from '../shared/db.js?v=187';
 import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
-} from '../shared/season.js?v=186';
-import { renderForms } from '../shared/form-chart.js?v=186';
-import { positionLabel, FULL_MATCH_MIN, seasonGroups, reportTagged } from '../shared/report.js?v=186';
-import { CARD_COLOURS } from '../shared/events.js?v=186';
-import { mountRail } from '../shared/rail.js?v=186';
+} from '../shared/season.js?v=187';
+import { renderForms } from '../shared/form-chart.js?v=187';
+import { positionLabel, FULL_MATCH_MIN, seasonGroups, reportTagged } from '../shared/report.js?v=187';
+import { CARD_COLOURS } from '../shared/events.js?v=187';
+import { mountRail } from '../shared/rail.js?v=187';
 import {
     byId, setText, toast, plural, fillStatGroup, figure, cardChips, minutesChart, coverageStrip,
-} from '../shared/ui.js?v=186';
-import { show, state } from './shell.js?v=186';
+} from '../shared/ui.js?v=187';
+import { show, state } from './shell.js?v=187';
 
 // ---------------------------------------------------------------- one player
 
