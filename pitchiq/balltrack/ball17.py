@@ -100,11 +100,11 @@ FS_WANT = 16 if fast_cores.ON else 6
 FS_ENV = dict(OPENBLAS_NUM_THREADS='1')
 # Commit the 3D chain asks for (private bytes of its process tree, measured on eb1 2026-12-23, BLAS on one
 # thread, PitchIQ-data/s4-3/balltest): 2.6 GB with 16 flight-search workers = 0.15 GB each + 0.3 GB for
-# mk3d and the search's parent. The other half's TAPNext bridges run beside it (about 4.5 GB at their
-# start, see BRIDGE_BESIDE_GB), so a 3D that starts before them keeps that much free.
+# mk3d and the search's parent. The other half's TAPNext bridges run beside it (7.8-7.9 GB of private
+# bytes for the whole of 15 minutes on eb2, 2026-12-24; 8.05 GB traced in a clicked-gaps eb run), so a 3D that starts before them keeps that much free.
 FS_WORKER_GB = 0.15
 FS_BASE_GB = 0.3
-BRIDGE_BESIDE_GB = 4.5
+BRIDGE_BESIDE_GB = 8.0
 # Overlap or wait (2026-12-23). One half's 3D can run beside the next half's bridges (overlap) or after
 # them (wait). The bridges take B, the 3D T(n) with n processes; overlapped the pair takes max(B, T(n)) (the
 # bridges are the longer: 3D / bridges = 0.25 to 0.9 in the logs of 8 real halves), waiting B + T(want).
