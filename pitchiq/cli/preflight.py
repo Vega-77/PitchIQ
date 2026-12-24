@@ -194,18 +194,90 @@ def early_pass_room(pano: bool, free_commit=None) -> tuple[bool, str]:
     return commit >= need, why
 
 
-def commit_problems(free_commit=None) -> list[str]:
-    """Too little free commit for the largest single step, a pass: Windows would end it with no
-    clear message. Asked only while a pass is still to run; the later steps size their own
-    processes to the commit free, and a run has gone through them from 4.4 GB (2026-12-23)."""
+def _paging_files() -> list[str]:
+    import winreg
+
+    where = r'SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management'
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, where) as key:  # read only
+        return list(winreg.QueryValueEx(key, 'PagingFiles')[0])
+
+
+def page_file(read=None) -> str | None:
+    r"""Whether the commit limit can grow, from the page file setting (read, never changed):
+    'grows' (Windows manages it, '?:\pagefile.sys' or sizes 0 0, or it is given a range),
+    'fixed' (every page file has one size), 'none' (there is none), None if it cannot be read."""
+    try:
+        entries = [e.split() for e in (read or _paging_files)() if e.strip()]
+        sizes = [(int(e[-2]), int(e[-1])) if len(e) > 2 else (0, 0) for e in entries]
+    except Exception:
+        return None
+    if not sizes:
+        return 'none'
+    return 'grows' if any(hi > lo or hi == 0 for lo, hi in sizes) else 'fixed'
+
+
+def pass_need_gb(half_dir: Path) -> float | None:
+    """The commit an unfinished pass still needs, from what it left in half/<tag>/: the whole
+    pass if it never began (no log.txt), the shipped chain if everything else is done
+    (early.done), None if it was cut off somewhere in between and it cannot be told."""
+    if not (half_dir / 'log.txt').exists():
+        return PASS_COMMIT_GB
+    return CHAIN_COMMIT_GB if (half_dir / 'early.done').exists() else None
+
+
+def _commit_short(left, free_commit) -> tuple[float, float, str] | None:
+    """(commit free, commit needed, what needs it) when too little is free for a pass still to
+    run; `left` is pass_need_gb of each (None: a whole pass, by default). The need is the
+    largest that is known; the whole pass's where none is."""
     commit = free_commit() if free_commit else free_commit_gb()
-    need = PASS_COMMIT_GB + START_KEEP_GB
-    if commit is None or commit >= need:
+    left = [PASS_COMMIT_GB] if left is None else left
+    known = [gb for gb in left if gb is not None]
+    most = max(known + ([PASS_COMMIT_GB] if None in left else []), default=0.0)
+    if commit is None or not left or commit >= most + START_KEEP_GB:
+        return None
+    what = 'a pass needs' if most == PASS_COMMIT_GB else 'what is left of the pass needs'
+    return commit, most + START_KEEP_GB, what
+
+
+def commit_problems(free_commit=None, left=None) -> list[str]:
+    """Too little free commit for a pass still to run, with a page file that cannot grow (fixed
+    or none): the only case that refuses a run. Asked only while a pass is still to run; the
+    later steps size their own processes to the commit free, and a run has gone through them
+    from 4.4 GB (2026-12-23). `left`: see _commit_short."""
+    known = None if left is None else [gb for gb in left if gb is not None]
+    short = _commit_short(known, free_commit)
+    if short is None:
         return []
+    page = page_file()
+    if page not in ('fixed', 'none'):
+        return []
+    commit, need, what = short
+    why = 'there is no page file' if page == 'none' else 'the page file has a fixed size'
     return [
-        f'only {commit:.1f} GB of commit (memory plus page file) is free and a pass needs about '
-        f'{need:.1f} GB. Close programs or restart the PC, then run again '
-        f'(the most now: {_top_memory(held="private")}).'
+        f'only {commit:.1f} GB of commit (memory plus page file) is free and {what} about '
+        f'{need:.1f} GB; {why}, so the limit cannot grow. Close programs or restart the PC, '
+        f'then run again (the most now: {_top_memory(held="private")}).'
+    ]
+
+
+def commit_warnings(free_commit=None, left=None) -> list[str]:
+    """The line a run says, and goes on, when commit is short for a pass still to run and
+    commit_problems does not refuse it: Windows can grow the page file, its setting cannot be
+    read, or what is left of an unfinished pass cannot be told."""
+    short = _commit_short(left, free_commit)
+    if short is None or commit_problems(free_commit, left):
+        return []
+    commit, need, what = short
+    page = page_file()
+    if left and None in left and PASS_COMMIT_GB not in left:
+        why, what = 'how much the unfinished pass still needs cannot be told', 'at most it needs'
+    elif page == 'grows':
+        why = 'Windows manages the page file and can grow it'
+    else:
+        why = 'the page file setting could not be read'
+    return [
+        f'only {commit:.1f} GB of commit (memory plus page file) is free and {what} about '
+        f'{need:.1f} GB. The run goes on: {why}. To help, close programs or restart the PC.'
     ]
 
 
@@ -470,12 +542,13 @@ def halves_problems(halves: list[tuple[float, float]], video_s: float | None = N
 
 def problems(need: dict) -> list[str]:
     """Every check the run's remaining steps need. `need` says which: `disk_gb`, and
-    whether `ram`, `commit` and `gpu` are needed (False once the steps using them are done)."""
+    whether `ram`, `commit` and `gpu` are needed (False once the steps using them are done);
+    with `commit`, `pass_left` is pass_need_gb of each unfinished pass."""
     out = missing_inputs() + other_runs() + disk_problems(need['disk_gb'])
     if need.get('ram'):
         out += memory_problems()
     if need.get('commit'):
-        out += commit_problems()
+        out += commit_problems(left=need.get('pass_left'))
     if need.get('gpu'):
         out += gpu_problems()
     return out
@@ -492,6 +565,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     build_parser().parse_args(argv)
     found = problems(dict(disk_gb=DISK_GB, ram=True, commit=True, gpu=True))
+    for line in commit_warnings():
+        print(f'WARNING: {line}')
     print('\n'.join(found) or 'all checks pass')
     return 1 if found else 0
 

@@ -548,6 +548,7 @@ def check_inputs(r: Run) -> None:
         disk_gb=preflight.DISK_GB_LATE if passes else preflight.DISK_GB,
         ram=not maps,
         commit=not passes,
+        pass_left=[preflight.pass_need_gb(TRACK / 'half' / t) for t in r.tags if not passed(t)],
         gpu=not balls,
     )
     people_found = people_problems(r)
@@ -569,6 +570,9 @@ def check_inputs(r: Run) -> None:
     found += pins_from_problems(r)
     found += people_found
     found += switch_problems(r)
+    if need['commit']:
+        for line in preflight.commit_warnings(left=need['pass_left']):
+            r.say(f'WARNING checks: {line}')
     H = load_halves()
     if r.g in H and H[r.g].get('video') == r.a.video.name and not r.a.trust_halves:
         spans = [(lo / FPS, hi / FPS) for lo, hi in half_frames(r.g)]

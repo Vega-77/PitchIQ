@@ -52,6 +52,7 @@ def test_every_fixed_input_is_on_this_pc():
 )
 def test_too_little_commit_for_a_pass_is_said_before_anything_starts(monkeypatch, free, refused):
     monkeypatch.setattr(pf, 'free_commit_gb', lambda: float(free))
+    monkeypatch.setattr(pf, 'page_file', lambda: 'fixed')
     found = pf.commit_problems()
     assert bool(found) == refused
     if refused:
@@ -68,6 +69,7 @@ def test_an_unreadable_commit_refuses_nothing(monkeypatch):
 def test_commit_is_looked_at_only_while_a_pass_is_to_run(monkeypatch):
     # fullmatch2 went through from 4.4 GB of free commit with both passes done
     monkeypatch.setattr(pf, 'free_commit_gb', lambda: 4.4)
+    monkeypatch.setattr(pf, 'page_file', lambda: 'fixed')
     for name in ('missing_inputs', 'other_runs'):
         monkeypatch.setattr(pf, name, lambda: [])
     monkeypatch.setattr(pf, 'disk_problems', lambda need_gb: [])
@@ -82,3 +84,80 @@ def test_the_sizes_of_the_start_are_constants_of_their_own(monkeypatch):
     monkeypatch.setattr(pf, 'START_KEEP_GB', 3.0)
     assert '3.0 kept free' in pf.early_pass_room(True, lambda: 40.0)[1]
     assert pf.pool_procs(8, 1.0, free_commit=lambda: 9.5)[0] == 8
+
+
+@pytest.mark.parametrize(
+    'entries, kind',
+    [
+        (['?:\\pagefile.sys'], 'grows'),  # Windows manages every drive (this PC)
+        (['c:\\pagefile.sys 0 0'], 'grows'),  # Windows manages the size on C:
+        (['c:\\pagefile.sys 4096 16384'], 'grows'),  # a range: it grows up to the larger
+        (['c:\\pagefile.sys 8192 8192'], 'fixed'),
+        (['c:\\pagefile.sys 8192 8192', 'd:\\pagefile.sys 0 0'], 'grows'),
+        ([], 'none'),
+        ([''], 'none'),
+        (['c:\\pagefile.sys big small'], None),
+    ],
+)
+def test_the_page_file_setting_is_read_as_one_of_three(entries, kind):
+    assert pf.page_file(lambda: entries) == kind
+
+
+def test_a_page_file_setting_that_cannot_be_read_is_none():
+    def boom():
+        raise OSError('no registry')
+
+    assert pf.page_file(boom) is None
+
+
+@pytest.mark.parametrize('free', [30, 20, 12, 4])
+@pytest.mark.parametrize('page', ['grows', None, 'fixed', 'none'])
+def test_only_a_page_file_that_cannot_grow_refuses(monkeypatch, free, page):
+    monkeypatch.setattr(pf, 'free_commit_gb', lambda: float(free))
+    monkeypatch.setattr(pf, 'page_file', lambda: page)
+    found, warned = pf.commit_problems(), pf.commit_warnings()
+    short = free < 18.5
+    assert bool(found) == (short and page in ('fixed', 'none'))
+    assert bool(warned) == (short and page in ('grows', None))
+    for line in found + warned:
+        assert f'only {free:.1f} GB of commit' in line and 'about 18.5 GB' in line
+        assert 'restart the PC' in line and '\n' not in line
+    if found:
+        assert 'cannot grow' in found[0]
+
+
+@pytest.mark.parametrize(
+    'marks, need',
+    [
+        ([], 17.0),  # never started: the whole pass
+        (['log.txt'], None),  # cut off somewhere: what is left cannot be told
+        (['log.txt', 'zz1_q000.build.done'], None),
+        (['log.txt', 'early.done'], 'chain'),  # only the shipped chain and the stitch are left
+    ],
+)
+def test_what_a_pass_still_needs_is_read_from_its_marks(tmp_path, marks, need):
+    half = tmp_path / 'zz1'
+    if marks:
+        half.mkdir()
+        for m in marks:
+            (half / m).touch()
+    assert pf.pass_need_gb(half) == (pf.CHAIN_COMMIT_GB if need == 'chain' else need)
+
+
+@pytest.mark.parametrize(
+    'left, free, refused, warned',
+    [
+        ([pf.CHAIN_COMMIT_GB], 12.0, False, False),  # a chain left and room for it
+        ([pf.CHAIN_COMMIT_GB], 4.0, True, False),
+        ([None], 12.0, False, True),  # cannot be told: warn, never refuse
+        ([None], 30.0, False, False),
+        ([None, 17.0], 12.0, True, False),  # the other half's pass has not begun
+        ([None, pf.CHAIN_COMMIT_GB], 12.0, False, True),
+        ([17.0, 17.0], 20.0, False, False),
+    ],
+)
+def test_a_resumed_pass_is_asked_only_what_it_still_needs(monkeypatch, left, free, refused, warned):
+    monkeypatch.setattr(pf, 'free_commit_gb', lambda: free)
+    monkeypatch.setattr(pf, 'page_file', lambda: 'fixed')
+    assert bool(pf.commit_problems(left=left)) == refused
+    assert bool(pf.commit_warnings(left=left)) == warned
