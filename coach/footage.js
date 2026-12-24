@@ -6,7 +6,7 @@
 import { updateMatch, pushVideoToReports } from '../shared/db.js?v=185';
 import { nowIndex } from '../shared/timeline.js?v=185';
 import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=185';
-import { clockMapNote, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=185';
+import { clockMapNote, clockFromMatch, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=185';
 import { describeEvent, timelineTone } from '../shared/events.js?v=185';
 import { videoKind } from '../shared/video.js?v=185';
 import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=185';
@@ -194,6 +194,11 @@ export function renderClockMap() {
         secondHalfVideoS: secondHalfInput(),
         halfTimeClockS: state.match?.halfTimeClockS ?? null,
         halvesKnown: Boolean(clockMap().periods),
+        secondHalfCounted: Boolean(clockFromMatch({
+            ...state.match,
+            videoOffsetS: firstHalfInput(),
+            secondHalfVideoS: secondHalfInput(),
+        }).countedFromSaved),
     };
 
     const { tone, text } = clockMapNote(inputs, clockText);

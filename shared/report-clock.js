@@ -276,7 +276,17 @@ export function matchClockMap(options = {}) {
     const knowsSecondHalf = paired && !inconsistent;
     // Where the halves sit in the video, from the report, and only used while the clock cannot
     // place the second half itself.
-    const periods = knowsSecondHalf ? null : spans;
+    let periods = knowsSecondHalf ? null : spans;
+    // A saved second-half kick-off with no half-time tap: the match clock at the restart is not
+    // known, but where the half starts in the video is, so its times are counted from there and
+    // not from the report's estimate. Only where the saved time fits between the halves.
+    const countedFromSaved = offsetKnown && kickoffS != null
+        && !(restartClockS != null && restartClockS > 0)
+        && periods != null && periods.length >= 2
+        && kickoffS > Math.max(offsetS, periods[0][0]) && kickoffS < periods[1][1];
+    if (countedFromSaved) {
+        periods = periods.map((r, i) => (i === 1 ? [kickoffS, r[1]] : r));
+    }
     // The last period that had begun by this position in the footage, or -1.
     const periodIndex = (videoS) => {
         let at = -1;
@@ -297,6 +307,7 @@ export function matchClockMap(options = {}) {
         inconsistent,
         // What has been saved or tapped, whether or not the two add up to a second half.
         secondHalfSaved: kickoffS != null,
+        countedFromSaved,
         restartKnown: restartClockS != null && restartClockS > 0,
         // How long the video spent on the interval. Null when unknown — which
         // is a different thing from a match played without a break.
@@ -478,6 +489,15 @@ export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`
         };
     }
     if (num(halfTimeClockS) == null || halfTimeClockS <= 0) {
+        // `secondHalfCounted` is the clock map's own answer: it used the saved time.
+        if (inputs.secondHalfCounted) {
+            return {
+                tone: 'muted',
+                text: 'Saved. Nobody tapped half-time on the tablet for this match, so '
+                    + 'second-half times count from this kick-off (\u201c2nd half, 06:52 in\u201d), '
+                    + 'not as minutes of the match.',
+            };
+        }
         return {
             tone: 'warn',
             text: 'Saved, but not used: nobody tapped half-time on the tablet for this '
@@ -536,6 +556,11 @@ export function clockBasisNote(clock) {
             : 'No kick-off time is saved for this match, so times count from the start of each half '
                 + 'in the video (\u201c1st half, 42:20 in\u201d, \u201c2nd half, 06:52 in\u201d). '
                 + `${OFF_BY} ${WHERE_TO_SAVE}`;
+    }
+    if (periods && periods.length >= 2 && clock.countedFromSaved) {
+        return 'Nobody tapped half-time on the tablet for this match, so first-half times are '
+            + 'minutes of the match and second-half times count from the saved second-half '
+            + 'kick-off (\u201c2nd half, 06:52 in\u201d).';
     }
     if (periods && periods.length >= 2 && !clock.restartKnown) {
         return 'Nobody tapped half-time on the tablet for this match, so first-half times are '
