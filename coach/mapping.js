@@ -7,7 +7,7 @@ import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=178';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS, OVERLAP_SENTENCE,
-    teamFigure, minutesOf, reportHalves, halfIndexOf, HALF_ROW_LABELS,
+    teamFigure, minutesOf, followedMinutes, reportHalves, halfIndexOf, HALF_ROW_LABELS,
 } from '../shared/report.js?v=178';
 import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=178';
 import { state } from './shell.js?v=178';
@@ -353,14 +353,21 @@ function clusterRow(cluster, mapping) {
     row.querySelector('.title').textContent = `Figure ${cluster.cluster_id + 1}`;
     row.querySelector('.sub').textContent = [
         teamWords(cluster.team),
-        plural(cluster.track_ids?.length || 1, 'fragment'),
         // On the match clock, not the video's, so it can be read against the
         // substitutions below it. With no second-half kick-off saved, a second-half figure
         // says so and counts from the start of that half's video instead.
         clock.stampRange(cluster.first_seen_s ?? 0, cluster.last_seen_s ?? 0, clockText),
     ].join(' · ');
 
-    row.querySelector('.figures').append(figure(cluster.sightings ?? 0, 'frames'));
+    // How long the video followed this figure: the same minutes as the player chips and the
+    // totals, not a count of frames.
+    const cv = state.match?.cv;
+    const track = (cv?.identity?.tracks || []).find((t) => t.cluster_id === cluster.cluster_id);
+    const followed = followedMinutes(cluster, track, cv?.quality?.sample_fps ?? cv?.quality?.sampleFps);
+    row.querySelector('.figures').append(figure(
+        followed == null ? '–' : (followed < 1 ? '<1' : String(Math.round(followed))),
+        'min followed',
+    ));
 
     const select = row.querySelector('select');
     const key = String(cluster.cluster_id);

@@ -108,3 +108,18 @@ describe('where the halves come from', () => {
         assert.match(report.clockMapNote({ videoOffsetS: 2560 }).text, /land[s]? late/);
     });
 });
+
+describe('minutes a figure was followed (the linking list)', () => {
+    test('the track row first, then the figure\'s seen time, then frames at the report rate', () => {
+        const cluster = { sightings: 42801, seen_s: 1426.7 };
+        assert.equal(report.followedMinutes(cluster, { minutes_tracked: 23.78 }, 30), 23.78);
+        assert.equal(report.followedMinutes(cluster, null, 30), 1426.7 / 60);
+        assert.equal(report.followedMinutes({ sightings: 42801 }, null, 30), 42801 / 30 / 60);
+    });
+
+    test('without a rate there is no time, and no guess', () => {
+        assert.equal(report.followedMinutes({ sightings: 42801 }, null, null), null);
+        assert.equal(report.followedMinutes({ sightings: 42801 }, { minutes_tracked: null }), null);
+        assert.equal(report.followedMinutes(null, null, 30), null);
+    });
+});

@@ -2335,6 +2335,59 @@ test('a whole game counts each half, and says why in a few words', async () => {
     assert.ok(!/kicks off|kick-off/.test(noteText()), noteText());
 });
 
+test('linking rows: minutes followed, and with no kick-off saved the half and the time into it', async () => {
+    const game = twoHalves();
+    const squad = squadDocs(12, 11);
+    const summary = {
+        halves: [{ start_s: 0, end_s: 2400 }, { start_s: 3000, end_s: 5400 }],
+        window: { start_s: 0, end_s: 5400 }, durationS: 4800,
+    };
+    const matchFields = { videoOffsetS: 0, secondHalfVideoS: null, halfTimeClockS: null };
+    await openFigures(game, { ours: 'team_a', mapping: {}, squad, matchFields, summary }, 'rows-nokick');
+
+    const rows = listedRows();
+    const idOf = (r) => Number(r.querySelector('.title').textContent.replace('Figure ', '')) - 1;
+    const second = rows.filter((r) => idOf(r) >= 1000);
+    const first = rows.filter((r) => idOf(r) < 1000);
+    assert.ok(first.length && second.length);
+    for (const r of second) {
+        assert.match(r.querySelector('.sub').textContent, / · 2nd half, \d\d:\d\d–\d\d:\d\d in$/);
+    }
+    for (const r of first) {
+        assert.match(r.querySelector('.sub').textContent, / · \d\d:\d\d–\d\d:\d\d$/);
+    }
+    // Minutes, from the same track rows as the chips and totals; no frame counts, no fragments.
+    for (const r of rows) {
+        const c = game.clusters.find((x) => x.cluster_id === idOf(r));
+        const t = game.tracks.find((x) => x.cluster_id === idOf(r));
+        const want = t.minutes_tracked < 1 ? '<1' : String(Math.round(t.minutes_tracked));
+        assert.equal(r.querySelector('.figures').textContent, `${want}min followed`, `figure ${c.cluster_id}`);
+        assert.ok(!/fragment|frames/i.test(r.textContent), r.textContent);
+    }
+
+    // The same game with the kick-off saved: minutes of the match, as before.
+    await openFigures(game, {
+        ours: 'team_a', mapping: {}, squad, summary,
+        matchFields: { videoOffsetS: 0, secondHalfVideoS: 3000, halfTimeClockS: 2400 },
+    }, 'rows-kick');
+    assert.ok(listedRows().every((r) => !/half,/.test(r.querySelector('.sub').textContent)));
+
+    // An old report whose figures have no track rows: the frames and the rate give the time.
+    await openFigures({ ...game, tracks: [] }, { ours: 'team_a', mapping: {}, squad, matchFields, summary }, 'rows-notracks');
+    // ... but the frames seen and the report's frame rate still say it (30 a second here).
+    assert.ok(listedRows().every((r) => {
+        const frames = game.clusters.find((c) => c.cluster_id === idOf(r)).sightings;
+        const minutes = frames / 30 / 60;
+        return r.querySelector('.figures').textContent
+            === `${minutes < 1 ? '<1' : Math.round(minutes)}min followed`;
+    }));
+    // ... and with no frame rate either, a dash rather than a guess.
+    await openFigures({ ...game, tracks: [] }, {
+        ours: 'team_a', mapping: {}, squad, matchFields, summary: { ...summary, quality: {} },
+    }, 'rows-norate');
+    assert.ok(listedRows().every((r) => r.querySelector('.figures').textContent === '–min followed'));
+});
+
 test('saving the second-half kick-off refreshes the linking note without a reload', async () => {
     const game = twoHalves();
     const own = game.clusters.filter((c) => c.team === 'team_a' && c.cluster_id < 1000);

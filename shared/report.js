@@ -40,7 +40,7 @@ export {
 } from './report-same-person.js?v=178';
 
 export {
-    TEAM_A, TEAM_B, SIDE_SIZE, MIN_LINEUP, playerCoverage, figureMinutes, hasBothTeams, teamFigure,
+    TEAM_A, TEAM_B, SIDE_SIZE, MIN_LINEUP, playerCoverage, figureMinutes, followedMinutes, hasBothTeams, teamFigure,
     ownTeam, figureShown, ownFigures, ownFor,
 } from './report-own-team.js?v=178';
 

@@ -55,6 +55,22 @@ export function figureMinutes(track) {
 }
 
 /**
+ * The minutes a figure was followed, for the linking list: its track row's `minutes_tracked`,
+ * the number every other minute on the page comes from. A report that left that row out says
+ * `seen_s` on the figure, and one that says neither has only `sightings`, frames seen at the
+ * processing rate (`sampleFps`, the report's `quality.sample_fps`). Null when none of the three
+ * can be turned into time, so the page says nothing rather than a guess.
+ */
+export function followedMinutes(cluster, track, sampleFps = null) {
+    if (Number.isFinite(track?.minutes_tracked)) return track.minutes_tracked;
+    if (Number.isFinite(cluster?.seen_s)) return cluster.seen_s / 60;
+    if (Number.isFinite(cluster?.sightings) && Number.isFinite(sampleFps) && sampleFps > 0) {
+        return cluster.sightings / sampleFps / 60;
+    }
+    return null;
+}
+
+/**
  * The figure that shows a team best (the clearest picture, else the most frames seen) and
  * how many figures the team has: `{ figure, count }`, `figure` null with none.
  */
