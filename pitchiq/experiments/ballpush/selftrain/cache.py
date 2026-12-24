@@ -11,7 +11,6 @@ cache in a minute; the candidates left out keep their out-of-fold score (all <= 
 import os
 import sys
 import time
-from multiprocessing import Pool
 
 import numpy as np
 
@@ -99,9 +98,12 @@ def main():
         if not st.SUB or os.path.exists(os.path.join(st.OUT, 'rows', '%s.npz' % pt))
     ]
     t0 = time.time()
+    from pitchiq.balltrack import watched
     from pitchiq.cli import preflight
 
-    with Pool(preflight.pool_for('cache', 'ST_PROCS', 6, preflight.POOL_EACH_GB['cache'])) as pool:
+    with watched.Pool(
+        preflight.pool_for('cache', 'ST_PROCS', 6, preflight.POOL_EACH_GB['cache'])
+    ) as pool:
         for pt, k, n, dt in pool.imap_unordered(build, jobs):
             print(
                 '%s  kept %d of %d  %.0f s  (total %.0f s)' % (pt, k, n, dt, time.time() - t0),

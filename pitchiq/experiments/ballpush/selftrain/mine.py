@@ -11,7 +11,6 @@ python mine.py fold <game>    the halves of every OTHER game under fold_<game>'s
 import os
 import sys
 import time
-from multiprocessing import Pool
 
 import numpy as np
 
@@ -73,9 +72,12 @@ def run(name, d, tags):
     os.makedirs(out, exist_ok=True)
     jobs = [(pt, d) for pt in st.pieces(tags)]
     t0 = time.time()
+    from pitchiq.balltrack import watched
     from pitchiq.cli import preflight
 
-    with Pool(preflight.pool_for('mine', 'RP_PROCS', 4, preflight.POOL_EACH_GB['mine'])) as pool:
+    with watched.Pool(
+        preflight.pool_for('mine', 'RP_PROCS', 4, preflight.POOL_EACH_GB['mine'])
+    ) as pool:
         res = pool.map(piece, jobs, chunksize=1)
     for tag in tags:
         R = [r for r in res if r[0].startswith(tag + '_q')]

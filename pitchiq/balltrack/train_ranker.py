@@ -24,9 +24,10 @@ import argparse
 import json
 import os
 from collections import defaultdict
-from multiprocessing import Pool
 
 import numpy as np
+
+from . import watched
 
 S2 = os.path.dirname(os.path.abspath(__file__))
 R = 8.0  # px: a blob this close to the click is the ball
@@ -109,7 +110,7 @@ def feats(items_path, out_path, procs, dv, small):
     jobs = [(i, it) for i, it in sorted(items.items()) if it['v'] in USE]
     X, PT, IT, Y, D, OS, OSI = [], [], [], [], [], [], []
     ids, halves, ans, old_hit, nnew, nold = [], [], [], [], [], []
-    with Pool(procs, initializer=_init, initargs=(dv, small)) as pool:
+    with watched.Pool(procs, initializer=_init, initargs=(dv, small)) as pool:
         for n, (iid, o) in enumerate(pool.imap_unordered(_one, jobs)):
             if o is None:
                 print('read failed', iid, flush=True)

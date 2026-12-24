@@ -10,9 +10,9 @@ the keyframe's own map placement gives frame -> StatsBomb 120x80.
 import os
 import sys
 import time
-from multiprocessing import Pool
 import numpy as np
 
+from .. import watched
 from . import WORK as HERE
 
 STEP = 15
@@ -80,8 +80,7 @@ def main():
     n = -(-len(frames) // procs)
     chunks = [(frames[i : i + n],) for i in range(0, len(frames), n)]
     t0 = time.time()
-    with Pool(len(chunks)) as p:
-        res = sum(p.map(work, chunks), [])
+    res = sum(watched.pmap(work, chunks, len(chunks)), [])
     ab = np.array([r[0] for r in res])
     H = np.array([r[1] for r in res])
     ninl = np.array([r[2] for r in res])

@@ -182,19 +182,11 @@ ONE_BLAS = {'OPENBLAS_NUM_THREADS': '1'}
 
 def spawn_pool(workers: int, initializer=None, initargs=()):
     """A spawn pool of `workers` processes with one OpenBLAS thread each (ONE_BLAS). This
-    process keeps its own threads: its OpenBLAS was set up when it loaded numpy."""
-    import multiprocessing as mp
+    process keeps its own threads: its OpenBLAS was set up when it loaded numpy. A lost
+    worker ends the program (balltrack/watched.py)."""
+    from pitchiq.balltrack import watched
 
-    old = {k: os.environ.get(k) for k in ONE_BLAS}
-    os.environ.update(ONE_BLAS)
-    try:  # the workers start here, and take the environment as it is now
-        return mp.get_context('spawn').Pool(workers, initializer=initializer, initargs=initargs)
-    finally:
-        for k, v in old.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+    return watched.Pool(workers, initializer, initargs, context='spawn', env=ONE_BLAS)
 
 
 def _pool_map(fn, items, workers, initializer=None, initargs=()):

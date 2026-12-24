@@ -208,6 +208,7 @@ class Half:
         self.procs = set()
         self.claimed = set()
         self.env = dict(os.environ, PYTHONPATH=REPO + os.pathsep + os.environ.get('PYTHONPATH', ''))
+        self.env['PIQ_PARENT_PID'] = str(os.getpid())  # the detector ends when this pass is gone
 
     # ---- bookkeeping ------------------------------------------------------------------
 
@@ -584,7 +585,7 @@ class Half:
 
     def detector_env(self):
         """The detector's environment: with a lean start, how many processes to begin with and
-        the files that end it (detect_candidates.lean_results)."""
+        the files that end it (detect_candidates.detector_results)."""
         if self.lean is None:
             return self.env
         return dict(

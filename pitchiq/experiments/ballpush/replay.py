@@ -18,7 +18,6 @@ import json
 import os
 import sys
 import time
-from multiprocessing import Pool
 
 import numpy as np
 
@@ -140,9 +139,10 @@ def main():
             if os.path.exists(os.path.join(cdir, '%scls.npz' % pt)):
                 jobs.append((pt, cdir, names))
     t0 = time.time()
+    from pitchiq.balltrack import watched
     from pitchiq.cli import preflight
 
-    with Pool(
+    with watched.Pool(
         preflight.pool_for('replay', 'RP_PROCS', 6, preflight.POOL_EACH_GB['replay'])
     ) as pool:
         res = pool.map(piece, jobs, chunksize=1)

@@ -489,7 +489,9 @@ def main():
     """Command line: <lo> <hi> [procs] [tag] - candidates for abs frames lo..hi -> <tag>.npz.
 
     Chunks already finished (their manifest exists) are reused; the rest go to one pool.
+    With PIQ_PARENT_PID set (half.py), it ends as soon as that process is gone.
     """
+    watched.leave_when_gone(os.environ.get('PIQ_PARENT_PID'))
     lo = int(sys.argv[1])
     hi = int(sys.argv[2])
     procs = int(sys.argv[3]) if len(sys.argv) > 3 else PROCS
