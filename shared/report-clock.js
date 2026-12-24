@@ -3,8 +3,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num } from './report-format.js?v=181';
-import { reportHalves } from './report-halves.js?v=181';
+import { num } from './report-format.js?v=182';
+import { reportHalves } from './report-halves.js?v=182';
 
 // ------------------------------------------------- who was on, and when
 //
@@ -221,6 +221,8 @@ export const SECOND_HALF = 'second_half';
 
 // Short names for a half of the footage, in the order the report lists them.
 const PERIOD_WORDS = ['1st half', '2nd half', 'extra time', 'extra time, 2nd half'];
+// The same halves said inside a sentence: "31:03 into the first half".
+const PERIOD_INTO = ['the first half', 'the second half', 'extra time', 'the second half of extra time'];
 
 function mmss(seconds) {
     const total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -361,7 +363,7 @@ export function matchClockMap(options = {}) {
          * lasted, and a first half with no offset saved would read the video's own time as a
          * match minute. With no halves to count from, the time is a position in the video.
          */
-        stamp(videoS, clockText = mmss) {
+        stamp(videoS, clockText = mmss, inSentence = false) {
             const v = Number(videoS) || 0;
             const read = this.toClock(v);
             if (read.period === HALF_TIME) return 'half-time';
@@ -370,7 +372,17 @@ export function matchClockMap(options = {}) {
             if (pastEnd(v, i)) return 'half-time';
             if (i <= 0 && offsetKnown) return clockText(read.clockS);
             const j = Math.max(0, i);
-            return inHalf(j, clockText(Math.max(0, v - periods[j][0])));
+            const text = clockText(Math.max(0, v - periods[j][0]));
+            if (inSentence && periods.length > 1) return `${text} into ${PERIOD_INTO[j] || `period ${j + 1}`}`;
+            return inHalf(j, text);
+        },
+
+        /**
+         * `stamp` for a time that stands inside a sentence ("from 31:03 into the first half"). The
+         * short form ("1st half, 31:03 in") is for lists and tables.
+         */
+        stampInSentence(videoS, clockText = mmss) {
+            return this.stamp(videoS, clockText, true);
         },
 
         /** Two positions as one span: "12:03–31:40", or "2nd half, 02:30–40:21 in". */

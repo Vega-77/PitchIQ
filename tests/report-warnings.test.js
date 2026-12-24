@@ -12,7 +12,7 @@ import * as report from '../shared/report.js';
 
 const DASH = '\u2014';
 const EB = [
-    'self-check (possession): 531 spells, 4.1 s each on average: under 5 s, the ball is lost too often to follow a possession',
+    'The video lost sight of the ball too often: possession came out as 531 separate pieces, too many to be real.',
     `eb1: no tagged log supplied, so stoppages count as possession ${DASH} a throw-in reads as the taker holding the ball`,
     'eb1: the ball was not located for 67s from 4259s, and 8 more like it, and with no tagged log there is nothing that could explain it. Nothing in that stretch reached possession, territory or the event list',
     'eb1: a ball holder was identifiable in only 10% of frames',
@@ -165,7 +165,7 @@ describe('what the warnings say to a coach', () => {
     });
 
     test('a stretch is said "from" a time, whatever words the page gives the time', () => {
-        assert.match(ww({ when: () => '1st half, 42:20 in' }), /\(the longest 34 s, from 1st half, 42:20 in\)/);
+        assert.match(ww({ when: () => '42:20 into the first half' }), /\(the longest 34 s, from 42:20 into the first half\)/);
         assert.match(ww({ when: () => '55:20 into the video' }), /from 55:20 into the video\)/);
     });
 

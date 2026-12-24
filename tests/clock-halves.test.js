@@ -153,6 +153,21 @@ describe('a first half with no kick-off offset saved', () => {
         assert.equal(report.clockFromMatch(WW_NONE).stamp(6606, mmss), '2nd half, 43:06 in');
     });
 
+    test('inside a sentence the time reads "31:03 into the first half"; lists keep the short form', () => {
+        const ww = report.clockFromMatch(WW_NONE);
+        assert.equal(ww.stampInSentence(3320, mmss), '42:20 into the first half');
+        assert.equal(ww.stampInSentence(6606, mmss), '43:06 into the second half');
+        assert.equal(ww.stamp(3320, mmss), '1st half, 42:20 in');
+        assert.equal(ww.stampInSentence(3400, mmss), 'half-time');
+        // A time that is already a match minute, or only one half's footage, reads as before.
+        assert.equal(report.clockFromMatch({ videoOffsetS: 60 }).stampInSentence(660, mmss), '10:00');
+        assert.equal(report.clockFromMatch({ cv: { halves: [{ start_s: 100, end_s: 3000 }] } })
+            .stampInSentence(1000, mmss), '15:00 into the half');
+        const warnings = ['ww1: the ball was not located for 34s from 3320s, and with no tagged log there is nothing that could explain it. Nothing in that stretch reached possession, territory or the event list'];
+        const [line] = report.plainWarnings(warnings, 'ww1+ww2', { when: (t) => ww.stampInSentence(t, mmss) }).shown;
+        assert.match(line, /from 42:20 into the first half\)/);
+    });
+
     test('ranges, bars and the break say the same thing', () => {
         const ww = report.clockFromMatch(WW_NONE);
         assert.equal(ww.stampRange(780 + 60, 780 + 1860, mmss), '1st half, 01:00\u201331:00 in');
