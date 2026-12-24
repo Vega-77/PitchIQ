@@ -3,7 +3,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=182';
+import { REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=183';
 
 // -------------------------------------------- marking the model's predictions
 //
@@ -178,8 +178,8 @@ export function headerNote(correction) {
         parts.push(`${unscorable}${scored ? ' more' : ''} came from a match processed`
             + ' before the header figure existed, so'
             + ` ${it} left out of these totals rather than counted as foot`
-            + ' shots. Re-running the pipeline brings'
-            + ` ${unscorable === 1 ? 'it' : 'them'} back.`);
+            + ' shots. The header chance figure is missing from this match\'s'
+            + ' report, and it can\'t be added from this page.');
     }
     return parts.join(' ');
 }

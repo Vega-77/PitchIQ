@@ -234,6 +234,7 @@ describe('headerNote', () => {
         assert.doesNotMatch(text, /0\.00/);
         assert.match(text, /left out of these totals/);
         assert.match(text, /rather than counted as foot shots/);
+        assert.match(text, /missing from this match's report, and it can't be added from this page/);
     });
 
     test('a mixed match says both things, and which is which', () => {
