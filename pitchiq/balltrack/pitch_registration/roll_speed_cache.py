@@ -7,10 +7,10 @@ Rows are independent, so they are split over processes; the output is the same
 whatever the count (8 by default)."""
 
 import sys
-from multiprocessing import Pool
 
 import numpy as np
 
+from .. import watched
 from . import flight_model
 from . import drag_roll
 
@@ -51,8 +51,8 @@ def main():
     procs = int(sys.argv[2]) if len(sys.argv) > 2 else 8
     n = len(np.load('%s_scan2.npz' % tag)['S'])
     edges = np.linspace(0, n, procs * 4 + 1).astype(int)
-    with Pool(procs) as p:
-        parts = p.map(rows, [(tag, int(a), int(b)) for a, b in zip(edges[:-1], edges[1:])])
+    jobs = [(tag, int(a), int(b)) for a, b in zip(edges[:-1], edges[1:])]
+    parts = watched.pmap(rows, jobs, procs)
     out = np.concatenate(parts) if parts else np.full((0, 2), np.nan)
     np.save('%s_rowspd.npy' % tag, out)
     print('done', np.isfinite(out[:, 0]).sum())

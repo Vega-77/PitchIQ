@@ -1,10 +1,12 @@
-"""PIQ_EARLY_LEAN=1: the first half's pass may start beside the panoramas in less memory, with
-fewer detector processes and no classifier until they are made. Off by default, and off it
-starts exactly what it did."""
+"""PIQ_EARLY_LEAN=1: the first half's pass may start beside the panoramas in less memory.
+
+It starts with fewer detector processes and no classifier until the panoramas are made. Off
+by default, and off it starts exactly what it did."""
 
 import os
 import threading
 import time
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import pytest
@@ -21,10 +23,20 @@ FRAMES = [(0, 99), (100, 199)]
 
 @pytest.mark.parametrize(
     'free, counts',
-    [(29.4, (12, 12)), (25.0, (9, 12)), (23.0, (7, 12)), (20.0, (3, 9)), (19.4, (3, 8))],
+    [(29.4, (12, 12)), (25.0, (9, 12)), (23.0, (7, 10)), (22.3, (6, 9)), (21.2, (5, 8))],
 )
 def test_the_counts_follow_free_commit(free, counts):
     assert preflight.early_lean(12, lambda: free)[0] == counts
+
+
+@pytest.mark.parametrize('tenths', range(212, 296))
+def test_every_allowed_start_leaves_two_gb_by_calculation(tenths):
+    # eb1's measured sizes: a 19.8 GB pass at 12 processes of 0.91 GB, a 2.1 GB classifier,
+    # a 7 GB panorama, then the 2.2 GB pin calibration
+    free = tenths / 10
+    now, after = preflight.early_lean(12, lambda: free)[0]
+    assert free - (19.8 - (12 - now) * 0.91 - 2.1) - 7.0 >= 2.0
+    assert free - (19.8 - (12 - after) * 0.91) - 2.2 >= 2.0
 
 
 def test_fewer_processes_asked_for_stay_the_most():
@@ -32,8 +44,8 @@ def test_fewer_processes_asked_for_stay_the_most():
 
 
 def test_too_little_commit_or_none_readable_means_no_lean_pass():
-    counts, why = preflight.early_lean(12, lambda: 19.3)
-    assert counts is None and '19.3 GB of commit free' in why and '19.4 GB needed' in why
+    counts, why = preflight.early_lean(12, lambda: 21.1)
+    assert counts is None and '21.1 GB of commit free' in why and '21.2 GB needed' in why
     assert preflight.early_lean(12, lambda: None)[0] is None
 
 
@@ -98,11 +110,11 @@ def test_on_with_room_for_a_whole_pass_nothing_changes(run, monkeypatch):
 
 
 def test_on_with_too_little_it_waits_and_says_so_once(run, monkeypatch):
-    commit(monkeypatch, 18.0)
+    commit(monkeypatch, 21.1)
     monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
     pm.start_early(run, FRAMES)
     assert run.starts == []
-    assert said(run).count('pass zz1:') == 1 and '19.4 GB needed' in said(run)
+    assert said(run).count('pass zz1:') == 1 and '21.2 GB needed' in said(run)
 
 
 def test_on_with_the_panoramas_made_there_is_no_lean_start(run, monkeypatch):
@@ -145,6 +157,7 @@ def test_the_pins_step_says_when_the_panoramas_are_made(run, monkeypatch, lean):
 def test_a_lean_pass_holds_the_classifier_until_the_panoramas_are_made(tmp_path, monkeypatch):
     h, log, _, threads = lanes(tmp_path, monkeypatch, after=str(tmp_path / 'ship'))
     h.lean, h.full, h.grown = 3, str(tmp_path / 'panos'), False
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 40.0)
     for t in threads:
         t.daemon = True
         t.start()
@@ -171,47 +184,59 @@ def test_only_a_lean_pass_tells_the_detector(tmp_path, monkeypatch):
     assert not lean.full_size()
 
 
+@pytest.mark.parametrize(
+    'free, pinned, starts',
+    [(6.6, False, False), (6.7, False, True), (4.4, True, False), (4.5, True, True)],
+)
+def test_the_classifier_waits_for_memory(tmp_path, monkeypatch, free, pinned, starts):
+    monkeypatch.setattr(half, 'S2', str(tmp_path))
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free)
+    ship = tmp_path / 'ship'
+    h = half.Half('t', 0, 8999, 12, 300, after=str(ship), lean=4, full=str(tmp_path / 'panos'))
+    h.say = lambda msg: None
+    h.detector_p = SimpleNamespace(poll=lambda: None)
+    (ship if pinned else tmp_path / 'panos').touch()
+    assert h.full_size() is starts
+    h.detector_p = SimpleNamespace(poll=lambda: 0)  # ended: nothing more will be given back
+    assert h.full_size()
+
+
 # ---------------------------------------------------------------- the detector
 
 
 class Pool:
-    """An mp.Pool that runs a task when it is asked for, and notes the most it had at once."""
+    """A process pool that finishes a task shortly after it is given, and counts them."""
 
-    def __init__(self, made, n, **kw):
+    def __init__(self, made, n):
         self.n, self.given = n, 0
         made.append(self)
 
-    def apply_async(self, fn, args):
+    def submit(self, fn, arg):
         self.given += 1
-        done = threading.Event()
+        done = Future()
+        threading.Timer(0.05, done.set_result, (arg,)).start()
+        return done
 
-        def later():
-            time.sleep(0.05)
-            done.set()
-
-        threading.Thread(target=later, daemon=True).start()
-        return SimpleNamespace(ready=done.is_set, get=lambda: args[0])
-
-    def terminate(self):
+    def shutdown(self, **kw):
         pass
 
-    def join(self):
-        pass
+
+def fake_results(made, tasks, procs, flag):
+    return detect_candidates.detector_results(
+        range(tasks),
+        procs,
+        {},
+        2,
+        [str(flag)],
+        pool=lambda n: Pool(made, n),
+        room=lambda missing: missing,
+        poll_s=0.01,
+    )
 
 
 def test_a_lean_detector_runs_every_task_and_goes_up_when_told(tmp_path):
     made, got, flag = [], [], tmp_path / 'panos'
-    results = detect_candidates.lean_results(
-        range(20),
-        2,
-        5,
-        [str(flag)],
-        {},
-        pool=lambda n, **kw: Pool(made, n),
-        room=lambda missing: missing,
-        poll_s=0.01,
-    )
-    for r in results:
+    for r in fake_results(made, 20, 5, flag):
         got.append(r)
         if len(got) == 4:
             assert [p.n for p in made] == [2]
@@ -220,8 +245,16 @@ def test_a_lean_detector_runs_every_task_and_goes_up_when_told(tmp_path):
     assert [p.n for p in made] == [2, 3] and made[1].given > 0
 
 
+def test_no_process_is_added_for_tasks_that_are_not_there(tmp_path):
+    made, flag = [], tmp_path / 'panos'
+    flag.touch()
+    assert sorted(fake_results(made, 3, 12, flag)) == [0, 1, 2]
+    assert [p.n for p in made] == [2, 1]
+
+
 def test_it_adds_only_what_there_is_commit_for():
     assert detect_candidates.grow_by(9, lambda: 40.0) == 9
-    assert detect_candidates.grow_by(9, lambda: 7.3) == 3  # 7.3 - 2.5 kept - 2.0 classifier
-    assert detect_candidates.grow_by(9, lambda: 3.0) == 0
+    # 9.5 free - 2.5 kept - 2.0 classifier - 2.2 pin calibration = 2.8 GB: three of 0.9
+    assert detect_candidates.grow_by(9, lambda: 9.5) == 3
+    assert detect_candidates.grow_by(9, lambda: 7.0) == 0
     assert detect_candidates.grow_by(9, lambda: None) == 9

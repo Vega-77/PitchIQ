@@ -199,18 +199,18 @@ START_KEEP_GB = 2.5
 PASS_WORKERS = 12
 WORKER_COMMIT_GB = 0.9
 CLASSIFY_COMMIT_GB = 2.0
-# Under this many the pass waits as it would without the switch. With n of 12 processes for the
-# ~40 min of the panoramas and the camera, the saving falls with n; at 3 the estimate is at the
-# 15 min under which it is not worth having (not measured).
-LEAN_MIN_WORKERS = 3
+PINCAL_COMMIT_GB = 2.2  # the pin calibration, which starts as the pass goes up (procs.csv)
+# Under this many the pass waits as it would without the switch: beside the panoramas fewer
+# save less than the 15 min that make it worth having (a model from the eb1 rates, not measured).
+LEAN_MIN_WORKERS = 5
 
 
 def early_lean(full: int, free_commit=None) -> tuple[tuple[int, int] | None, str]:
     """((detector processes beside the panoramas, detector processes after them), why) for a
     lean early pass on the commit free now, at most `full` each; (None, why) when there is not
     room for LEAN_MIN_WORKERS beside a panorama, or free commit cannot be read. The first
-    count leaves room for the panorama and START_KEEP_GB; the second for the whole pass and
-    START_KEEP_GB, since the panorama's commit is given back by then."""
+    count leaves room for the panorama and START_KEEP_GB; the second for the whole pass, the
+    pin calibration and START_KEEP_GB, since the panorama's commit is given back by then."""
     commit = free_commit() if free_commit else free_commit_gb()
     if commit is None:
         return None, 'free commit not readable'
@@ -228,7 +228,8 @@ def early_lean(full: int, free_commit=None) -> tuple[tuple[int, int] | None, str
             f'{commit:.1f} GB of commit free, {need:.1f} GB needed even with {least} detector '
             'processes beside a panorama'
         )
-    return (now, max(now, most(commit - whole))), f'{commit:.1f} GB of commit free'
+    after = max(now, most(commit - whole - PINCAL_COMMIT_GB))
+    return (now, after), f'{commit:.1f} GB of commit free'
 
 
 def early_pass_room(pano: bool, free_commit=None, chain: bool = False) -> tuple[bool, str]:

@@ -48,8 +48,10 @@ import multiprocessing as mp
 import os
 import sys
 import time
+from concurrent import futures
+from concurrent.futures.process import BrokenProcessPool
 
-from . import config
+from . import config, watched
 
 S2 = os.path.dirname(os.path.abspath(__file__))
 FLUSH = 250  # anchors between part files
@@ -67,16 +69,17 @@ RANKER = os.environ.get(
 )  # PIQ_RANKER: an experiment's ranker (ball push)
 
 
-def one_blas_pool(procs, **kw):
-    """mp.Pool(procs, **kw) whose workers start with one BLAS thread each; this process keeps
-    its own. worker() sets the same, but too late for numpy: a spawned worker re-imports
-    this module, and `import pitchiq` loads numpy first. OpenBLAS sizes its buffers as it
-    loads, and for this PC's 28 threads that cost each worker 0.7 GB of commit it never used
-    (1.65 GB a worker, 0.75 GB in use; measured 23 Nov 2026, session step 3.17)."""
+@contextlib.contextmanager
+def one_blas():
+    """Processes started in here begin with one BLAS thread each; this one keeps its own.
+    worker() sets the same, but too late for numpy: a spawned worker re-imports this module,
+    and `import pitchiq` loads numpy first. OpenBLAS sizes its buffers as it loads, and for
+    this PC's 28 threads that cost each worker 0.7 GB of commit it never used (1.65 GB a
+    worker, 0.75 GB in use; measured 23 Nov 2026, session step 3.17)."""
     old = {k: os.environ.get(k) for k in ONE_BLAS}
     os.environ.update(dict.fromkeys(ONE_BLAS, '1'))
-    try:  # the workers start here, with the environment as it is now
-        return mp.Pool(procs, **kw)
+    try:
+        yield
     finally:
         for k, v in old.items():
             if v is None:
@@ -90,57 +93,79 @@ GROW_POLL_S = 30  # how often a lean pool looks for room again
 
 def grow_by(missing, free_commit=None):
     """How many of `missing` processes to add to a lean pool now: all there is commit for,
-    with the classifier's share (it starts at the same moment) and the kept GB left free."""
+    with the classifier's share (it starts at the same moment), the pin calibration's (it
+    starts seconds later) and the kept GB left free."""
     from ..cli import preflight
 
     free = free_commit() if free_commit else preflight.free_commit_gb()
     if free is None:
         return missing
     spare = free - preflight.START_KEEP_GB - preflight.CLASSIFY_COMMIT_GB
+    spare -= preflight.PINCAL_COMMIT_GB
     return max(0, min(missing, int((spare + 1e-6) // preflight.WORKER_COMMIT_GB)))
 
 
-def lean_results(todo, lean, procs, full_files, pool_args, pool=None, room=grow_by, poll_s=1.0):
-    """pool.imap_unordered(worker, todo) that starts with `lean` processes and, once one of
-    `full_files` exists, adds pools up to `procs` as `room` allows. A pool is given only as
-    many tasks as it has processes, so an added one has work at once."""
-    pool = pool or one_blas_pool
-    todo, running, pools = list(todo), [], []  # running: (pool number, async result)
+def detector_results(
+    todo,
+    procs,
+    pool_args,
+    lean=None,
+    full_files=(),
+    server=None,
+    pool=watched.new,
+    room=grow_by,
+    poll_s=1.0,
+    fn=None,
+):
+    """worker(t) for every task in `todo`, in the order they finish, on `procs` processes.
+
+    With `lean` it starts with that many and, once one of `full_files` exists, adds pools up
+    to `procs` as `room` allows. A pool is given only as many tasks as it has processes, so
+    an added one has work at once. Raises watched.WorkerDied if a worker dies or cannot
+    start, or the `server` process they all wait on ends.
+    """
+    fn = fn or worker
+    todo, running, pools = list(todo), [], []  # running: (pool number, future)
 
     def add(n):
         pools.append((pool(n, **pool_args), n))
 
     try:
-        add(lean)
+        add(min(lean or procs, procs))
         next_look = 0.0
         while todo or running:
             have = sum(n for _, n in pools)
             if (
-                have < procs
+                todo
+                and have < procs
                 and time.monotonic() >= next_look
                 and any(os.path.exists(f) for f in full_files)
             ):
                 next_look = time.monotonic() + GROW_POLL_S
-                n = room(procs - have)
-                if n:
+                waiting = len(todo) - (have - len(running))  # with no process free for them
+                n = min(room(procs - have), waiting)
+                if n > 0:
                     add(n)
                     print('  %d processes now (%d added)' % (have + n, n), flush=True)
             for i, (p, n) in enumerate(pools):
                 busy = sum(j == i for j, _ in running)
                 while todo and busy < n:
-                    running.append((i, p.apply_async(worker, (todo.pop(0),))))
+                    with one_blas():  # submit is what starts a process
+                        running.append((i, p.submit(fn, todo.pop(0))))
                     busy += 1
-            ready = [x for x in running if x[1].ready()]
-            running = [x for x in running if x not in ready]
-            for _, res in ready:
-                yield res.get()
-            if not ready:
-                time.sleep(poll_s)
+            if server is not None and not server.is_alive():
+                raise watched.WorkerDied('the shared matcher process ended')
+            ready, _ = futures.wait(
+                [f for _, f in running], timeout=poll_s, return_when=futures.FIRST_COMPLETED
+            )
+            running = [x for x in running if x[1] not in ready]
+            for f in ready:
+                yield f.result()
+    except BrokenProcessPool:
+        raise watched.WorkerDied(watched.DIED) from None
     finally:
         for p, _ in pools:
-            p.terminate()
-        for p, _ in pools:
-            p.join()
+            watched.end(p)
 
 
 def worker(args):
@@ -516,34 +541,40 @@ def main():
         else:
             pool_args = {}
         lean = int(os.environ.get('DRUN_LEAN') or 0)
-        with contextlib.ExitStack() as stack:
-            if 0 < lean < procs:
-                full = os.environ.get('DRUN_FULL', '').split(os.pathsep)
-                print('  %d processes until %s' % (lean, ' or '.join(full)), flush=True)
-                results = lean_results(todo, lean, procs, full, pool_args)
-                stack.callback(results.close)
-            else:
-                pool = stack.enter_context(one_blas_pool(procs, **pool_args))
-                results = pool.imap_unordered(worker, todo)
-            for r in results:
-                ct = r['tag']
-                got_c[ct].append(r)
-                left[ct] -= 1
-                print(
-                    '  %s worker %2d  %d anchors  %6.1fs  %5.2f fps'
-                    % (
-                        ct,
-                        r['wid'],
-                        r['done'],
-                        r['secs'],
-                        r['done'] / r['secs'] if r['secs'] else 0.0,
-                    ),
-                    flush=True,
-                )
-                if not left[ct]:
-                    save_chunk(ct, got_c[ct])
-                    res.extend(got_c[ct])
-                    print('  chunk %s done  [%.0f s]' % (ct, time.time() - t0), flush=True)
+        lean = lean if 0 < lean < procs else None
+        full = os.environ.get('DRUN_FULL', '').split(os.pathsep) if lean else []
+        if lean:
+            print('  %d processes until %s' % (lean, ' or '.join(full)), flush=True)
+        results = detector_results(
+            todo, procs, pool_args, lean, full, server=server if SHARED else None
+        )
+        try:
+            with contextlib.closing(results):
+                for r in results:
+                    ct = r['tag']
+                    got_c[ct].append(r)
+                    left[ct] -= 1
+                    print(
+                        '  %s worker %2d  %d anchors  %6.1fs  %5.2f fps'
+                        % (
+                            ct,
+                            r['wid'],
+                            r['done'],
+                            r['secs'],
+                            r['done'] / r['secs'] if r['secs'] else 0.0,
+                        ),
+                        flush=True,
+                    )
+                    if not left[ct]:
+                        save_chunk(ct, got_c[ct])
+                        res.extend(got_c[ct])
+                        print('  chunk %s done  [%.0f s]' % (ct, time.time() - t0), flush=True)
+        except watched.WorkerDied as e:
+            print('DETECTOR STOPPED: %s; finished chunks are kept for the next try' % e, flush=True)
+            if SHARED:  # it may be gone, or stuck on a message a dead worker half wrote
+                server.terminate()
+                req.cancel_join_thread()
+            sys.exit(1)
         if SHARED:
             shared_matcher.stop(server, req)
     wall = max(time.time() - t0, 1e-9)

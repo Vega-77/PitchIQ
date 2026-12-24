@@ -178,6 +178,8 @@ class Half:
         self.after = after
         self.lean, self.full = lean, full
         self.grown = lean is None  # full_size has said yes
+        self.short = False  # it has said the classifier waits for memory
+        self.detector_p = None  # the detector, once main has started it
         self.ready = False  # camera_ready has said yes
         self.dir = os.path.join(S2, 'half', tag)
         os.makedirs(self.dir, exist_ok=True)
@@ -302,11 +304,34 @@ class Half:
 
     def full_size(self):
         """Whether the pass may run everything: at once unless it started lean, else once one
-        of full_files exists."""
+        of full_files exists and there is commit for the classifier."""
         if not self.grown and any(os.path.exists(f) for f in self.full_files()):
-            self.grown = True
-            self.say('the panoramas are made: the classifier starts, the detector goes up')
+            if self.classifier_room():
+                self.grown = True
+                self.say('the panoramas are made: the classifier starts, the detector goes up')
         return self.grown
+
+    def classifier_room(self):
+        """Whether there is commit for the classifier beside the kept GB, and, until the
+        camera is ready (--after), for the pin calibration that may be about to start. Once
+        the detector has ended nothing more will be given back, so it starts in any case."""
+        from pitchiq.cli import preflight
+
+        if self.detector_p is not None and self.detector_p.poll() is not None:
+            return True
+        need = preflight.CLASSIFY_COMMIT_GB + preflight.START_KEEP_GB
+        if self.after and not os.path.exists(self.after):
+            need += preflight.PINCAL_COMMIT_GB
+        free = preflight.free_commit_gb()
+        if free is None or free >= need:
+            return True
+        if not self.short:
+            self.short = True
+            self.say(
+                'the classifier waits for memory: %.1f GB of commit free, %.1f needed'
+                % (free, need)
+            )
+        return False
 
     # ---- piece stages -----------------------------------------------------------------
 
@@ -598,6 +623,7 @@ class Half:
             + (', %d of them until %s' % (self.lean, self.full) if self.lean else '')
         )
         dlog = open(os.path.join(self.dir, 'drun.log'), 'a', encoding='utf-8')
+        dstart = dlog.tell()  # where this run's lines begin
         detector_p = subprocess.Popen(
             [
                 PY,
@@ -621,6 +647,7 @@ class Half:
             t.start()
         with self.lock:
             self.procs.add(detector_p)
+        self.detector_p = detector_p
         killed = False
         while any(t.is_alive() for t in threads):
             time.sleep(5)
@@ -628,6 +655,7 @@ class Half:
                 self.err = RuntimeError(
                     'detect_candidates.py exited with %d (half/%s/drun.log)'
                     % (detector_p.returncode, self.tag)
+                    + detector_said(os.path.join(self.dir, 'drun.log'), dstart)
                 )
             if self.err is not None and not killed:
                 self.kill_all()  # the other thread may be blocked in a child
@@ -650,6 +678,14 @@ class Half:
         self.say('detector done')
         self.stitch()
         self.say('HALF DONE')
+
+
+def detector_said(path, start):
+    """The line a detector that stopped itself left in its log after byte `start`, or ''."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        f.seek(start)
+        said = [x.strip() for x in f if x.startswith('DETECTOR STOPPED')]
+    return ': ' + said[-1] if said else ''
 
 
 def main():
