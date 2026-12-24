@@ -29,12 +29,14 @@ export function hasTagLog(log) {
 }
 
 /**
- * The score the coach's screens show for one match: the tags where there are any, else the
- * score stored when its reports went out, else null.
+ * The score the coach's screens show for one match: the tags where there are any, else a score
+ * the match holds, else null. The 0-0 a match is set up with is not one until its reports have
+ * gone out.
  */
 export function shownScore(match, counts, log) {
     if (hasTagLog(log)) return { us: counts?.us?.goal ?? 0, them: counts?.them?.goal ?? 0 };
-    return match?.finalized ? matchScore(match) : null;
+    const stored = matchScore(match);
+    return stored && (match.finalized || stored.us + stored.them > 0) ? stored : null;
 }
 
 /** A match the tablet started and never ended: its status is stuck in a half or the break. */

@@ -24,7 +24,11 @@ test('the coach sees the tags, else the stored score of a published match, else 
     const stored = { finalized: true, status: 'full_time', scoreUs: 3, scoreThem: 2 };
     assert.deepEqual(report.shownScore(stored, counts, [PERIOD]), { us: 1, them: 0 });
     assert.deepEqual(report.shownScore(stored, counts, []), { us: 3, them: 2 });
-    assert.equal(report.shownScore({ ...stored, finalized: false }, counts, []), null);
+    assert.deepEqual(report.shownScore({ ...stored, finalized: false }, counts, []),
+        { us: 3, them: 2 });
+    assert.equal(report.shownScore(
+        { finalized: false, status: 'first_half', scoreUs: 0, scoreThem: 0 }, counts, [],
+    ), null);
     assert.equal(report.shownScore(
         { finalized: true, status: 'scheduled', scoreUs: 0, scoreThem: 0 }, counts, [],
     ), null);
