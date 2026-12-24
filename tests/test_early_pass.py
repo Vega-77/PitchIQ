@@ -463,3 +463,62 @@ def test_a_publishing_run_asks_the_site_even_with_pins_saved(run, pins_step, tmp
     run.a.no_publish = False
     pm.step_pins(run, FRAMES)
     assert calls == [1]
+
+
+# ---------------------------------------------------------------- room before a retry
+
+
+def failed_first_half(run, done, monkeypatch, free, second_running=True):
+    """step_pass with zz1's early pass failed (its shipped chain all it had left), beside zz2's,
+    on a clock that moves only when the run sleeps. Returns what happened, in order."""
+    now = [0.0]
+    seen = []
+    monkeypatch.setattr(time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(time, 'sleep', lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free(now[0]))
+    monkeypatch.setattr(pm, 'normal_priority', lambda pid: None)
+    mark = pm.TRACK / 'half' / 'zz1'
+    mark.mkdir(parents=True)
+    (mark / 'log.txt').touch()
+    (mark / 'early.done').touch()
+    (run.logs / 'pass_zz1.log').write_text('Traceback: boom\n', encoding='utf-8')
+    run.early['zz1'] = started('pass_zz1')
+    run.early['zz2'] = started('pass_zz2', rc=None if second_running else 0)
+
+    def follow(s):
+        done.add(s.name[-3:])
+        if s.name == 'pass_zz1':
+            done.discard('zz1')
+            return 1
+        return 0
+
+    def launch(name, args):
+        seen.append((name, now[0]))
+        done.add(name[-3:])
+        return 0
+
+    run.follow, run.launch = follow, launch
+    pm.step_pass(run)
+    return seen
+
+
+def test_a_retry_beside_another_pass_waits_for_room(run, done, monkeypatch):
+    seen = failed_first_half(run, done, monkeypatch, lambda t: 4.0 if t < 90 else 30.0)
+    assert seen == [('pass_zz1', 90.0)]
+    log = run_log(run)
+    assert 'pass zz1: waiting for 7.0 GB of free commit to start its second try' in log
+    assert 'pass zz1: room came after 1.5 min (30.0 GB free)' in log
+
+
+def test_a_retry_without_room_goes_on_after_the_longest_wait(run, done, monkeypatch):
+    seen = failed_first_half(run, done, monkeypatch, lambda t: 4.0)
+    assert seen == [('pass_zz1', preflight.PASS_WAIT_S)]
+    assert 'WARNING pass zz1: starting its second try after 15 min with 4.0 GB' in run_log(run)
+
+
+@pytest.mark.parametrize('why', ['room enough', 'nothing beside'])
+def test_a_retry_waits_for_nothing_otherwise(run, done, monkeypatch, why):
+    free = 30.0 if why == 'room enough' else 4.0
+    seen = failed_first_half(run, done, monkeypatch, lambda t: free, why == 'room enough')
+    assert seen == [('pass_zz1', 0.0)]
+    assert 'waiting for' not in run_log(run)

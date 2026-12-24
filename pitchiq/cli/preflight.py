@@ -174,6 +174,9 @@ PANO_COMMIT_GB = 7.0
 # an estimate: its two lanes (half.LANES) each in a flight search of 16 processes, at the 3D's
 # measured 0.3 GB + 0.15 GB a process (ball17.FS_BASE_GB, FS_WORKER_GB; s4-3/balltest, eb1).
 CHAIN_COMMIT_GB = 5.5
+# The longest a pass's second try, or the first half's shipped chain, waits for that room before
+# it goes on anyway (a run nobody watches must not hang): as a map's retry waits.
+PASS_WAIT_S = 900.0
 # Kept free for the rest of the PC: the ball step's figure (POOL_KEEP_GB below), thin, since
 # OneDrive alone has grown by several GB within an hour.
 START_KEEP_GB = 1.5
@@ -408,19 +411,20 @@ def ball_left(fallback_gb: float, read=None) -> tuple[float, float]:
     return max(0.0, BALL_RAM_PEAK_GB - ram_held), max(0.0, BALL_COMMIT_PEAK_GB - commit_held)
 
 
-def wait_for_map_room(
+def wait_for_room(
     say,
     wait_s: float,
-    n: int = 1,
+    need_gb: float,
+    label: str,
+    what: str,
     free_commit=None,
     sleep=None,
     clock=None,
     poll_s: float = MAP_POLL_S,
-    need_gb: float = MAP_WAIT_FREE_GB,
 ) -> bool:
-    """Before `n` map workers start: wait, checking every `poll_s`, until free commit is at least
+    """Before `what` starts: wait, checking every `poll_s`, until free commit is at least
     `need_gb`, at most `wait_s`, then say so and go on. True if the room came. An unreadable free
-    commit means no wait. The ball's reserve is not part of it (see MAP_WAIT_FREE_GB)."""
+    commit means no wait. `label` heads each line it says."""
     import time
 
     sleep, clock = sleep or time.sleep, clock or time.monotonic
@@ -429,22 +433,30 @@ def wait_for_map_room(
     if free is None or free >= need_gb:
         return True
     say(
-        f'map: waiting for {need_gb:.1f} GB of free commit to start {n} process'
-        f'{"" if n == 1 else "es"}, {free:.1f} GB now (checking every {poll_s:.0f} s, '
-        f'up to {wait_s / 60:.0f} min)'
+        f'{label}: waiting for {need_gb:.1f} GB of free commit to start {what}, {free:.1f} GB now '
+        f'(checking every {poll_s:.0f} s, up to {wait_s / 60:.0f} min)'
     )
     t0 = clock()
     while clock() - t0 < wait_s:
         sleep(poll_s)
         free = read()
         if free is None or free >= need_gb:
-            say(f'map: room came after {(clock() - t0) / 60:.1f} min ({free:.1f} GB free)')
+            say(f'{label}: room came after {(clock() - t0) / 60:.1f} min ({free:.1f} GB free)')
             return True
     say(
-        f'WARNING map: starting {n} process{"" if n == 1 else "es"} after {wait_s / 60:.0f} min '
-        f'with {free:.1f} GB of free commit, {need_gb:.1f} GB wanted: it may run out of memory'
+        f'WARNING {label}: starting {what} after {wait_s / 60:.0f} min with {free:.1f} GB of free '
+        f'commit, {need_gb:.1f} GB wanted: it may run out of memory'
     )
     return False
+
+
+def wait_for_map_room(
+    say, wait_s: float, n: int = 1, need_gb: float = MAP_WAIT_FREE_GB, **kw
+) -> bool:
+    """wait_for_room before `n` map workers start. The ball's reserve is not part of it (see
+    MAP_WAIT_FREE_GB)."""
+    what = f'{n} process{"" if n == 1 else "es"}'
+    return wait_for_room(say, wait_s, need_gb, 'map', what, **kw)
 
 
 # The ends of a log that mean a step ran out of memory, not that it is wrong.

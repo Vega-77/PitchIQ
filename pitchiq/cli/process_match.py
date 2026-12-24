@@ -1327,6 +1327,20 @@ def passed(tag: str) -> bool:
     return done and cam and (DETS / f'{tag}_dets.npz').exists()
 
 
+def room_for_retry(r: Run, t: str) -> None:
+    """Before half t's failed pass is tried again beside another pass: wait for the commit it
+    still needs, at most preflight.PASS_WAIT_S, as a map's retry does."""
+    from pitchiq.cli import preflight
+
+    with r.early_lock:
+        beside = any(u != t and s.proc.poll() is None for u, s in r.early.items())
+    if not beside:
+        return
+    left = preflight.pass_need_gb(TRACK / 'half' / t)
+    need = (preflight.PASS_COMMIT_GB if left is None else left) + preflight.START_KEEP_GB
+    preflight.wait_for_room(r.say, preflight.PASS_WAIT_S, need, f'pass {t}', 'its second try')
+
+
 def step_pass(r: Run) -> None:
     """Each half's pass: followed if it started early (start_early), else run now. An early
     pass that failed is retried like any step (it resumes from its marks)."""
@@ -1346,7 +1360,10 @@ def step_pass(r: Run) -> None:
                     rc = 1  # it said nothing wrong but did not finish: try again
             if rc != 0:  # not started early, or failed
                 stamp_pass(t)
-                r.py(f'pass_{t}', 'pitchiq.balltrack.half', t, lo, hi, fewer=fewer_pass, first=rc)
+                r.py(
+                    f'pass_{t}', 'pitchiq.balltrack.half', t, lo, hi, fewer=fewer_pass, first=rc,
+                    wait=lambda again, t=t: room_for_retry(r, t),
+                )  # fmt: skip
             if not passed(t):
                 raise Stop(
                     f'the pass of {t} ended without HALF DONE ({TRACK / "half" / t / "log.txt"})'
