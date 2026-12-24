@@ -7,15 +7,15 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=184';
-import { EVENT_TYPES } from './events.js?v=184';
+import { db } from './firebase-init.js?v=185';
+import { EVENT_TYPES } from './events.js?v=185';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
     matchScore,
-} from './report.js?v=184';
+} from './report.js?v=185';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
