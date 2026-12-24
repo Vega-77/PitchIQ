@@ -56,8 +56,12 @@ function millis(t) {
  *   'pins'      the run waits for the coach's pitch pins
  *   'stopped'   the run stopped; it resumes from that step when restarted
  *   'done'      the stats on the page come from the video
+ *
+ * `hasStats`: the match already has the video's stats. A match whose stats were published by
+ * hand, or before the card existed, has no progress document, and without this it was asked to
+ * add a video link and turn it into stats. With stats and nothing asked, it reads as done.
  */
-export function runView({ steps, request, progress, hasVideo, now = Date.now() }) {
+export function runView({ steps, request, progress, hasVideo, hasStats = false, now = Date.now() }) {
     const keys = steps.map((s) => s.key);
     const askedAt = millis(request?.requestedAt);
     const updatedAt = millis(progress?.updatedAt);
@@ -67,6 +71,7 @@ export function runView({ steps, request, progress, hasVideo, now = Date.now() }
 
     if (!p) {
         if (request) return { phase: 'requested', askedAt, ours: request.ours };
+        if (hasStats) return { phase: 'done', percent: 100, finishedAt: null, list: [] };
         return { phase: hasVideo ? 'offer' : 'novideo', estimate: estimate(steps) };
     }
 

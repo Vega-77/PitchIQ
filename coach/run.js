@@ -69,6 +69,8 @@ function draw() {
         request: last.request,
         progress: last.progress,
         hasVideo: !!state.match?.videoUrl,
+        // Stats already on the page: nothing here is left to ask for.
+        hasStats: !!state.match?.cv,
     });
     const was = last.phase;
     last.phase = v.phase;

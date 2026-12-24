@@ -26,6 +26,19 @@ test('before a run: the estimate and when the pins are asked for', () => {
     assert.equal(runView({ steps, request: null, progress: null, hasVideo: false }).phase, 'novideo');
 });
 
+test('a match that already has stats is not asked for a video or a run', () => {
+    // Published by hand or before the card existed: no request and no progress document.
+    for (const hasVideo of [false, true]) {
+        const v = runView({ steps, request: null, progress: null, hasVideo, hasStats: true });
+        assert.equal(v.phase, 'done');
+        assert.equal(v.finishedAt, null);
+    }
+    // Still true to the old callers, and a new request on such a match still shows as asked for.
+    assert.equal(runView({ steps, request: null, progress: null, hasVideo: false }).phase, 'novideo');
+    const again = runView({ steps, request: { ours: 'lighter' }, progress: null, hasStats: true });
+    assert.equal(again.phase, 'requested');
+});
+
 test('asked for and not started yet', () => {
     const v = runView({ steps, request: { ours: 'darker', requestedAt: NOW - 5 * MIN }, progress: null });
     assert.equal(v.phase, 'requested');
