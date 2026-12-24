@@ -186,9 +186,10 @@ CHAIN_LEFT_COMMIT_GB = 9.0
 PASS_WAIT_S = 900.0
 # Kept free for the rest of the PC. In that run, with nobody at the PC, free commit plus what the
 # run's processes held fell by up to 1.8 GB within a minute and 2.5 GB within an hour
-# (logs/samples.csv, to 09:30), more than the 1.5 GB the ball step's pools keep (POOL_KEEP_GB, unchanged);
-# OneDrive has also grown by several GB within an hour. Too little costs a crash, too much only
-# time. (The two stopped attempts that morning, timing24/logs, went down to 0.8 GB free.)
+# (logs/samples.csv, the whole run, 05:10 to 09:44), more than the 1.5 GB the ball step's pools
+# keep (POOL_KEEP_GB, unchanged); OneDrive has also grown by several GB within an hour. Too little
+# costs a crash, too much only time. (The two stopped attempts that morning, timing24/logs, went
+# down to 0.8 GB free.)
 START_KEEP_GB = 2.5
 
 
