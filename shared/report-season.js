@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, count, passRate } from './report-format.js?v=184';
+import { num, count, passRate, matchScore, reportTagged } from './report-format.js?v=184';
 import { knownMinutes } from './report-clock.js?v=184';
 import { distanceShown } from './report-bar.js?v=184';
 import { positionOf } from './report-positions.js?v=184';
@@ -51,6 +51,11 @@ export function seasonGroups(reports, totals, options = {}) {
     const t = totals || {};
     const involvements = (r) => (r?.goals || 0) + (r?.assists || 0);
 
+    // Matches nobody tagged have no goals or fouls to add up. `tagged` is absent from a
+    // hand-built total, which is then taken as tagged throughout.
+    const none = t.tagged === 0 && t.matches > 0;
+    const heard = (value) => (none ? '—' : value ?? 0);
+
     const tagged = [
         { value: t.matches ?? 0, label: 'Matches' },
         {
@@ -60,17 +65,17 @@ export function seasonGroups(reports, totals, options = {}) {
             label: 'Minutes played',
             tone: t.minutesUnknown ? 'is-muted' : '',
         },
-        { value: t.goals ?? 0, label: 'Goals', tone: t.goals ? 'is-good' : 'is-muted' },
-        { value: t.assists ?? 0, label: 'Assists', tone: t.assists ? 'is-good' : 'is-muted' },
+        { value: heard(t.goals), label: 'Goals', tone: t.goals ? 'is-good' : 'is-muted' },
+        { value: heard(t.assists), label: 'Assists', tone: t.assists ? 'is-good' : 'is-muted' },
     ];
 
     // Both discipline figures, and always both. A foul count that only appears
     // when somebody has fouled would make an empty column read as a clean
     // record on one screen and as a missing feature on the next.
-    tagged.push({ value: t.fouls ?? 0, label: 'Fouls', tone: 'is-muted' });
+    tagged.push({ value: heard(t.fouls), label: 'Fouls', tone: 'is-muted' });
 
     const cards = (t.yellowCards || 0) + (t.redCards || 0);
-    tagged.push({ value: cards, label: 'Cards', tone: cards ? 'is-warn' : 'is-muted' });
+    tagged.push({ value: heard(cards), label: 'Cards', tone: cards ? 'is-warn' : 'is-muted' });
 
     // The figure that survives uneven minutes, which is exactly the comparison
     // between a starter and a squad player. Below 45 minutes the denominator is
@@ -108,7 +113,7 @@ export function seasonGroups(reports, totals, options = {}) {
     const groups = [{
         id: 'tagged',
         title: 'The season',
-        note: 'Tagged during the match.',
+        note: untaggedNote(t) || 'Tagged during the match.',
         rows: tagged,
     }];
 
@@ -225,6 +230,8 @@ const followed = (r) => Object.values(CV_HAVE).some((f) => had(f(r)))
 export function seasonTotals(reports) {
     return reports.reduce((acc, r) => ({
         matches: acc.matches + 1,
+        // How many of them anybody tagged: with none, goals and fouls are not known.
+        tagged: acc.tagged + (reportTagged(r) ? 1 : 0),
 
         // Only the matches whose minutes are a measurement. A season total is
         // divided into for a per-90, and folding a placeholder zero into the
@@ -283,7 +290,7 @@ export function seasonTotals(reports) {
             acc.cvTopAcceleration, r.cvTopAcceleration || 0,
         ),
     }), {
-        matches: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
+        matches: 0, tagged: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
         yellowCards: 0, redCards: 0, fouls: 0,
         cvMatches: 0, filmedMatches: 0, matchesWith: Object.fromEntries(Object.keys(CV_HAVE).map((key) => [key, 0])),
         cvTouches: 0, cvPassesAttempted: 0, cvPassesCompleted: 0,
@@ -306,11 +313,36 @@ export function seasonTotals(reports) {
 // on, and a job that appears when it should not — or worse, does not appear
 // when it should — is the kind of thing a browser check would never catch.
 
+/** What to say beside a record that leaves published matches out, or null when none are. */
+export function unscoredNote(summary) {
+    const n = summary?.unscored ?? 0;
+    if (!n) return null;
+    return n === 1
+        ? '1 published match has no score, because nobody tagged it. It is not in the record.'
+        : `${n} published matches have no score, because nobody tagged them. `
+          + 'They are not in the record.';
+}
+
+/**
+ * What to say about a season's goals and fouls when some or all of its matches were not
+ * tagged, or null when every one of them was.
+ */
+export function untaggedNote(totals) {
+    const matches = totals?.matches ?? 0;
+    const tagged = totals?.tagged ?? matches;
+    if (tagged >= matches) return null;
+    return tagged === 0
+        ? 'Nobody tagged these matches, so goals, assists, fouls and cards are not known.'
+        : `Goals, assists, fouls and cards come from the ${tagged} of ${matches} matches `
+          + 'that were tagged.';
+}
+
 /** A finalized match, read as a result. Null when it was never played. */
 function resultOf(match) {
     if (!match?.finalized) return null;
-    const us = num(match.scoreUs) ?? 0;
-    const them = num(match.scoreThem) ?? 0;
+    const score = matchScore(match);
+    if (!score) return null;
+    const { us, them } = score;
     if (us > them) return 'W';
     if (us < them) return 'L';
     return 'D';
@@ -327,7 +359,7 @@ function resultOf(match) {
  * this takes from the front and reverses.
  */
 export function formGuide(matches, limit = 5) {
-    const played = (matches || []).filter((m) => m?.finalized);
+    const played = (matches || []).filter((m) => m?.finalized && matchScore(m));
     return played
         .slice(0, Math.max(0, limit))
         .map((match) => ({

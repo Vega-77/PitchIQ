@@ -621,7 +621,10 @@ function playerTableRow(player, fullMinutes) {
 
     // Tagged columns first, then the video ones, so the trustworthy numbers are
     // the ones a coach reads without scrolling sideways on a phone.
-    const tagged = [player.minutesPlayed, player.goals, player.assists, player.fouls];
+    // With nothing tagged, nought goals and fouls is not something anybody saw.
+    const heard = (state.log || []).length > 0;
+    const tagged = [player.minutesPlayed, ...[player.goals, player.assists, player.fouls]
+        .map((value) => (heard ? value : null))];
     const rate = metresPerMinute(player.cvDistanceM, player.cvMinutesTracked);
     const derived = [
         player.cvTouches, player.cvPassesCompleted, player.cvTackles,

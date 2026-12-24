@@ -65,8 +65,9 @@ export {
     coverageVerdict, positionalPlay,
 } from './report-positions.js?v=184';
 
+export { matchScore, reportScore, reportTagged } from './report-format.js?v=184';
 export {
-    FULL_MATCH_MIN, seasonGroups, seasonTotals, formGuide, daysBetween, nextFixture, whenLabel, seasonJobs,
+    FULL_MATCH_MIN, seasonGroups, seasonTotals, formGuide, untaggedNote, unscoredNote, daysBetween, nextFixture, whenLabel, seasonJobs,
     seasonMoments,
 } from './report-season.js?v=184';
 

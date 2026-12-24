@@ -5,6 +5,43 @@ export const num = (value) => (
     typeof value === 'number' && Number.isFinite(value) ? value : null
 );
 
+/**
+ * A match document's score, or null when nobody entered one.
+ *
+ * A match is stored as 0-0 from the moment it is set up, and publishing one nobody tagged
+ * keeps it at 0-0, so the two noughts alone say nothing. They are a result only when a
+ * tablet ran the match (`status` has left 'scheduled') or a goal is on either side.
+ */
+export function matchScore(match) {
+    const us = num(match?.scoreUs);
+    if (us == null) return null;
+    const them = num(match?.scoreThem) ?? 0;
+    if (us + them > 0 || match.status !== 'scheduled') return { us, them };
+    return null;
+}
+
+/**
+ * Whether anybody tagged the match a player's report is about. The report carries no status,
+ * so it is read from what tagging leaves behind: a period in the timeline, or a count. A
+ * report from before either was saved is taken at its word.
+ */
+export function reportTagged(report) {
+    if (report?.timeline === undefined && report?.teamCounts === undefined) return true;
+    const some = (values) => values.some((v) => (num(v) ?? 0) > 0);
+    return (report.timeline || []).some((e) => e.type !== 'sub')
+        || some(Object.values(report.teamCounts?.us || {}))
+        || some(Object.values(report.teamCounts?.them || {}))
+        || some([report.scoreUs, report.scoreThem, report.goals, report.assists,
+            report.fouls, report.yellowCards, report.redCards]);
+}
+
+/** A player report's score, or null when nobody entered one. */
+export function reportScore(report) {
+    const us = num(report?.scoreUs);
+    if (us == null || !reportTagged(report)) return null;
+    return { us, them: num(report.scoreThem) ?? 0 };
+}
+
 export const share = (value) => (value == null ? null : `${Math.round(value * 100)}%`);
 
 // `ui.js` has a `plural`, and this module imports nothing on purpose so that

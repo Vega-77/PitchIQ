@@ -7,7 +7,7 @@ import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
 } from '../shared/season.js?v=184';
 import { renderForms } from '../shared/form-chart.js?v=184';
-import { positionLabel, FULL_MATCH_MIN, seasonGroups } from '../shared/report.js?v=184';
+import { positionLabel, FULL_MATCH_MIN, seasonGroups, reportTagged } from '../shared/report.js?v=184';
 import { CARD_COLOURS } from '../shared/events.js?v=184';
 import { mountRail } from '../shared/rail.js?v=184';
 import {
@@ -97,7 +97,7 @@ function renderPlayerRail() {
                 },
                 {
                     label: 'Goals + assists',
-                    value: totals.goals + totals.assists,
+                    value: totals.tagged === 0 ? null : totals.goals + totals.assists,
                     tone: totals.goals + totals.assists ? 'is-good' : '',
                 },
                 {
@@ -214,10 +214,11 @@ function matchReportRow(report) {
         sub.append(chip);
     }
 
+    const tagged = reportTagged(report);
     row.querySelector('.figures').append(
         figure(knownMinutes(report) ? (report.minutesPlayed ?? 0) : '—', 'min'),
-        figure(report.goals ?? 0, 'goals'),
-        figure(report.assists ?? 0, 'assists'),
+        figure(tagged ? report.goals ?? 0 : '—', 'goals'),
+        figure(tagged ? report.assists ?? 0 : '—', 'assists'),
     );
 
     return row;

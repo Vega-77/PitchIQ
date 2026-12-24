@@ -7,7 +7,7 @@ import { HOUSE_KIT, applyKit, clearKit, kitTokens } from './kit.js?v=184';
 import { startMotion } from './motion.js?v=184';
 import { listMatches, listPlayers, seasonSummary } from './db.js?v=184';
 import {
-    formGuide, nextFixture, whenLabel, seasonJobs,
+    formGuide, nextFixture, whenLabel, seasonJobs, unscoredNote,
 } from './report.js?v=184';
 import {
     byId, setText, toast, showOnly, figure, signed, plural, localDate, kitPicker,
@@ -64,11 +64,19 @@ function teamCard(team, summary, matches = []) {
     stats.className = 'figures';
     stats.append(
         figure(summary.record, 'W–D–L'),
-        figure(signed(gd), 'Goal diff', gd > 0 ? 'pos' : gd < 0 ? 'neg' : 'dim'),
+        figure(gd == null ? '—' : signed(gd), 'Goal diff',
+            gd > 0 ? 'pos' : gd < 0 ? 'neg' : 'dim'),
         figure(String(summary.played), 'Played', 'dim'),
     );
 
     body.append(stats);
+    const unscored = unscoredNote(summary);
+    if (unscored) {
+        const line = document.createElement('p');
+        line.className = 'muted';
+        line.textContent = unscored;
+        body.append(line);
+    }
 
     // The same five pills as the squad page's sidebar. A record is the season
     // summed into two numbers, and three wins and two defeats reads very

@@ -26,6 +26,7 @@ import {
     xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
     playerWobbleNote, figuresClashNote, followedNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
+    reportScore, reportTagged, untaggedNote,
 } from '../shared/report.js?v=184';
 import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
@@ -100,6 +101,8 @@ function renderSeason(reports) {
     const totals = seasonTotals(reports);
 
     setText('player-line', seasonLine(reports, totals));
+    setText('season-tagged-note', untaggedNote(totals)
+        ?? 'Everything here was tagged by your coach during the match.');
 
     const groups = new Map(
         seasonGroups(reports, totals, { second: true }).map((g) => [g.id, g]),
@@ -213,10 +216,11 @@ function renderMatches(reports) {
             sub.append(wrap);
         }
 
+        const tagged = reportTagged(report);
         row.querySelector('.figures').append(
             figure(knownMinutes(report) ? (report.minutesPlayed ?? 0) : '—', 'min'),
-            figure(report.goals ?? 0, 'goals'),
-            figure(report.assists ?? 0, 'assists'),
+            figure(tagged ? report.goals ?? 0 : '—', 'goals'),
+            figure(tagged ? report.assists ?? 0 : '—', 'assists'),
         );
 
         list.append(row);
@@ -227,8 +231,9 @@ function renderMatches(reports) {
 function renderLatest(report) {
     const card = byId('latest-match');
     if (!card) return;
+    const score = reportScore(report);
     setText('latest-title', `vs ${report.opponentName || '—'}`
-        + (report.scoreUs != null ? ` · ${report.scoreUs}–${report.scoreThem ?? 0}` : '')
+        + (score ? ` · ${score.us}–${score.them}` : '')
         + (report.matchDate ? ` · ${report.matchDate}` : ''));
     setText('latest-line', matchLine(report));
     card.onclick = () => openMatch(report);
@@ -275,9 +280,13 @@ function openMatch(report) {
 
     setText('md-date', report.matchDate || '');
     setText('md-title', `vs ${report.opponentName || '—'}`);
-    setText('md-score-us', report.scoreUs ?? '—');
-    setText('md-score-them', report.scoreThem ?? '—');
-    setText('md-line', matchLine(report));
+    const score = reportScore(report);
+    setText('md-score-us', score?.us ?? '—');
+    setText('md-score-them', score?.them ?? '—');
+    // No score to show: the box goes, and the line under the title says why.
+    byId('md-score-us').parentElement.classList.toggle('hidden', !score);
+    setText('md-line', matchLine(report)
+        + (reportTagged(report) ? '' : ' Nobody tagged this match, so there is no score.'));
 
     // Only ever seen on paper, where the page has lost everything that said
     // whose report this is. See `printStamp`.
@@ -303,14 +312,16 @@ function openMatch(report) {
 function renderMatchStats(report) {
     const grid = byId('md-stats');
     grid.innerHTML = '';
+    // In a match nobody tagged these are not nought, they are not known.
+    const heard = (value) => (reportTagged(report) ? value ?? 0 : '—');
     grid.append(
         statCard(
             knownMinutes(report) ? (report.minutesPlayed ?? 0) : '—', 'Minutes',
             knownMinutes(report) ? '' : 'is-muted',
         ),
-        statCard(report.goals ?? 0, 'Goals', report.goals ? 'is-good' : 'is-muted'),
-        statCard(report.assists ?? 0, 'Assists', report.assists ? 'is-good' : 'is-muted'),
-        statCard(report.fouls ?? 0, 'Fouls', 'is-muted'),
+        statCard(heard(report.goals), 'Goals', report.goals ? 'is-good' : 'is-muted'),
+        statCard(heard(report.assists), 'Assists', report.assists ? 'is-good' : 'is-muted'),
+        statCard(heard(report.fouls), 'Fouls', 'is-muted'),
     );
 
     const cards = (report.yellowCards ?? 0) + (report.redCards ?? 0);
@@ -608,6 +619,12 @@ function renderTeam(report) {
     const list = byId('md-team');
     list.innerHTML = '';
 
+    if (!reportTagged(report)) {
+        list.innerHTML =
+            '<div class="empty">Nobody tagged this match, so there are no team numbers from it.</div>';
+        return;
+    }
+
     const counts = report.teamCounts;
     if (!counts) {
         list.innerHTML =
@@ -742,7 +759,7 @@ function renderSeasonRail(reports) {
                 },
                 {
                     label: 'Goals + assists',
-                    value: totals.goals + totals.assists,
+                    value: totals.tagged === 0 ? null : totals.goals + totals.assists,
                     tone: totals.goals + totals.assists ? 'is-good' : '',
                 },
                 {
@@ -778,17 +795,18 @@ function renderMatchRail() {
             if (!report) return [];
             const minutes = knownMinutes(report) ? (report.minutesPlayed ?? 0) : null;
             const facts = [];
-            if (report.scoreUs != null) {
+            const score = reportScore(report);
+            if (score) {
                 facts.push({
                     label: 'Score',
-                    value: `${report.scoreUs}–${report.scoreThem ?? 0}`,
+                    value: `${score.us}–${score.them}`,
                     tone: 'is-big',
                 });
             }
             facts.push({ label: 'Minutes', value: minutes });
             facts.push({
                 label: 'Goals + assists',
-                value: (report.goals || 0) + (report.assists || 0),
+                value: reportTagged(report) ? (report.goals || 0) + (report.assists || 0) : null,
                 tone: (report.goals || 0) + (report.assists || 0) ? 'is-good' : '',
             });
             // Only where there is footage. On the eleven matches in twelve

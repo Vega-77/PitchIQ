@@ -89,9 +89,10 @@ function renderDecisions() {
             player));
     }
 
-    const bench = state.stats.players.filter(
+    // With nothing tagged, nobody has been seen to sit out.
+    const bench = state.log.length ? state.stats.players.filter(
         (p) => !p.isActive && !(p.stints || []).length
-    );
+    ) : [];
 
     // Minutes are the other thing that cannot be counted by eye, especially
     // once substitutions and re-entry are in play.
@@ -145,9 +146,11 @@ function renderDecisions() {
     }
 
     if (!list.children.length) {
-        list.innerHTML =
-            '<div class="empty">Nothing needs a decision — no cards, and nobody '
-            + 'has been on long enough to need a rest.</div>';
+        list.innerHTML = state.log.length
+            ? '<div class="empty">Nothing needs a decision — no cards, and nobody '
+              + 'has been on long enough to need a rest.</div>'
+            : '<div class="empty">Nothing needs a decision from the tags, because '
+              + 'nothing is tagged.</div>';
     }
 }
 
@@ -219,7 +222,9 @@ function renderTallies() {
     }
 
     if (!list.children.length) {
-        list.innerHTML = '<div class="empty">Nothing tagged yet beyond the restarts.</div>';
+        list.innerHTML = state.log.length
+            ? '<div class="empty">Nothing tagged yet beyond the restarts.</div>'
+            : '<div class="empty">Nothing tagged yet.</div>';
     }
 
     // Read here rather than closed over. These used to be destructured at the
@@ -230,9 +235,12 @@ function renderTallies() {
     const total = Object.values(us).reduce((a, b) => a + b, 0)
         + Object.values(them).reduce((a, b) => a + b, 0);
     setText('numbers-note',
-        `From ${plural(total, 'tagged event')}. Fouls and cards are counted `
-        + 'against whoever committed them.'
-        + (activeCv() ? sampleOrMeasuredNote() : '')
+        (state.log.length
+            ? `From ${plural(total, 'tagged event')}. Fouls and cards are counted `
+              + 'against whoever committed them.'
+            : 'Nothing is tagged.')
+        // Only where a video row was drawn: there may be a run and no row from it.
+        + (cvTallies().length ? sampleOrMeasuredNote() : '')
         // One clause, not the coach page's full quality line. This page is read
         // standing up in three minutes, and the only caveat that changes how the
         // possession row above is read is what its denominator was.
@@ -424,9 +432,11 @@ function renderMinutes() {
     }
 
     const on = played.filter((p) => p.isActive).length;
-    setText('bench-note',
-        `${on} on the field. Dimmed rows have come off — their minutes stopped `
-        + 'when they did.');
+    setText('bench-note', state.log.length
+        ? `${on} on the field. Dimmed rows have come off — their minutes stopped `
+          + 'when they did.'
+        : 'Nothing is tagged, so who was on the field and for how long is not known. '
+          + 'These are the players in the saved lineup.');
 }
 
 // ---------------------------------------------------------------- timeline
@@ -511,7 +521,11 @@ async function load() {
     state.cvPreview = false;
     state.stats = aggregateMatch(log, roster);
 
-    setText('ht-period', PERIOD_HEADINGS[match.status] || 'So far');
+    // With nothing tagged there is no "Full time" to report: only that nothing was tagged.
+    const over = match.finalized || (match.status && match.status !== 'scheduled') || cv;
+    setText('ht-period', !log.length && over
+        ? 'Not tagged'
+        : PERIOD_HEADINGS[match.status] || 'So far');
     setText('ht-us', state.team.name || 'Us');
     setText('ht-them', match.opponentName || 'Them');
     // The clock beneath already distinguishes "nothing tagged yet" from a

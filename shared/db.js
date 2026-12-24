@@ -14,6 +14,7 @@ import { EVENT_TYPES } from './events.js?v=184';
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
+    matchScore,
 } from './report.js?v=184';
 
 export {
@@ -946,11 +947,11 @@ export async function pushVideoToReports(teamId, matchId, videoUrl, timing = {})
 
 export function seasonSummary(matches) {
     const played = matches.filter((m) => m.finalized);
+    // A published match nobody scored is played, but has no result to count.
+    const scores = played.map(matchScore).filter(Boolean);
 
     let won = 0, drawn = 0, lost = 0, scored = 0, conceded = 0;
-    for (const m of played) {
-        const us = m.scoreUs ?? 0;
-        const them = m.scoreThem ?? 0;
+    for (const { us, them } of scores) {
         scored += us;
         conceded += them;
         if (us > them) won += 1;
@@ -961,9 +962,13 @@ export function seasonSummary(matches) {
     return {
         played: played.length,
         upcoming: matches.length - played.length,
-        won, drawn, lost, scored, conceded,
-        goalDifference: scored - conceded,
-        record: `${won}-${drawn}-${lost}`,
+        unscored: played.length - scores.length,
+        // With no score at all there is no record to show, not a record of noughts.
+        won, drawn, lost,
+        scored: scores.length || !played.length ? scored : null,
+        conceded: scores.length || !played.length ? conceded : null,
+        goalDifference: scores.length || !played.length ? scored - conceded : null,
+        record: scores.length || !played.length ? `${won}-${drawn}-${lost}` : '—',
     };
 }
 

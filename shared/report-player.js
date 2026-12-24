@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate } from './report-format.js?v=184';
+import { count, passRate, reportScore } from './report-format.js?v=184';
 import { knownMinutes } from './report-clock.js?v=184';
 import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=184';
 import { correctedShotMarks } from './report-shots.js?v=184';
@@ -602,10 +602,11 @@ export function matchLine(report) {
             : (wasOn ? 'You were on for under a minute' : 'You did not get on'));
 
     const got = bits.length ? ` and got ${bits.join(' and ')}` : '';
-    if (report?.scoreUs == null) return `${played}${got}.`;
+    const score = reportScore(report);
+    if (!score) return `${played}${got}.`;
 
-    const result = report.scoreUs > report.scoreThem ? 'Won'
-        : report.scoreUs < report.scoreThem ? 'Lost' : 'Drew';
+    const result = score.us > score.them ? 'Won'
+        : score.us < score.them ? 'Lost' : 'Drew';
     return `${result}. ${played}${got}.`;
 }
 

@@ -3,6 +3,7 @@
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
 import { listMatches, createMatch } from '../shared/db.js?v=184';
+import { matchScore } from '../shared/report.js?v=184';
 import { byId, toast, localDate } from '../shared/ui.js?v=184';
 import { state } from './shell.js?v=184';
 import { renderSeasonXgCheck } from './match-shots.js?v=184';
@@ -47,12 +48,16 @@ function matchRow(match) {
     // A finished match shows its result, colour-coded, instead of just a status
     // word — that is the thing a coach is actually scanning for.
     if (match.finalized) {
-        const us = match.scoreUs ?? 0;
-        const them = match.scoreThem ?? 0;
-        const score = row.querySelector('.match-score');
-        score.textContent = `${us}–${them}`;
-        score.classList.remove('hidden');
-        score.classList.add(us > them ? 'win' : us < them ? 'loss' : 'draw');
+        const result = matchScore(match);
+        if (result) {
+            const { us, them } = result;
+            const score = row.querySelector('.match-score');
+            score.textContent = `${us}–${them}`;
+            score.classList.remove('hidden');
+            score.classList.add(us > them ? 'win' : us < them ? 'loss' : 'draw');
+        } else {
+            row.querySelector('.sub').textContent += ' · no score: nobody tagged it';
+        }
 
         pill.textContent = 'published';
         pill.classList.add('done');

@@ -74,12 +74,13 @@
                 <div class="eyebrow-mini">Season</div>
                 <h1 id="hero-team">Team</h1>
                 <div class="record-line">
-                    <span class="record" id="hero-record">0-0-0</span>
+                    <span class="record" id="hero-record">—</span>
                     <span class="record-key">W&ndash;D&ndash;L</span>
                     <span class="record-sep"></span>
-                    <span id="hero-gd" class="record-gd">0</span>
+                    <span id="hero-gd" class="record-gd">—</span>
                     <span class="record-key">goal difference</span>
                 </div>
+                <p class="muted hidden" id="hero-unscored"></p>
                 <button id="btn-kit-open" class="btn small kit-open" type="button" aria-expanded="false">
                     <span class="kit-dot" aria-hidden="true"></span>Team colours
                 </button>
@@ -835,8 +836,8 @@
                 <p class="video-hint" id="video-kind-hint" aria-live="polite"></p>
                 <label class="field">
                     <span>Seconds into the video that kick-off happens</span>
-                    <input id="input-video-offset" type="number" step="1" value="0"
-                           placeholder="0">
+                    <input id="input-video-offset" type="number" step="1"
+                           placeholder="not saved yet">
                 </label>
                 <p class="muted" style="margin:-4px 0 16px; font-size:0.8rem">
                     If you started recording two minutes before kick-off, put 120.
