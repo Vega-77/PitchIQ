@@ -3185,3 +3185,54 @@ test('an impossible second-half kick-off is not saved, and the coach is told why
     assert.match(text('toast'), /^Not saved: the second-half kick-off cannot be right, because the video shows the first half still being played then/);
     assert.equal(snapshotOf(matchPath(MATCH_ID)).secondHalfVideoS, null);
 });
+
+const ESTIMATED = /The start of a half is estimated from the video, so a time can be a minute or more off the match clock\./;
+const COPIED = [{ start_s: 630, end_s: 3385 }, { start_s: 3905, end_s: 6810 }];
+
+test('a player is told when a half\u2019s time rests on an estimate', async () => {
+    await openTouches({ secondHalfVideoS: null, halfTimeClockS: null, videoHalves: COPIED }, 'est-embed');
+    assert.match(text('md-video-note'), ESTIMATED);
+    await openTouches({
+        videoUrl: 'https://drive.google.com/file/d/abc/view',
+        secondHalfVideoS: null, halfTimeClockS: null, videoHalves: COPIED,
+    }, 'est-link').catch(() => {});
+    assert.match(text('md-video-note'), /unless they say they are into the video or into a half\./);
+    assert.match(text('md-video-note'), ESTIMATED);
+});
+
+test('a player is told of no estimate where both kick-offs and the tap place the halves', async () => {
+    await openTouches({}, 'est-none');
+    assert.doesNotMatch(text('md-video-note'), ESTIMATED);
+});
+
+test('an old report with a zero kick-off and a half-time tap shows video times', async () => {
+    const video = await openTouches({ videoOffsetS: 0, secondHalfVideoS: null }, 'old-zero');
+    assert.equal(tap(video, '22:58 into the video'), 1378);
+});
+
+test('a log that differs from the stored score is published only once the coach agrees', async () => {
+    const path = await openNorthgate(
+        { status: 'full_time', finalized: true, scoreUs: 3, scoreThem: 2 },
+        { variant: 'score-differs' },
+    );
+    let asked = await publish(false);
+    assert.deepEqual(asked, ['The tablet log says 1\u20130, but the saved score is 3\u20132. Publish 1\u20130?']);
+    assert.equal(snapshotOf(path).scoreUs, 3);
+    assert.equal(snapshotOf(path).scoreThem, 2);
+    assert.deepEqual(reportsOf(path), []);
+    asked = await publish(true);
+    assert.equal(asked.length, 1);
+    assert.equal(snapshotOf(path).scoreUs, 1);
+    assert.deepEqual(await publish(false), []);
+});
+
+test('the video note does not say Saved for a kick-off only typed', async () => {
+    await openNorthgate({
+        status: 'full_time', videoOffsetS: 100, secondHalfVideoS: 3600, halfTimeClockS: null,
+    }, { variant: 'typed-kickoff' });
+    const note = () => text('clock-map-note');
+    assert.match(note(), /^Saved/);
+    el('input-second-half').value = '3650';
+    el('input-second-half').dispatchEvent(new Event('input'));
+    assert.match(note(), /^Not saved yet/);
+});

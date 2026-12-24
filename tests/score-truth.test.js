@@ -223,3 +223,80 @@ test('a touch is called a match minute only where its half is certain', () => {
     // Before the kick-off.
     assert.equal(at(full, 100), '01:40 into the video');
 });
+
+test('beside a later saved kick-off no span is given as minutes of the first half', () => {
+    // The report starts the second half at 5625 s; the coach saved 5750.
+    const clock = report.clockFromMatch(saved(EB, 2560, 5750));
+    assert.equal(clock.countedFromSaved, true);
+    assert.equal(clock.isMatchMinute(5700), false);
+    assert.equal(clock.minuteRange(5625, 6525), '94\u2013109 min into the video');
+    assert.equal(clock.minuteRange(4700, 6525), '78\u2013109 min into the video');
+    assert.equal(clock.stampRange(5640, 5700, mmss), '94:00\u201395:00 into the video');
+    assert.equal(clock.stampRange(5640, 6050, mmss),
+        '94:00 into the video \u2013 2nd half, 05:00 in');
+    // A stretch across the break, with no saved kick-off at all.
+    const none = report.clockFromMatch(saved(EB, 2560, null));
+    assert.equal(none.minuteRange(4700, 6525), '78\u2013109 min into the video');
+    assert.equal(none.minuteRange(4700, 5400), '78\u201390 min into the video');
+    assert.equal(none.minuteRange(2560 + 720, 2560 + 1080), "12\u201318'");
+});
+
+const noteFor = (secondHalfVideoS, over = {}) => report.clockMapNote({
+    videoOffsetS: 2560, secondHalfVideoS, secondHalfCounted: true,
+    halves: report.videoHalvesOf({ cv: EB }), ...over,
+}, mmss);
+
+test('a kick-off more than a minute from the report\u2019s estimate is used and asked about', () => {
+    const asked = 'This is 95:00 into the video (5700 s), but the video report starts the '
+        + 'second half about 93:45 into it (5625 s), so check your time against the video.';
+    const far = noteFor(5700);
+    assert.equal(far.tone, 'warn');
+    assert.match(far.text, /^Saved\. .*count from this kick-off/);
+    assert.ok(far.text.endsWith(asked), far.text);
+    const tapped = noteFor(5700, { halfTimeClockS: 2585 });
+    assert.equal(tapped.tone, 'ok');
+    assert.ok(tapped.text.endsWith(asked), tapped.text);
+    for (const near of [5565, 5625, 5685]) assert.doesNotMatch(noteFor(near).text, /check your time/);
+});
+
+test('a kick-off that is only typed is not called saved', () => {
+    const unsaved = { unsaved: true };
+    assert.match(noteFor(5650, unsaved).text,
+        /^Not saved yet\. Once saved, second-half times will count from this kick-off/);
+    assert.match(noteFor(5900, { ...unsaved, secondHalfCounted: false, secondFault: 'farFromHalf' }).text,
+        /^Not saved yet, and it would not be used, because the video shows/);
+    assert.match(noteFor(5650, { ...unsaved, secondHalfCounted: false, halves: null }).text,
+        /^Not saved yet, and it would not be used: nobody tapped half-time/);
+    assert.match(noteFor(5650, { ...unsaved, halfTimeClockS: 2585 }).text,
+        /^Not saved yet\. Half-time would run /);
+});
+
+test('an old report\u2019s zero kick-off with a half-time tap proves no minute', () => {
+    const old = report.clockFromMatch({ videoOffsetS: 0, halfTimeClockS: 2500 });
+    assert.equal(old.videoStamp(1378, mmss), '22:58 into the video');
+    // Where the halves are copied and start at the beginning, 0 is believed.
+    const halves = [{ start_s: 0, end_s: 2500 }, { start_s: 3200, end_s: 5700 }];
+    const copy = report.clockFromMatch({ videoOffsetS: 0, videoHalves: halves });
+    assert.equal(copy.videoStamp(600, mmss), '10:00');
+});
+
+test('the press sentence says which minutes it means', () => {
+    const seg = (start_s, ppda) => ({ start_s, end_s: start_s + 900, allowed: 40, actions: 10, ppda });
+    const read = (match, starts) => report.pressingRead(report.pressingTrend(
+        [seg(starts[0], 4), seg(starts[1], 9)], { clock: report.clockFromMatch(match) })).detail;
+    const tail = (when) => `Early on you challenged every 4.0 passes they made; in the last stretch (${when}) it took 9.0.`;
+    // No halves and no tap: nothing says how long the break ran.
+    assert.equal(read({ videoOffsetS: 780 }, [780, 5040]), tail('84\u201399 min into the video'));
+    assert.equal(read(saved(WW, 780, null), [780, 4200]), tail('2nd half, 3\u201318 min in'));
+    assert.equal(read({ videoOffsetS: 780, secondHalfVideoS: 4020, halfTimeClockS: 2580 }, [780, 4200]),
+        tail("46\u201361'"));
+});
+
+test('the help beside the second kick-off says what it changes', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../coach/index.html', import.meta.url), 'utf8')
+        .replace(/\s+/g, ' ');
+    assert.doesNotMatch(html, /every second-half moment lands too late/);
+    assert.match(html, /a tagged second-half moment opens the video too early/);
+    assert.match(html, /Moments found in the video/);
+});
