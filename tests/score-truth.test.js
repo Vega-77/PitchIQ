@@ -300,3 +300,9 @@ test('the help beside the second kick-off says what it changes', async () => {
     assert.match(html, /a tagged second-half moment opens the video too early/);
     assert.match(html, /Moments found in the video/);
 });
+
+test('the lines at the top of the match page read the video on the page\u2019s own clock', async () => {
+    const { readFileSync } = await import('node:fs');
+    const page = readFileSync(new URL('../coach/match-overview.js', import.meta.url), 'utf8');
+    assert.match(page, /reads: cvReads\(cv, \{[^}]*clock: clockFromMatch\(match\)/);
+});

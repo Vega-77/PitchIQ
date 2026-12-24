@@ -109,7 +109,8 @@ function renderBrief(rows) {
         status: match?.status,
         rows,
         reads: cvReads(cv, {
-            videoOffsetS: match?.videoOffsetS ?? 0,
+            // The page's own clock, so a press sentence here names the same minutes as the chart.
+            clock: clockFromMatch(match),
             goals: !state.cvPreview && log.length
                 ? (match?.stats?.counts.us.goal ?? 0) : undefined,
         }),
