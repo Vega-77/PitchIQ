@@ -113,14 +113,16 @@ def disk_problems(need_gb: float, where: Path = REPO) -> list[str]:
     ]
 
 
-def _top_memory(n: int = 4) -> str:
+def _top_memory(n: int = 4, held: str = 'rss') -> str:
+    """The programs holding the most memory: in use (`held` 'rss') or committed ('private')."""
     import psutil
 
     use: dict[str, float] = {}
     for p in psutil.process_iter(['name', 'memory_info']):
         mi = p.info.get('memory_info')
         if mi:
-            use[p.info['name']] = use.get(p.info['name'], 0.0) + mi.rss / 2**30
+            gb = getattr(mi, held, mi.rss) / 2**30
+            use[p.info['name']] = use.get(p.info['name'], 0.0) + gb
     top = sorted(use.items(), key=lambda kv: -kv[1])[:n]
     return ', '.join(f'{name} {gb:.1f} GB' for name, gb in top)
 
@@ -156,6 +158,48 @@ def free_commit_gb() -> float | None:
         return float(mapsched.free_commit_gb())
     except Exception:
         return None
+
+
+# Commit of the two steps that run at once at the start of a run (process_match.start_early),
+# measured 2026-12-24 on eb1, private bytes of each process tree every 10 s in both stopped
+# attempts of PitchIQ-data/s4-3/timing24 (logs/procs.csv; free commit in logs/samples.csv).
+# The pass peaked at 16.8 GB (16.83 at 05:04:37, 16.66 in the second attempt: the main process
+# 3.8, 12 detector workers 0.9 each, the player detector 2.0). It was stopped there, with 0.8 GB
+# free, so this is what it reached in its first minutes, not the most it can reach. A panorama
+# peaked at 6.45 GB beside it, and at 6.8 GB on wbt1 and wbt2 (stats/wbt/run/run.log). Together
+# the two took 22.7 GB: free commit fell from 23.6 to 0.9 GB.
+PASS_COMMIT_GB = 17.0
+PANO_COMMIT_GB = 7.0
+
+
+def early_pass_room(pano: bool, free_commit=None) -> tuple[bool, str]:
+    """(whether a pass may start early, the figures) for the commit free now: room for the pass,
+    for a panorama beside it (`pano`: one is still to be made) and POOL_KEEP_GB for the rest of
+    the PC, as the ball step keeps. With no reading of free commit it may, as before."""
+    commit = free_commit() if free_commit else free_commit_gb()
+    if commit is None:
+        return True, 'free commit not readable'
+    need = PASS_COMMIT_GB + (PANO_COMMIT_GB if pano else 0.0) + POOL_KEEP_GB
+    parts = f'{PASS_COMMIT_GB:.1f} pass'
+    if pano:
+        parts += f' + {PANO_COMMIT_GB:.1f} panorama'
+    why = f'{commit:.1f} GB of commit free, {need:.1f} GB needed ({parts} + {POOL_KEEP_GB:.1f} kept free)'
+    return commit >= need, why
+
+
+def commit_problems(free_commit=None) -> list[str]:
+    """Too little free commit for the largest single step, a pass: Windows would end it with no
+    clear message. Asked only while a pass is still to run; the later steps size their own
+    processes to the commit free, and a run has gone through them from 4.4 GB (2026-12-23)."""
+    commit = free_commit() if free_commit else free_commit_gb()
+    need = PASS_COMMIT_GB + POOL_KEEP_GB
+    if commit is None or commit >= need:
+        return []
+    return [
+        f'only {commit:.1f} GB of commit (memory plus page file) is free and a pass needs about '
+        f'{need:.1f} GB. Close programs or restart the PC, then run again '
+        f'(the most now: {_top_memory(held="private")}).'
+    ]
 
 
 # Commit of a map step's whole process tree = the parent + one share per worker. Measured private
@@ -419,10 +463,12 @@ def halves_problems(halves: list[tuple[float, float]], video_s: float | None = N
 
 def problems(need: dict) -> list[str]:
     """Every check the run's remaining steps need. `need` says which: `disk_gb`, and
-    whether `ram` and `gpu` are needed (False once the steps using them are done)."""
+    whether `ram`, `commit` and `gpu` are needed (False once the steps using them are done)."""
     out = missing_inputs() + other_runs() + disk_problems(need['disk_gb'])
     if need.get('ram'):
         out += memory_problems()
+    if need.get('commit'):
+        out += commit_problems()
     if need.get('gpu'):
         out += gpu_problems()
     return out
@@ -438,7 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     build_parser().parse_args(argv)
-    found = problems(dict(disk_gb=DISK_GB, ram=True, gpu=True))
+    found = problems(dict(disk_gb=DISK_GB, ram=True, commit=True, gpu=True))
     print('\n'.join(found) or 'all checks pass')
     return 1 if found else 0
 

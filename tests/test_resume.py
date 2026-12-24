@@ -154,3 +154,14 @@ def test_keep_on_a_finished_pass_stops_the_run(checks, monkeypatch):
     monkeypatch.setattr(pm, 'passed', lambda tag: True)
     with pytest.raises(pm.Stop, match='PIQ_KEEP=63 is set'):
         pm.check_inputs(checks.run)
+
+
+@pytest.mark.parametrize('passed', [False, True])
+def test_the_checks_ask_about_commit_only_while_a_pass_is_to_run(checks, monkeypatch, passed):
+    from pitchiq.cli import preflight
+
+    needs = []
+    monkeypatch.setattr(preflight, 'problems', lambda need: needs.append(need) or [])
+    monkeypatch.setattr(pm, 'passed', lambda t: passed)
+    pm.check_inputs(checks.run)
+    assert needs[0]['commit'] is (not passed)

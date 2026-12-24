@@ -9,7 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from pitchiq.cli import preflight
 from pitchiq.cli import process_match as pm
+from pitchiq.experiments import pincal
 
 FRAMES = [(0, 99), (100, 199)]
 
@@ -42,6 +44,9 @@ def run(tmp_path, monkeypatch, done):
     monkeypatch.setattr(pm, 'TRACK', tmp_path / 'track')
     monkeypatch.setattr(pm, 'load_halves', lambda: {'zz': None})
     monkeypatch.setattr(pm, 'half_frames', lambda g: FRAMES)
+    # plenty of memory and no panorama yet, unless a test says otherwise
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 40.0)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: False)
     a = SimpleNamespace(
         game='zz', plan=False, video=tmp_path / 'v.mp4', lines='white', no_early=False
     )
@@ -188,6 +193,79 @@ def test_a_pass_started_after_its_go_file_runs_at_normal_priority(run):
     pm.ship_file(run, 'zz2').touch()
     pm.early_pass(run, 'zz2', FRAMES[1])
     assert starts[0][2] is False
+
+
+# ---------------------------------------------------------------- free commit
+
+
+@pytest.mark.parametrize(
+    'free, panos_done, starts_early',
+    [
+        (30, False, True),
+        (20, False, False),
+        (12, False, False),
+        (8, False, False),
+        (4, False, False),
+        (30, True, True),
+        (20, True, True),
+        (12, True, False),
+        (8, True, False),
+        (4, True, False),
+        (None, False, True),  # free commit cannot be read: as before
+    ],
+)
+def test_the_first_pass_starts_early_only_with_commit_for_both(
+    run, monkeypatch, free, panos_done, starts_early
+):
+    starts = fake_start(run)
+    monkeypatch.setattr(pm, 'start_second', lambda r, frames: None)
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: panos_done)
+    pm.start_early(run, FRAMES)
+    assert [s[0] for s in starts] == (['pass_zz1'] if starts_early else [])
+    assert (run.early_watch is not None) == starts_early
+
+
+def test_a_pass_not_started_early_says_so_with_the_figures(run, monkeypatch):
+    fake_start(run)
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 20.0)
+    pm.start_early(run, FRAMES)
+    assert (
+        'pass zz1: not started early, it runs in its usual place: 20.0 GB of commit free, '
+        '25.5 GB needed (17.0 pass + 7.0 panorama + 1.5 kept free)'
+    ) in run_log(run)
+
+
+@pytest.mark.parametrize('free, starts_early', [(30, True), (20, True), (12, False), (4, False)])
+def test_the_second_pass_asks_for_commit_too(run, monkeypatch, free, starts_early):
+    monkeypatch.setattr(pm, 'EARLY_POLL_S', 0.01)
+    starts = fake_start(run)
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: True)
+    run.early['zz1'] = started('pass_zz1')
+    mark = pm.TRACK / 'half' / 'zz1' / 'early.done'
+    mark.parent.mkdir(parents=True)
+    mark.touch()
+    pm.start_second(run, FRAMES[1])
+    assert [s[0] for s in starts] == (['pass_zz2'] if starts_early else [])
+
+
+def test_a_pass_not_started_early_runs_in_its_usual_place(run, done, monkeypatch):
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 8.0)
+    pm.start_early(run, FRAMES)
+    tries = []
+
+    def launch(name, args):
+        tries.append((name, tuple(args)))
+        done.add(name[-3:])
+        return 0
+
+    run.launch = launch
+    pm.step_pass(run)
+    assert tries == [  # as with --no-early: in turn, and no --after
+        ('pass_zz1', ('pitchiq.balltrack.half', 'zz1', 0, 99)),
+        ('pass_zz2', ('pitchiq.balltrack.half', 'zz2', 100, 199)),
+    ]
 
 
 # ---------------------------------------------------------------- go files
