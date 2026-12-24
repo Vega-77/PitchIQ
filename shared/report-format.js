@@ -21,25 +21,54 @@ export function matchScore(match) {
 }
 
 /**
- * Whether anybody tagged the match a player's report is about. The report carries no status,
- * so it is read from what tagging leaves behind: a period in the timeline, or a count. A
- * report from before either was saved is taken at its word.
+ * Whether a match's log says anything about its score: a period or an event. A log of
+ * substitutions alone does not.
+ */
+export function hasTagLog(log) {
+    return (log || []).some((e) => e.kind !== 'sub');
+}
+
+/**
+ * The score the coach's screens show for one match: the tags where there are any, else the
+ * score stored when its reports went out, else null.
+ */
+export function shownScore(match, counts, log) {
+    if (hasTagLog(log)) return { us: counts?.us?.goal ?? 0, them: counts?.them?.goal ?? 0 };
+    return match?.finalized ? matchScore(match) : null;
+}
+
+/** A match the tablet started and never ended: its status is stuck in a half or the break. */
+export function neverEnded(match, log) {
+    return ['first_half', 'halftime', 'second_half'].includes(match?.status) && hasTagLog(log);
+}
+
+/**
+ * Whether anybody tagged the match a player's report is about. A report says so itself; an
+ * older one does not, and carries no status, so it is read from what tagging leaves behind: a
+ * period in the timeline, or a count. The score is no evidence: one can be entered without a
+ * log. A report from before either was saved is taken at its word.
  */
 export function reportTagged(report) {
+    if (typeof report?.tagged === 'boolean') return report.tagged;
     if (report?.timeline === undefined && report?.teamCounts === undefined) return true;
     const some = (values) => values.some((v) => (num(v) ?? 0) > 0);
     return (report.timeline || []).some((e) => e.type !== 'sub')
         || some(Object.values(report.teamCounts?.us || {}))
         || some(Object.values(report.teamCounts?.them || {}))
-        || some([report.scoreUs, report.scoreThem, report.goals, report.assists,
-            report.fouls, report.yellowCards, report.redCards]);
+        || some([report.goals, report.assists, report.fouls, report.yellowCards,
+            report.redCards]);
 }
 
 /** A player report's score, or null when nobody entered one. */
 export function reportScore(report) {
     const us = num(report?.scoreUs);
-    if (us == null || !reportTagged(report)) return null;
-    return { us, them: num(report.scoreThem) ?? 0 };
+    if (us == null) return null;
+    const them = num(report.scoreThem) ?? 0;
+    // A report that says whether it was tagged holds a score only when one is known. An older
+    // one holds 0-0 for a match nobody scored.
+    const old = typeof report.tagged !== 'boolean';
+    if (old && us + them === 0 && !reportTagged(report)) return null;
+    return { us, them };
 }
 
 export const share = (value) => (value == null ? null : `${Math.round(value * 100)}%`);

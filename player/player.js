@@ -286,7 +286,9 @@ function openMatch(report) {
     // No score to show: the box goes, and the line under the title says why.
     byId('md-score-us').parentElement.classList.toggle('hidden', !score);
     setText('md-line', matchLine(report)
-        + (reportTagged(report) ? '' : ' Nobody tagged this match, so there is no score.'));
+        + (reportTagged(report) ? ''
+            : score ? ' Nobody tagged this match, so goals, assists, fouls and cards are not known.'
+                : ' Nobody tagged this match, so there is no score.'));
 
     // Only ever seen on paper, where the page has lost everything that said
     // whose report this is. See `printStamp`.
@@ -547,6 +549,8 @@ function renderVideo(report) {
 
     const clock = clockFromMatch(report);
     const marks = marksFor(report, moments, touches);
+    const videoTimes = new Set(touches);
+    const unplaced = !clock.offsetKnown && moments.length > 0;
 
     open.video = renderMatchVideo(
         {
@@ -566,9 +570,11 @@ function renderVideo(report) {
             emptyText: 'Nothing was tagged for you in this match.',
             // Taken over rather than left to the module: a tap with no video
             // should say why, and the video wants scrolling into view.
-            onSeek: (clockS) => seekTo(clockS, clock),
+            onSeek: (clockS) => (unplaced && !videoTimes.has(clockS)
+                ? toast(NO_KICKOFF)
+                : seekTo(clockS, clock)),
             notes: {
-                embed: touches.length
+                embed: unplaced ? NO_KICKOFF : touches.length
                     ? `${plural(moments.length, 'tagged moment')} and `
                       + `${plural(touches.length, 'touch', 'touches')} found in the `
                       + 'video. Tap any of them to jump there, and the bar '
@@ -583,6 +589,9 @@ function renderVideo(report) {
         },
     );
 }
+
+const NO_KICKOFF = 'Your coach has not saved when the kick-off is in this video, so a tagged '
+    + 'moment cannot be jumped to. Its time is the match clock.';
 
 /**
  * Everything markable in this match, as the shared timeline's mark shape.

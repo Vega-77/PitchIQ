@@ -1803,7 +1803,7 @@ test('a student who did not get on is told so in a sentence', async () => {
         assists: 0, yellowCards: 0, redCards: 0, fouls: 0, stints: [],
         matchDate: '2026-07-31', opponentName: 'Southbank',
         teamName: 'Riverside High', scoreUs: 0, scoreThem: 3, teamCounts: null,
-        timeline: [], matchId: 'match-00', videoUrl: null, videoOffsetS: 0,
+        timeline: [{ type: 'kickoff_1st', clockS: 0 }], matchId: 'match-00', videoUrl: null, videoOffsetS: 0,
         secondHalfVideoS: null, halfTimeClockS: null, cvTouches: null,
     };
 
@@ -2976,4 +2976,118 @@ test('the half-time page claims no full time and nobody on the field for an unta
     assert.equal(text('ht-period'), 'Not tagged');
     assert.ok(!/on the field\./.test(text('bench-note')), text('bench-note'));
     assert.match(text('bench-note'), /^Nothing is tagged, so who was on the field/);
+});
+
+// ------------------------------------------------- publishing and the score
+
+/** The coach page open on the Northgate match, with `over` laid on its document. */
+async function openNorthgate(over, { tagged = true, variant }) {
+    const documents = fixture();
+    const path = matchPath(MATCH_ID);
+    Object.assign(documents[path], over);
+    if (!tagged) {
+        for (const key of Object.keys(documents)) {
+            if (key.startsWith(`${path}/log/`)) delete documents[key];
+        }
+    }
+    await openPage({
+        html: 'coach/index.html', entry: 'coach/coach.js',
+        url: `http://localhost:5000/coach/?team=${TEAM_ID}`, variant, documents,
+    });
+    titled('Northgate').click();
+    await settle();
+    return path;
+}
+
+async function publish(answer) {
+    const asked = [];
+    globalThis.confirm = (words) => { asked.push(words); return answer; };
+    el('btn-publish').click();
+    await settle(40);
+    return asked;
+}
+
+const reportsOf = (path) => pathsUnder(`${path}/playerReports/`).map(snapshotOf);
+
+test('publishing an untagged match keeps the stored score', async () => {
+    const path = await openNorthgate(
+        { status: 'full_time', finalized: true, scoreUs: 3, scoreThem: 2, videoOffsetS: null },
+        { tagged: false, variant: 'keep-score' },
+    );
+    assert.equal(text('score-us'), '3');
+    assert.ok(el('match-stale').classList.contains('hidden'), text('match-stale-text'));
+    assert.deepEqual(await publish(false), []);
+
+    assert.equal(snapshotOf(path).scoreUs, 3);
+    assert.equal(snapshotOf(path).scoreThem, 2);
+    assert.equal(text('score-us'), '3');
+    for (const r of reportsOf(path)) {
+        assert.deepEqual([r.scoreUs, r.scoreThem, r.tagged], [3, 2, false]);
+        assert.equal(r.videoOffsetS, null);
+    }
+});
+
+test('publishing an untagged match with no score writes none', async () => {
+    const path = await openNorthgate(
+        { status: 'scheduled', scoreUs: 0, scoreThem: 0 },
+        { tagged: false, variant: 'no-score-publish' },
+    );
+    await publish(false);
+    assert.equal(snapshotOf(path).finalized, true);
+    assert.equal(snapshotOf(path).scoreUs, 0);
+    assert.ok(reportsOf(path).length);
+    for (const r of reportsOf(path)) {
+        assert.deepEqual([r.scoreUs, r.scoreThem], [null, null]);
+    }
+});
+
+test('a match never ended is published only once the coach says the score is final', async () => {
+    const path = await openNorthgate({ status: 'halftime' }, { variant: 'never-ended-no' });
+    let asked = await publish(false);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0],
+        'This match was never ended on the tablet. Is 1\u20130 the final score?\n\n'
+        + 'OK: yes, publish 1\u20130 as the final score.\n'
+        + 'Cancel: publish nothing. End the match on the tablet first.');
+    assert.equal(snapshotOf(path).finalized, false);
+    assert.deepEqual(reportsOf(path), []);
+
+    asked = await publish(true);
+    assert.equal(snapshotOf(path).finalized, true);
+    assert.equal(snapshotOf(path).scoreUs, 1);
+    assert.equal(snapshotOf(path).status, 'halftime');
+});
+
+test('the pictures sentence counts one as one', async () => {
+    const figures = figuresOf('joined');
+    let others = 0;
+    for (const cluster of figures.clusters) {
+        if (cluster.team !== 'team_a' && others++) continue;
+        cluster.thumb = 'data:image/jpeg;base64,AA==';
+    }
+    await openFigures(figures, { ours: 'team_a', mapping: {} }, 'one-picture');
+    assert.match(el('cv-thumb-control').textContent,
+        / 1 more is of the other team or of a figure whose team is unclear; the button deletes that one too\./);
+});
+
+test('a tagged moment does not jump into a video whose kick-off was never saved', async () => {
+    await openEmpty({
+        [`${matchPath('match-0')}/playerReports/p-rae`]: {
+            published: true, linkedUid: STUDENT.uid, playerName: 'Rae Nkemelu', jerseyNumber: 7,
+            minutesPlayed: 80, minutesKnown: true, goals: 1, assists: 0, yellowCards: 0,
+            redCards: 0, fouls: 0, stints: [{ inS: 0, outS: 4800 }], matchDate: '2026-08-07',
+            opponentName: 'Westbrook', teamName: 'Riverside High', scoreUs: 1, scoreThem: 0,
+            tagged: true, videoUrl: 'https://youtu.be/dQw4w9WgXcQ', videoOffsetS: null,
+            timeline: [{ type: 'goal', clockS: 600, mine: true, label: 'You scored' }],
+            matchId: 'match-0',
+        },
+    }, {
+        html: 'player/index.html', entry: 'player/player.js',
+        url: 'http://localhost:5000/player/', user: STUDENT, variant: 'no-kickoff',
+    });
+    live.document.querySelectorAll('#match-list .match-row')[0].click();
+    await settle();
+    assert.equal(text('md-video-note'),
+        'Your coach has not saved when the kick-off is in this video, so a tagged moment '
+        + 'cannot be jumped to. Its time is the match clock.');
 });

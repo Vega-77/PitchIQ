@@ -7,7 +7,7 @@ import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v
 import { isSample } from '../shared/sample-report.js?v=185';
 import {
     cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
-    taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
+    taggedTeamRows, shownScore, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
     minutesNote, FROM_LAST_TAG, clockBasisNote, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
 } from '../shared/report.js?v=185';
@@ -181,11 +181,10 @@ function railFacts() {
     // The same rule as the scoreline in the header: a match nobody tagged has
     // no score, not a 0–0 it never had.
     const log = state.match.log || [];
+    const score = shownScore(state.match, stats.counts, log);
     const facts = [{
         label: 'Score',
-        value: log.length
-            ? `${taggedCount(stats.counts.us.goal, log)}–${taggedCount(stats.counts.them.goal, log)}`
-            : null,
+        value: score ? `${score.us}–${score.them}` : null,
         tone: 'is-big',
     }];
 

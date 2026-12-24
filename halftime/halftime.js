@@ -19,7 +19,7 @@ import {
 import { describeEvent, timelineTone, CARD_COLOURS } from '../shared/events.js?v=185';
 import {
     possessionIsInPlay, cvReads, xgTrust, groupStats, clockFromMatch,
-    taggedTeamRows, taggedCount,
+    taggedTeamRows, shownScore,
     SHARE, COUNT, RATE,
 } from '../shared/report.js?v=185';
 import { sampleCvSummary, SAMPLE_NOTICE } from '../shared/sample-report.js?v=185';
@@ -530,9 +530,10 @@ async function load() {
     setText('ht-them', match.opponentName || 'Them');
     // The clock beneath already distinguishes "nothing tagged yet" from a
     // match at 00:00; until now the scoreline above it did not. See
-    // `taggedCount`.
-    setText('ht-score-us', taggedCount(state.stats.counts.us.goal, log));
-    setText('ht-score-them', taggedCount(state.stats.counts.them.goal, log));
+    // `shownScore`.
+    const score = shownScore(match, state.stats.counts, log);
+    setText('ht-score-us', score?.us ?? '\u2014');
+    setText('ht-score-them', score?.them ?? '\u2014');
     setText('ht-clock', log.length
         ? `${clockText(state.stats.matchEndS)} played`
         : 'Nothing tagged yet');

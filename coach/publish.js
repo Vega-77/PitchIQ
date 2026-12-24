@@ -3,7 +3,7 @@
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
 import { listMatches, publishReports } from '../shared/db.js?v=185';
-import { shotLedger, reportLengthS } from '../shared/report.js?v=185';
+import { shotLedger, reportLengthS, neverEnded } from '../shared/report.js?v=185';
 import { byId, toast } from '../shared/ui.js?v=185';
 import { state } from './shell.js?v=185';
 import { renderHero } from './season.js?v=185';
@@ -11,11 +11,24 @@ import { renderMatchStatus } from './match.js?v=185';
 import { renderMatches } from './matches.js?v=185';
 
 export async function doPublish() {
+    // A match the tablet never ended publishes its score so far as the final one. The match
+    // document has nowhere to say "no result", so the coach is asked before anything goes out.
+    const { match } = state;
+    if (neverEnded(match, match.log)) {
+        const so = `${match.stats.counts.us.goal ?? 0}\u2013${match.stats.counts.them.goal ?? 0}`;
+        if (!confirm(
+            `This match was never ended on the tablet. Is ${so} the final score?\n\n`
+            + `OK: yes, publish ${so} as the final score.\n`
+            + 'Cancel: publish nothing'
+            + (match.finalized ? '.' : '. End the match on the tablet first.')
+        )) return;
+    }
+
     const button = byId('btn-publish');
     button.disabled = true;
 
     try {
-        await publishReports({
+        const stored = await publishReports({
             teamId: state.team.id,
             matchId: state.match.id,
             match: state.match,
@@ -65,12 +78,10 @@ export async function doPublish() {
         });
         toast('Player reports published');
         // The open match, not just the list behind it. `publishReports` sets
-        // `finalized` and the score on the match document; without mirroring
-        // that here the page a coach is actually looking at goes on saying the
+        // `finalized` (and, for a tagged match, the score) on the match document; without
+        // mirroring that here the page a coach is actually looking at goes on saying the
         // reports have not been sent.
-        state.match.finalized = true;
-        state.match.scoreUs = state.match.stats.counts.us.goal ?? 0;
-        state.match.scoreThem = state.match.stats.counts.them.goal ?? 0;
+        Object.assign(state.match, stored);
         renderMatchStatus();
 
         state.matches = await listMatches(state.team.id);

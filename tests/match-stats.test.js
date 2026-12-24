@@ -216,20 +216,6 @@ describe('taggedTeamRows', () => {
     });
 });
 
-describe('taggedCount', () => {
-    test('is the count when something was tagged', () => {
-        assert.equal(report.taggedCount(2, [{ id: 'a' }]), 2);
-        assert.equal(report.taggedCount(0, [{ id: 'a' }]), 0);
-    });
-
-    test('is an em dash when nothing was', () => {
-        // Nil-all is a result. A match nobody ran the tablet for does not have
-        // one, and it used to lead both pages in the largest type on screen.
-        assert.equal(report.taggedCount(0, []), '—');
-        assert.equal(report.taggedCount(undefined, null), '—');
-    });
-});
-
 describe('teamStatRows', () => {
     const cv = (team = {}, extra = {}) => ({
         quality: {}, teams: { team_a: { team: 'team_a', ...team } }, ...extra,

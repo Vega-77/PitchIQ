@@ -8,7 +8,7 @@ import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
     readCvReview, readCvViewer, readCvOurs,
 } from '../shared/db.js?v=185';
-import { taggedCount, printStamp } from '../shared/report.js?v=185';
+import { shownScore, hasTagLog, matchScore, printStamp } from '../shared/report.js?v=185';
 import { byId, setText, toast, plural } from '../shared/ui.js?v=185';
 import { activeCv, download, show, state } from './shell.js?v=185';
 import { renderReview } from './review.js?v=185';
@@ -104,9 +104,10 @@ function drawMatch({ match, matchId, stats, log, roster }) {
         estimated: Boolean(activeCv()),
     }));
 
-    // Em dashes, not zeroes, on a match nobody tagged. See `taggedCount`.
-    setText('score-us', taggedCount(stats.counts.us.goal, log));
-    setText('score-them', taggedCount(stats.counts.them.goal, log));
+    // Em dashes, not zeroes, on a match nobody tagged and nobody scored. See `shownScore`.
+    const score = shownScore(match, stats.counts, log);
+    setText('score-us', score?.us ?? '\u2014');
+    setText('score-them', score?.them ?? '\u2014');
 
     byId('link-halftime').href =
         `../halftime/?team=${encodeURIComponent(state.team.id)}`
@@ -236,14 +237,16 @@ export function renderMatchStatus() {
     if (stale) {
         const us = match.stats?.counts.us.goal ?? 0;
         const them = match.stats?.counts.them.goal ?? 0;
-        const differs = match.finalized && match.scoreUs != null
+        // With nothing tagged there is nothing to compare with: re-publishing keeps the
+        // stored score.
+        const differs = match.finalized && match.scoreUs != null && hasTagLog(match.log)
             && (match.scoreUs !== us || (match.scoreThem ?? 0) !== them);
         stale.classList.toggle('hidden', !differs);
         setText('match-stale-text', differs
-            ? `Reports went out at ${match.scoreUs}–${match.scoreThem ?? 0}, but `
-                + (match.log?.length
-                    ? `the tags now come to ${us}–${them}.`
-                    : 'nothing is tagged on this match now.')
+            ? (matchScore(match)
+                ? `Reports went out at ${match.scoreUs}–${match.scoreThem ?? 0}, but `
+                : 'Reports went out with no score, but ')
+                + `the tags now come to ${us}–${them}.`
                 + ' Re-publish to bring the match list and the players’ reports '
                 + 'into line.'
             : '');

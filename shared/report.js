@@ -65,14 +65,16 @@ export {
     coverageVerdict, positionalPlay,
 } from './report-positions.js?v=185';
 
-export { matchScore, reportScore, reportTagged } from './report-format.js?v=185';
+export {
+    matchScore, reportScore, reportTagged, hasTagLog, shownScore, neverEnded,
+} from './report-format.js?v=185';
 export {
     FULL_MATCH_MIN, seasonGroups, seasonTotals, formGuide, untaggedNote, unscoredNote, daysBetween, nextFixture, whenLabel, seasonJobs,
     seasonMoments,
 } from './report-season.js?v=185';
 
 export {
-    SHARE, COUNT, RATE, comparePair, verdict, insideNoise, taggedCount, taggedTeamRows,
+    SHARE, COUNT, RATE, comparePair, verdict, insideNoise, taggedTeamRows,
     teamStatRows, shapeStatRows, positionStatRows, keeperStatRows, combineKeepers, keeperOfTrack,
 } from './report-teams.js?v=185';
 

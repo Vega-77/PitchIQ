@@ -14,7 +14,7 @@ import { EVENT_TYPES } from './events.js?v=185';
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
-    matchScore,
+    matchScore, hasTagLog,
 } from './report.js?v=185';
 
 export {
@@ -781,8 +781,12 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
         // The length of the footage the report covers; null when the report does not hold it.
         lengthS: extra.matchLengthS ?? null,
     };
+    // A tag log gives the score. With none, the score the match already holds stays as it is,
+    // and the counts of `score` (all nought) are never written over it.
+    const tagged = hasTagLog(extra.log);
     const context = {
-        matchId, match, team, score,
+        matchId, match, team, tagged,
+        score: tagged ? score : matchScore(match),
         log: extra.log || [],
         roster: extra.roster || [],
         counts: extra.counts || null,
@@ -813,13 +817,20 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
     }
 
     // Store the score on the match itself so the dashboard can show a season
-    // record without re-reading every match's full event log.
-    batch.update(doc(db, 'teams', teamId, 'matches', matchId), {
-        finalized: true,
-        scoreUs: score?.us ?? 0,
-        scoreThem: score?.them ?? 0,
-    });
+    // record without re-reading every match's full event log. Untagged, the stored score is
+    // not touched. The rules want both numbers on a published match, so a document that has
+    // none gets the 0-0 every match is set up with, which the pages read as no score.
+    const result = { finalized: true };
+    if (tagged) {
+        result.scoreUs = score?.us ?? 0;
+        result.scoreThem = score?.them ?? 0;
+    } else if (!Number.isInteger(match.scoreUs) || !Number.isInteger(match.scoreThem)) {
+        result.scoreUs = 0;
+        result.scoreThem = 0;
+    }
+    batch.update(doc(db, 'teams', teamId, 'matches', matchId), result);
     await batch.commit();
+    return result;
 }
 
 /**
@@ -831,7 +842,7 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
  */
 function playerReportDoc(player, linkedUid, context) {
     const {
-        matchId, match, team, score, log, roster, counts,
+        matchId, match, team, score, tagged, log, roster, counts,
         cvByPlayer, coverageContext, cvShotRows, matchStatBar,
     } = context;
     return {
@@ -873,15 +884,18 @@ function playerReportDoc(player, linkedUid, context) {
         // rules-only way to give them part of a collection — so
         // anything they should see has to be copied here at publish
         // time. See the collection-group note in firestore.rules.
-        scoreUs: score?.us ?? 0,
-        scoreThem: score?.them ?? 0,
+        // Null is "not known", never 0-0. `tagged` is what says the counts above are
+        // counts and not blanks: an entered score is no evidence of that.
+        scoreUs: score?.us ?? null,
+        scoreThem: score?.them ?? null,
+        tagged,
         teamCounts: counts || null,
         timeline: playerTimeline(log, roster, player.id),
         matchId,
         videoUrl: match.videoUrl || null,
         // All three, because the player portal seeks this footage too
         // and one offset only reaches half-time. See `clockFromMatch`.
-        videoOffsetS: match.videoOffsetS ?? 0,
+        videoOffsetS: match.videoOffsetS ?? null,
         secondHalfVideoS: match.secondHalfVideoS ?? null,
         halfTimeClockS: match.halfTimeClockS ?? null,
 
@@ -936,7 +950,7 @@ export async function pushVideoToReports(teamId, matchId, videoUrl, timing = {})
             // the offset but not the second anchor would seek every one of
             // their second-half touches into the interval — which looks like
             // the video being broken rather than like a number being unset.
-            videoOffsetS: timing.videoOffsetS ?? 0,
+            videoOffsetS: timing.videoOffsetS ?? null,
             secondHalfVideoS: timing.secondHalfVideoS ?? null,
             halfTimeClockS: timing.halfTimeClockS ?? null,
         });
