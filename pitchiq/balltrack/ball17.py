@@ -105,6 +105,49 @@ FS_ENV = dict(OPENBLAS_NUM_THREADS='1')
 FS_WORKER_GB = 0.15
 FS_BASE_GB = 0.3
 BRIDGE_BESIDE_GB = 4.5
+# Overlap or wait (2026-12-23). One half's 3D can run beside the next half's bridges (overlap) or after
+# them (wait). The bridges take B, the 3D T(n) with n processes; overlapped the pair takes max(B, T(n)) (the
+# bridges are the longer: 3D / bridges = 0.25 to 0.9 in the logs of 8 real halves), waiting B + T(want).
+# So overlap wins whenever T(n) < B + T(want), not by a little: the 3D is then hidden in the bridges. T(n)
+# comes from the measured speed-up of the flight search (eb1, 300 starts, 1 / 4 / 16 processes: 315 / 76 /
+# 32 s), by log-log interpolation; the worst real ratio T(16) / B is 0.92 (co1: 2189 s 3D, 2380 s bridges).
+# With a 20 % margin that makes 7 processes of 16 the least worth overlapping (OVERLAP_MIN_PROCS); with
+# fewer, wait: the commit is then short, and one process would take 3 hours where waiting costs the 3D's
+# 20 minutes once. The bridges' own slowdown beside a 3D (0 to 19 % in the logs) is inside the margin.
+SPEEDUP_POINTS = ((1, 1.0), (4, 315 / 76), (16, 315 / 32))
+WORST_3D_TO_BRIDGES = 2189 / 2380
+OVERLAP_MARGIN = 0.8
+
+
+def speedup(n):
+    """How many times faster the flight search is with n processes than with 1 (measured at 1, 4, 16;
+    log-log between them, the last slope beyond 16)."""
+    import math
+
+    pts = SPEEDUP_POINTS
+    n = max(1.0, float(n))
+    a, b = pts[-2], pts[-1]
+    for lo, hi in zip(pts, pts[1:]):
+        if n <= hi[0]:
+            a, b = lo, hi
+            break
+    k = math.log(b[1] / a[1]) / math.log(b[0] / a[0])
+    return a[1] * (n / a[0]) ** k
+
+
+def overlap_min_procs(want, ratio=WORST_3D_TO_BRIDGES, margin=OVERLAP_MARGIN):
+    """The fewest flight-search processes (1..want) for which a 3D beside the next half's bridges still
+    beats waiting for them and then running with `want`: T(n) <= margin * (B + T(want)), with T(16) =
+    ratio * B and T(n) = T(16) * speedup(16) / speedup(n)."""
+    t16 = ratio * speedup(16)  # T(n) = t16 / speedup(n), in units of B
+    limit = margin * (1.0 + t16 / speedup(want))
+    for n in range(1, int(want) + 1):
+        if t16 / speedup(n) <= limit:
+            return n
+    return int(want)
+
+
+OVERLAP_MIN_PROCS = overlap_min_procs(16)
 # One BLAS thread in every child. A child of this step that imports numpy and scipy takes about 0.75 GB
 # of commit for each 14 OpenBLAS threads it is given (1.5 GB at the 28 threads of this PC) and 0.05 GB with
 # one; torch, cv2 and the pools below hold nothing that needs more. A setting made by hand stays.
@@ -335,7 +378,7 @@ class Game:
 
     def bridges(self, t):
         """Both runs' TAPNext tracks for half t in one pass (_bridge), then each run's score -> export_r<k>/t.npz."""
-        if all(os.path.exists(os.path.join(self.export(r), t + '.npz')) for r in self.RUNS):
+        if self.bridges_done(t):
             return
         spec = ','.join('%s=%s' % (self.tn_run(r), self.tn_env(r, [t])['RC']) for r in self.RUNS)
         self.run(
@@ -377,7 +420,7 @@ class Game:
         )
 
     # 5
-    def three_d(self, t):
+    def three_d(self, t, beside=None):
         from .evaluation import mk3d
 
         d = mk3d.setup(VER)
@@ -400,21 +443,53 @@ class Game:
             '3d_' + t,
             ['-m', 'pitchiq.balltrack.evaluation.mk3d', VER, t],
             REPO,
-            self.env(FS_WORKERS=self.scan_workers(t), **FS_ENV),
+            self.env(FS_WORKERS=self.scan_workers(t, beside), **FS_ENV),
         )
 
-    def scan_workers(self, t):
+    def scan_workers(self, t, beside=None):
         """How many flight-search (and roll-speed) processes half t's 3D chain starts: FS_WORKERS (or 16, 6
-        in efficiency mode) at most, fewer when the commit free now less what the other half's bridges
-        may still ask for (they run beside the 3D of every half but the last) is short. One line says why.
-        The scan is cut into 32 pieces whatever the count, so its output does not depend on it."""
+        in efficiency mode) at most, fewer when the commit free now less `beside` (what the other half's
+        bridges may still ask for, BRIDGE_BESIDE_GB; 0 when nothing runs beside the 3D) is short. One line
+        says why. The scan is cut into 32 pieces whatever the count, so its output does not depend on it."""
         from pitchiq.cli import preflight
 
-        beside = BRIDGE_BESIDE_GB if t != self.tags[-1] else 0.0
+        if beside is None:
+            beside = BRIDGE_BESIDE_GB if t != self.tags[-1] else 0.0
         want = int(os.environ.get('FS_WORKERS', FS_WANT))
         n, why = preflight.pool_procs(want, FS_WORKER_GB, base_gb=FS_BASE_GB, beside_gb=beside)
         self.say('3D %s: %d flight-search processes (at most %d): %s' % (t, n, want, why))
         return n
+
+    def overlap(self, t, nxt):
+        """Whether half t's 3D starts now, beside the bridges of half nxt (True), or waits for them
+        (False). It overlaps with nothing to overlap (no next half, or its bridges are done), or when the
+        commit free now (read here, at the moment of the decision) leaves room for overlap_min_procs
+        flight-search processes beside the bridges; else it waits, because the 3D would then take far
+        longer than the wait. One line says which and why."""
+        from pitchiq.cli import preflight
+
+        if nxt is None or self.bridges_done(nxt):
+            self.say('3D %s: starts now, no bridges to wait for or run beside' % t)
+            return True
+        want = int(os.environ.get('FS_WORKERS', FS_WANT))
+        need = min(overlap_min_procs(want), want)
+        n, why = preflight.pool_procs(
+            want, FS_WORKER_GB, base_gb=FS_BASE_GB, beside_gb=BRIDGE_BESIDE_GB
+        )
+        if n >= need:
+            self.say(
+                '3D %s: overlaps the bridges of %s: room for %d processes (>= %d): %s'
+                % (t, nxt, n, need, why)
+            )
+            return True
+        self.say(
+            '3D %s: waits for the bridges of %s: room for %d processes beside them (< %d, slower than waiting): %s'
+            % (t, nxt, n, need, why)
+        )
+        return False
+
+    def bridges_done(self, t):
+        return all(os.path.exists(os.path.join(self.export(r), t + '.npz')) for r in self.RUNS)
 
     def go(self, three_d=True):
         """One half's 3D (CPU) runs while the next half's bridges (GPU) run; 3D halves stay one at a time."""
@@ -436,20 +511,38 @@ class Game:
             self.replay(r)
         prev, err = None, []
 
-        def run3d(t):
+        def run3d(t, beside=None):
             try:
-                self.three_d(t)
+                self.three_d(t, beside)
             except BaseException as e:  # SystemExit from self.run
                 err.append(e)
 
-        for t in self.tags:
-            self.bridges(t)
-            self.merge(t)
+        def start3d(t, beside=None):
+            nonlocal prev
+            if prev:
+                prev.join()
+            prev = threading.Thread(target=run3d, args=(t, beside))
+            prev.start()
+
+        waiting = None  # a half whose 3D waits for the next half's bridges
+        for i, t in enumerate(self.tags):
+            fail = None
+            try:
+                self.bridges(t)
+                self.merge(t)
+            except BaseException as e:  # SystemExit from self.run: the waiting 3D still runs
+                fail = e
+            if waiting and three_d:
+                start3d(waiting, 0.0)  # the bridges are over: nothing beside it
+                waiting = None
+            if fail:
+                raise fail  # as before; a running 3D thread is waited for at exit
             if three_d:
-                if prev:
-                    prev.join()
-                prev = threading.Thread(target=run3d, args=(t,))
-                prev.start()
+                nxt = self.tags[i + 1] if i + 1 < len(self.tags) else None
+                if self.overlap(t, nxt):
+                    start3d(t)
+                else:
+                    waiting = t
         if prev:
             prev.join()
         if err:
