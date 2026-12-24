@@ -39,6 +39,24 @@ describe('seasonTotals', () => {
         assert.equal(totals.cvMatches, 0);
     });
 
+    test('a match the video followed the player in is filmed even when every figure is hidden', () => {
+        // The eb case: nobody tagged full time, so no share, so no distance; the bar hides the rest.
+        const followedOnly = {
+            matchId: 'm5', minutesPlayed: 80, minutesKnown: false, cvMinutesTracked: 36.8,
+            cvMinutesCovered: 36.8, cvTouches: null, cvDistanceM: 4688, cvTrackedShare: null,
+        };
+        const totals = report.seasonTotals([followedOnly, unfilmed]);
+        assert.equal(totals.filmedMatches, 1);
+        assert.equal(totals.matches, 2);
+        // The averages still stand on matches with a figure to average.
+        assert.equal(totals.cvMatches, 0);
+        assert.equal(report.seasonTotals([{ matchId: 'm6', cvMinutesFilmed: 0 }]).filmedMatches, 0);
+    });
+
+    test('a match with a shown figure is filmed in both counts', () => {
+        assert.equal(report.seasonTotals([filmedWithRunningOnly, unfilmed]).filmedMatches, 1);
+    });
+
     test('each figure counts the matches that had it', () => {
         const totals = report.seasonTotals([filmedWithRunningOnly, unfilmed, fullyShown]);
         assert.equal(totals.cvMatches, 2);

@@ -102,8 +102,10 @@ function renderPlayerRail() {
                 },
                 {
                     label: 'Filmed',
-                    value: totals.cvMatches
-                        ? `${totals.cvMatches} of ${totals.matches}`
+                    // Matches the video followed this player in, whether or not a figure of
+                    // theirs is shown (`filmedMatches`; a hand-built total has only cvMatches).
+                    value: (totals.filmedMatches ?? totals.cvMatches)
+                        ? `${totals.filmedMatches ?? totals.cvMatches} of ${totals.matches}`
                         : 'none yet',
                 },
             ];

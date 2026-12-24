@@ -815,6 +815,7 @@ test('opening a second player replaces the first one, rail included', async () =
     const amir = text('pv-rail');
     assert.match(amir, /2 matches|Matches/, 'the rail carries no facts at all');
     assert.match(amir, /152/, "Amir's minutes are missing from the rail");
+    assert.match(amir, /Filmed\s*1 of 2/);
 
     open('Rae Nkemelu');
     await settle();
@@ -823,6 +824,9 @@ test('opening a second player replaces the first one, rail included', async () =
     assert.notEqual(rae, amir, 'the rail beside the second player is the first');
     assert.doesNotMatch(rae, /152/, "the rail still shows Amir's minutes");
     assert.match(rae, /without a clock/, 'a season with no measured minutes reads as measured');
+    // Followed for 50 minutes with every figure hidden is still a match the video followed.
+    assert.match(rae, /Filmed\s*1 of 1/, 'a followed player reads as not filmed');
+    assert.doesNotMatch(rae, /none yet/);
 });
 
 test('the review tool counts one list once', async () => {

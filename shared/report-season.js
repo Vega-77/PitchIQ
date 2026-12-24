@@ -211,6 +211,16 @@ const CV_HAVE = {
 };
 const had = (value) => value !== null && value !== undefined;
 
+/**
+ * Whether the video followed this player in this match at all.
+ *
+ * Any video figure says so, and so does a followed time with every figure hidden: on a match
+ * whose stat bar hides touches and passes and whose full time nobody tagged (no share to set
+ * the distance against), what is left is "Followed for 37 min". That match was filmed.
+ */
+const followed = (r) => Object.values(CV_HAVE).some((f) => had(f(r)))
+    || [r.cvMinutesTracked, r.cvMinutesCovered, r.cvMinutesFilmed].some((m) => Number(m) > 0);
+
 /** Totals across a set of per-match reports. */
 export function seasonTotals(reports) {
     return reports.reduce((acc, r) => ({
@@ -243,6 +253,9 @@ export function seasonTotals(reports) {
         // over that figure divides by and whether it has anything to say at all.
         // A figure no match had is unknown, not a total of 0.
         cvMatches: acc.cvMatches + (Object.values(CV_HAVE).some((f) => had(f(r))) ? 1 : 0),
+        // Every match the video followed the player in, shown figures or not. This is what
+        // "Filmed 2 of 5" counts; `cvMatches` stays the matches that have a figure to average.
+        filmedMatches: acc.filmedMatches + (followed(r) ? 1 : 0),
         matchesWith: Object.fromEntries(Object.entries(CV_HAVE).map(
             ([key, figure]) => [key, acc.matchesWith[key] + (had(figure(r)) ? 1 : 0)],
         )),
@@ -272,7 +285,7 @@ export function seasonTotals(reports) {
     }), {
         matches: 0, minutes: 0, minutesUnknown: 0, goals: 0, assists: 0,
         yellowCards: 0, redCards: 0, fouls: 0,
-        cvMatches: 0, matchesWith: Object.fromEntries(Object.keys(CV_HAVE).map((key) => [key, 0])),
+        cvMatches: 0, filmedMatches: 0, matchesWith: Object.fromEntries(Object.keys(CV_HAVE).map((key) => [key, 0])),
         cvTouches: 0, cvPassesAttempted: 0, cvPassesCompleted: 0,
         cvPassesUnknown: 0,
         cvCarries: 0, cvTackles: 0, cvInterceptions: 0, cvRecoveries: 0,
