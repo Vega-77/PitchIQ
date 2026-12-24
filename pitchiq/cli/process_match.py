@@ -371,6 +371,7 @@ class Run:
         self.early: dict[str, Started] = {}
         self.early_lock = threading.Lock()
         self.early_watch: threading.Thread | None = None
+        self.lean = False  # the first half's early pass started lean (PIQ_EARLY_LEAN)
         self.stopping = False
 
     def say(self, text: str) -> None:
@@ -1072,6 +1073,8 @@ def step_pins(r: Run, halves) -> None:
             if src:
                 pins_from_game(r, h1)
             offer(r, db, h1)
+    if r.lean:
+        panos_file(r).touch()  # the panoramas' commit is free: the early pass goes up
     moved = not transfer(r, h1, h2)['ok']
     if moved:
         r.say(f'camera: it moved between the halves, so {h2} needs pins of its own')
@@ -1401,16 +1404,53 @@ def ship_file(r: Run, t: str) -> Path:
 def start_early(r: Run, halves) -> None:
     """The first half's pass, started while the coach pins; the second's follows it."""
     h1 = r.tags[0]
-    if r.a.no_early or passed(h1) or not early_room(r, h1):
+    if r.a.no_early or passed(h1):
+        return
+    lean = None
+    if os.environ.get('PIQ_EARLY_LEAN') == '1':
+        room, lean = early_room_lean(r, h1)
+        if not room:
+            return
+    elif not early_room(r, h1):
         return
     for t in r.tags:
         ship_file(r, t).unlink(missing_ok=True)  # only this run's camera and passes say go
         (TRACK / 'half' / t / 'early.done').unlink(missing_ok=True)  # nor an older pass
-    early_pass(r, h1, halves[0])
+    panos_file(r).unlink(missing_ok=True)
+    r.lean = lean is not None
+    early_pass(r, h1, halves[0], lean)
     r.early_watch = threading.Thread(
         target=start_second, args=(r, halves[1]), name='early', daemon=True
     )
     r.early_watch.start()
+
+
+def panos_file(r: Run) -> Path:
+    """A lean early pass goes up to its full size once this file exists (half.py --full)."""
+    return r.out / 'panos_done'
+
+
+def early_room_lean(r: Run, t: str) -> tuple[bool, tuple[int, int] | None]:
+    """early_room with PIQ_EARLY_LEAN=1: (whether half t's pass may start early, the two
+    detector counts of a lean one or None for a whole one). Lean only where a whole one has
+    no room and a panorama is still to be made; one line says which of the three it is."""
+    from pitchiq.balltrack import config
+    from pitchiq.cli import preflight
+    from pitchiq.experiments import pincal as PC
+
+    pano = any(not PC.prepped(u) for u in r.tags)
+    ok, why = preflight.early_pass_room(pano)
+    if ok:
+        return True, None
+    lean, more = preflight.early_lean(config.HALF_WORKERS) if pano else (None, why)
+    if lean is None:
+        r.say(f'pass {t}: not started early, it runs in its usual place: {more}')
+        return False, None
+    r.say(
+        f'pass {t}: started early and lean: {lean[0]} detector processes and no classifier '
+        f'until the panoramas are made, then {lean[1]} processes: {more}'
+    )
+    return True, lean
 
 
 def early_room(r: Run, t: str, chain: bool = False) -> bool:
@@ -1427,7 +1467,7 @@ def early_room(r: Run, t: str, chain: bool = False) -> bool:
     return ok
 
 
-def early_pass(r: Run, t: str, frames) -> None:
+def early_pass(r: Run, t: str, frames, lean: tuple[int, int] | None = None) -> None:
     lo, hi = frames
     with r.early_lock:
         if r.stopping:
@@ -1437,6 +1477,8 @@ def early_pass(r: Run, t: str, frames) -> None:
         low = not ship.exists()
         why = f' early, its shipped chain after {ship.name}' + (', low priority' if low else '')
         args = ('pitchiq.balltrack.half', t, lo, hi, '--after', ship)
+        if lean:
+            args += ('--lean', lean[0], '--workers', lean[1], '--full', panos_file(r))
         r.early[t] = r.start(f'pass_{t}', args, low=low, why=why)
 
 

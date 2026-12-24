@@ -12,6 +12,7 @@ stops on any of them; with `--plan` it only lists them.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import shutil
 import subprocess
@@ -191,6 +192,43 @@ PASS_WAIT_S = 900.0
 # costs a crash, too much only time. (The two stopped attempts that morning, timing24/logs, went
 # down to 0.8 GB free.)
 START_KEEP_GB = 2.5
+# The lean early pass (PIQ_EARLY_LEAN=1, off by default): while the panoramas are made it runs
+# fewer detector processes and holds its classifier back; it goes up when they are done. From the
+# same run's procs.csv: PASS_COMMIT_GB was measured with PASS_WORKERS detector processes, each
+# held a median of 0.91 GB, and the classifier (score_candidates) 2.1 GB.
+PASS_WORKERS = 12
+WORKER_COMMIT_GB = 0.9
+CLASSIFY_COMMIT_GB = 2.0
+# Under this many the pass waits as it would without the switch. With n of 12 processes for the
+# ~40 min of the panoramas and the camera, the saving falls with n; at 3 the estimate is at the
+# 15 min under which it is not worth having (not measured).
+LEAN_MIN_WORKERS = 3
+
+
+def early_lean(full: int, free_commit=None) -> tuple[tuple[int, int] | None, str]:
+    """((detector processes beside the panoramas, detector processes after them), why) for a
+    lean early pass on the commit free now, at most `full` each; (None, why) when there is not
+    room for LEAN_MIN_WORKERS beside a panorama, or free commit cannot be read. The first
+    count leaves room for the panorama and START_KEEP_GB; the second for the whole pass and
+    START_KEEP_GB, since the panorama's commit is given back by then."""
+    commit = free_commit() if free_commit else free_commit_gb()
+    if commit is None:
+        return None, 'free commit not readable'
+
+    def most(spare: float) -> int:  # spare: commit over (or, negative, under) a full pass's
+        fewer = max(0, math.ceil((-spare - 1e-6) / WORKER_COMMIT_GB))
+        return min(full, PASS_WORKERS - fewer)
+
+    whole = PASS_COMMIT_GB + START_KEEP_GB
+    now = most(commit - (whole - CLASSIFY_COMMIT_GB + PANO_COMMIT_GB))
+    least = min(full, LEAN_MIN_WORKERS)
+    need = whole - CLASSIFY_COMMIT_GB + PANO_COMMIT_GB - (PASS_WORKERS - least) * WORKER_COMMIT_GB
+    if now < least:
+        return None, (
+            f'{commit:.1f} GB of commit free, {need:.1f} GB needed even with {least} detector '
+            'processes beside a panorama'
+        )
+    return (now, max(now, most(commit - whole))), f'{commit:.1f} GB of commit free'
 
 
 def early_pass_room(pano: bool, free_commit=None, chain: bool = False) -> tuple[bool, str]:

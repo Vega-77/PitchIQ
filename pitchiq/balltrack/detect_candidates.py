@@ -34,9 +34,14 @@ boundaries).  When a chunk's last worker returns, <tag>_k<chunk>.json records
 its part files; a rerun of the same command skips every chunk with a complete
 manifest, so a crash or a reboot costs at most the chunks in flight.
 
+DRUN_LEAN=<n> (half.py --lean) runs n of the processes until one of the files in DRUN_FULL
+exists, then all of them as commit allows. Anchors are cut as for [procs] either way, so
+the part files are the same.
+
     python -m pitchiq.balltrack.detect_candidates <lo> <hi> [procs] [tag]
 """
 
+import contextlib
 import io
 import json
 import multiprocessing as mp
@@ -78,6 +83,64 @@ def one_blas_pool(procs, **kw):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+GROW_POLL_S = 30  # how often a lean pool looks for room again
+
+
+def grow_by(missing, free_commit=None):
+    """How many of `missing` processes to add to a lean pool now: all there is commit for,
+    with the classifier's share (it starts at the same moment) and the kept GB left free."""
+    from ..cli import preflight
+
+    free = free_commit() if free_commit else preflight.free_commit_gb()
+    if free is None:
+        return missing
+    spare = free - preflight.START_KEEP_GB - preflight.CLASSIFY_COMMIT_GB
+    return max(0, min(missing, int((spare + 1e-6) // preflight.WORKER_COMMIT_GB)))
+
+
+def lean_results(todo, lean, procs, full_files, pool_args, pool=None, room=grow_by, poll_s=1.0):
+    """pool.imap_unordered(worker, todo) that starts with `lean` processes and, once one of
+    `full_files` exists, adds pools up to `procs` as `room` allows. A pool is given only as
+    many tasks as it has processes, so an added one has work at once."""
+    pool = pool or one_blas_pool
+    todo, running, pools = list(todo), [], []  # running: (pool number, async result)
+
+    def add(n):
+        pools.append((pool(n, **pool_args), n))
+
+    try:
+        add(lean)
+        next_look = 0.0
+        while todo or running:
+            have = sum(n for _, n in pools)
+            if (
+                have < procs
+                and time.monotonic() >= next_look
+                and any(os.path.exists(f) for f in full_files)
+            ):
+                next_look = time.monotonic() + GROW_POLL_S
+                n = room(procs - have)
+                if n:
+                    add(n)
+                    print('  %d processes now (%d added)' % (have + n, n), flush=True)
+            for i, (p, n) in enumerate(pools):
+                busy = sum(j == i for j, _ in running)
+                while todo and busy < n:
+                    running.append((i, p.apply_async(worker, (todo.pop(0),))))
+                    busy += 1
+            ready = [x for x in running if x[1].ready()]
+            running = [x for x in running if x not in ready]
+            for _, res in ready:
+                yield res.get()
+            if not ready:
+                time.sleep(poll_s)
+    finally:
+        for p, _ in pools:
+            p.terminate()
+        for p, _ in pools:
+            p.join()
 
 
 def worker(args):
@@ -452,8 +515,17 @@ def main():
             pool_args = dict(initializer=shared_matcher.init_worker, initargs=init)
         else:
             pool_args = {}
-        with one_blas_pool(procs, **pool_args) as pool:
-            for r in pool.imap_unordered(worker, todo):
+        lean = int(os.environ.get('DRUN_LEAN') or 0)
+        with contextlib.ExitStack() as stack:
+            if 0 < lean < procs:
+                full = os.environ.get('DRUN_FULL', '').split(os.pathsep)
+                print('  %d processes until %s' % (lean, ' or '.join(full)), flush=True)
+                results = lean_results(todo, lean, procs, full, pool_args)
+                stack.callback(results.close)
+            else:
+                pool = stack.enter_context(one_blas_pool(procs, **pool_args))
+                results = pool.imap_unordered(worker, todo)
+            for r in results:
                 ct = r['tag']
                 got_c[ct].append(r)
                 left[ct] -= 1

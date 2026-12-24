@@ -11,6 +11,10 @@ the shipped chain waits until <file> exists. process_match writes that file once
 coach's pins are in and the camera is accepted, so a half is detected while the coach
 pins (session step 3.12). half/<tag>/early.done says everything else has finished.
 
+With --lean <n> --full <file> (process_match under PIQ_EARLY_LEAN=1) the pass starts
+with n detector processes and no classifier, and goes up to --workers once <file> exists
+(or --after's file, which is written later): it runs beside the panoramas in less memory.
+
 detect_candidates.py runs over the whole half on the CPU. Each of its 5-minute chunks
 becomes a piece as soon as the chunks around it are done: the chunk plus
 `overlap` frames each side, run through the first part of the chain hybrid.sh runs on a
@@ -154,10 +158,14 @@ def seam_cut(left, right, edge, lo, hi):
 
 
 class Half:
-    def __init__(self, tag, lo, hi, workers, overlap, lanes=LANES, after=None):
+    def __init__(
+        self, tag, lo, hi, workers, overlap, lanes=LANES, after=None, lean=None, full=None
+    ):
         """Split lo..hi into pieces (one per detector chunk, ragged ends merged into a
         neighbour), each with its core and its window widened by `overlap`; open half/<tag>/log.txt.
         With `after`, the shipped chain waits until that file exists (camera_ready).
+        With `lean`, that many detector processes and no classifier until `full` or `after`
+        exists (full_size).
         """
         self.tag, self.lo, self.hi, self.workers, self.ov, self.lanes = (
             tag,
@@ -168,6 +176,8 @@ class Half:
             lanes,
         )
         self.after = after
+        self.lean, self.full = lean, full
+        self.grown = lean is None  # full_size has said yes
         self.ready = False  # camera_ready has said yes
         self.dir = os.path.join(S2, 'half', tag)
         os.makedirs(self.dir, exist_ok=True)
@@ -285,6 +295,18 @@ class Half:
                 )
             self.ready = True
         return True
+
+    def full_files(self):
+        """The files that end a lean start: --full's, and --after's, which comes later."""
+        return [f for f in (self.full, self.after) if f]
+
+    def full_size(self):
+        """Whether the pass may run everything: at once unless it started lean, else once one
+        of full_files exists."""
+        if not self.grown and any(os.path.exists(f) for f in self.full_files()):
+            self.grown = True
+            self.say('the panoramas are made: the classifier starts, the detector goes up')
+        return self.grown
 
     # ---- piece stages -----------------------------------------------------------------
 
@@ -423,6 +445,9 @@ class Half:
         """One GPU stage, piece by piece as `after` finishes them: the classifier."""
         try:
             while self.err is None:
+                if not self.full_size():
+                    time.sleep(5)
+                    continue
                 stage_, p = self.claim(
                     [(stage, p) for p in self.pieces if self.done(p['ptag'], after)]
                 )
@@ -532,6 +557,15 @@ class Half:
             % (len(self.pieces), sum(s['agreed'] for s in seams), len(seams))
         )
 
+    def detector_env(self):
+        """The detector's environment: with a lean start, how many processes to begin with and
+        the files that end it (detect_candidates.lean_results)."""
+        if self.lean is None:
+            return self.env
+        return dict(
+            self.env, DRUN_LEAN=str(self.lean), DRUN_FULL=os.pathsep.join(self.full_files())
+        )
+
     # ---- the run ----------------------------------------------------------------------------
 
     def main(self):
@@ -561,6 +595,7 @@ class Half:
             'HALF %s  %d..%d  %d pieces, overlap %d frames, detector %d workers, %d lanes'
             % (self.tag, self.lo, self.hi, len(self.pieces), self.ov, self.workers, self.lanes)
             + (', the shipped chain after %s' % self.after if self.after else '')
+            + (', %d of them until %s' % (self.lean, self.full) if self.lean else '')
         )
         dlog = open(os.path.join(self.dir, 'drun.log'), 'a', encoding='utf-8')
         detector_p = subprocess.Popen(
@@ -575,7 +610,7 @@ class Half:
                 self.tag,
             ],
             cwd=S2,
-            env=self.env,
+            env=self.detector_env(),
             stdout=dlog,
             stderr=subprocess.STDOUT,
         )
@@ -633,13 +668,15 @@ def main():
     ap.add_argument(
         '--stitch-only', action='store_true', help='re-stitch finished pieces, run nothing'
     )
+    ap.add_argument('--lean', type=int, help='start with this many detector processes')
+    ap.add_argument('--full', help='with --lean: go up to --workers once this file exists')
     a = ap.parse_args()
     if not a.stitch_only:
         try:
             check('balltrack')
         except MissingExtra as e:
             sys.exit(str(e))  # the message, with no traceback; exit status 1
-    h = Half(a.tag, a.lo, a.hi, a.workers, a.overlap, a.lanes, a.after)
+    h = Half(a.tag, a.lo, a.hi, a.workers, a.overlap, a.lanes, a.after, a.lean, a.full)
     h.stitch() if a.stitch_only else h.main()
 
 

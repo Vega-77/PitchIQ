@@ -1,0 +1,227 @@
+"""PIQ_EARLY_LEAN=1: the first half's pass may start beside the panoramas in less memory, with
+fewer detector processes and no classifier until they are made. Off by default, and off it
+starts exactly what it did."""
+
+import os
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from pitchiq.balltrack import config, detect_candidates, half
+from pitchiq.cli import preflight
+from pitchiq.cli import process_match as pm
+from pitchiq.experiments import pincal
+
+from test_half_lanes import finish, lanes
+
+FRAMES = [(0, 99), (100, 199)]
+
+
+@pytest.mark.parametrize(
+    'free, counts',
+    [(29.4, (12, 12)), (25.0, (9, 12)), (23.0, (7, 12)), (20.0, (3, 9)), (19.4, (3, 8))],
+)
+def test_the_counts_follow_free_commit(free, counts):
+    assert preflight.early_lean(12, lambda: free)[0] == counts
+
+
+def test_fewer_processes_asked_for_stay_the_most():
+    assert preflight.early_lean(6, lambda: 29.0)[0] == (6, 6)
+
+
+def test_too_little_commit_or_none_readable_means_no_lean_pass():
+    counts, why = preflight.early_lean(12, lambda: 19.3)
+    assert counts is None and '19.3 GB of commit free' in why and '19.4 GB needed' in why
+    assert preflight.early_lean(12, lambda: None)[0] is None
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    monkeypatch.setattr(pm, 'DATA', tmp_path)
+    monkeypatch.setattr(pm, 'TRACK', tmp_path / 'track')
+    monkeypatch.setattr(pm, 'passed', lambda t: False)
+    monkeypatch.setattr(pm, 'start_second', lambda r, frames: None)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: False)
+    monkeypatch.setattr(config, 'HALF_WORKERS', 12)
+    monkeypatch.delenv('PIQ_EARLY_LEAN', raising=False)
+    a = SimpleNamespace(game='zz', plan=False, video=tmp_path / 'v', lines='white', no_early=False)
+    r = pm.Run(a)
+    r.logs.mkdir(parents=True)
+    r.starts = []
+
+    def start(name, args, low=False, why=''):
+        r.starts.append(tuple(args))
+        return SimpleNamespace(name=name, proc=SimpleNamespace(poll=lambda: None, pid=0))
+
+    r.start = start
+    return r
+
+
+def commit(monkeypatch, gb):
+    monkeypatch.setattr(preflight, 'free_commit_gb', lambda: gb)
+
+
+def said(r):
+    log = r.out / 'run.log'
+    return log.read_text(encoding='utf-8') if log.exists() else ''
+
+
+def test_off_by_default_a_pass_with_no_room_waits(run, monkeypatch):
+    commit(monkeypatch, 25.0)
+    pm.start_early(run, FRAMES)
+    assert run.starts == [] and not run.lean
+    assert 'it runs in its usual place: 25.0 GB of commit free, 29.5 GB needed' in said(run)
+
+
+def test_on_it_starts_lean(run, monkeypatch):
+    commit(monkeypatch, 25.0)
+    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
+    pm.panos_file(run).touch()  # an older run's
+    pm.start_early(run, FRAMES)
+    ship = run.out / 'ship_zz1'
+    assert run.starts == [
+        ('pitchiq.balltrack.half', 'zz1', 0, 99, '--after', ship)
+        + ('--lean', 9, '--workers', 12, '--full', pm.panos_file(run))
+    ]
+    assert run.lean and not pm.panos_file(run).exists()
+    assert '9 detector processes and no classifier' in said(run)
+
+
+def test_on_with_room_for_a_whole_pass_nothing_changes(run, monkeypatch):
+    commit(monkeypatch, 40.0)
+    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
+    pm.start_early(run, FRAMES)
+    assert run.starts == [('pitchiq.balltrack.half', 'zz1', 0, 99, '--after', run.out / 'ship_zz1')]
+    assert not run.lean
+
+
+def test_on_with_too_little_it_waits_and_says_so_once(run, monkeypatch):
+    commit(monkeypatch, 18.0)
+    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
+    pm.start_early(run, FRAMES)
+    assert run.starts == []
+    assert said(run).count('pass zz1:') == 1 and '19.4 GB needed' in said(run)
+
+
+def test_on_with_the_panoramas_made_there_is_no_lean_start(run, monkeypatch):
+    commit(monkeypatch, 21.0)  # 22.5 is what a whole pass without a panorama asks
+    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
+    monkeypatch.setattr(pincal, 'prepped', lambda t: True)
+    pm.start_early(run, FRAMES)
+    assert run.starts == [] and '22.5 GB needed' in said(run)
+
+
+@pytest.mark.parametrize('lean', [True, False])
+def test_the_pins_step_says_when_the_panoramas_are_made(run, monkeypatch, lean):
+    made = []
+
+    def py(name, *args, **kw):
+        assert not pm.panos_file(run).exists()  # not before the last panorama
+        made.append(name)
+
+    def stop(*a):
+        raise pm.Stop('far enough')
+
+    def start_early(r, halves):
+        r.lean = lean
+
+    run.py = py
+    run.a.pins_from, run.a.team, run.a.match, run.a.no_publish = 'aa', None, None, True
+    monkeypatch.setattr(pm, 'start_early', start_early)
+    monkeypatch.setattr(pm, 'pins_from_game', lambda r, t: None)
+    monkeypatch.setattr(pm, 'offer', lambda r, db, t: None)
+    monkeypatch.setattr(pm, 'transfer', stop)
+    with pytest.raises(pm.Stop):
+        pm.step_pins(run, FRAMES)
+    assert made == ['pano_zz1', 'pano_zz2']
+    assert pm.panos_file(run).exists() is lean
+
+
+# ---------------------------------------------------------------- the pass
+
+
+def test_a_lean_pass_holds_the_classifier_until_the_panoramas_are_made(tmp_path, monkeypatch):
+    h, log, _, threads = lanes(tmp_path, monkeypatch, after=str(tmp_path / 'ship'))
+    h.lean, h.full, h.grown = 3, str(tmp_path / 'panos'), False
+    for t in threads:
+        t.daemon = True
+        t.start()
+    deadline = time.time() + 30
+    while sum(n == 'build' for n, _ in log) < 4 and time.time() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.2)
+    assert not any(n == 'classify' for n, _ in log)
+    (tmp_path / 'panos').touch()
+    while sum(n == 'classify' for n, _ in log) < 4 and time.time() < deadline:
+        time.sleep(0.02)
+    assert sum(n == 'classify' for n, _ in log) == 4
+    (tmp_path / 'ship').touch()
+    finish(h, threads)
+
+
+def test_only_a_lean_pass_tells_the_detector(tmp_path, monkeypatch):
+    monkeypatch.setattr(half, 'S2', str(tmp_path))
+    plain = half.Half('t', 0, 8999, 12, 300)
+    assert plain.detector_env() is plain.env and plain.full_size()
+    lean = half.Half('t', 0, 8999, 12, 300, after='ship', lean=4, full='panos')
+    env = lean.detector_env()
+    assert env['DRUN_LEAN'] == '4' and env['DRUN_FULL'] == os.pathsep.join(['panos', 'ship'])
+    assert not lean.full_size()
+
+
+# ---------------------------------------------------------------- the detector
+
+
+class Pool:
+    """An mp.Pool that runs a task when it is asked for, and notes the most it had at once."""
+
+    def __init__(self, made, n, **kw):
+        self.n, self.given = n, 0
+        made.append(self)
+
+    def apply_async(self, fn, args):
+        self.given += 1
+        done = threading.Event()
+
+        def later():
+            time.sleep(0.05)
+            done.set()
+
+        threading.Thread(target=later, daemon=True).start()
+        return SimpleNamespace(ready=done.is_set, get=lambda: args[0])
+
+    def terminate(self):
+        pass
+
+    def join(self):
+        pass
+
+
+def test_a_lean_detector_runs_every_task_and_goes_up_when_told(tmp_path):
+    made, got, flag = [], [], tmp_path / 'panos'
+    results = detect_candidates.lean_results(
+        range(20),
+        2,
+        5,
+        [str(flag)],
+        {},
+        pool=lambda n, **kw: Pool(made, n),
+        room=lambda missing: missing,
+        poll_s=0.01,
+    )
+    for r in results:
+        got.append(r)
+        if len(got) == 4:
+            assert [p.n for p in made] == [2]
+            flag.touch()
+    assert sorted(got) == list(range(20))
+    assert [p.n for p in made] == [2, 3] and made[1].given > 0
+
+
+def test_it_adds_only_what_there_is_commit_for():
+    assert detect_candidates.grow_by(9, lambda: 40.0) == 9
+    assert detect_candidates.grow_by(9, lambda: 7.3) == 3  # 7.3 - 2.5 kept - 2.0 classifier
+    assert detect_candidates.grow_by(9, lambda: 3.0) == 0
+    assert detect_candidates.grow_by(9, lambda: None) == 9
