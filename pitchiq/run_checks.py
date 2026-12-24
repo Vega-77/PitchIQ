@@ -20,6 +20,7 @@ odd. Where each comes from is written beside it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 
 # One half's rate (touches, passes, spells a minute) or share (ball seen, a clear holder, the
@@ -207,9 +208,33 @@ def self_checks(
     return out
 
 
+def plain_possession(text: str) -> str:
+    """A failed possession check's text (`possession`) in a coach's words, one sentence. The
+    '4.5 s each' in it is the ball-seen time over the pieces, not how long a piece lasts, so it
+    is not repeated; the count of pieces is the possession's own. Never says 'spells'."""
+    m = re.match(r'(\d+) spells, [\d.]+ s each on average: (under|over) ', text)
+    if m:
+        n = int(m.group(1))
+        pieces = f'{n} separate piece{"" if n == 1 else "s"}'
+        if m.group(2) == 'under':
+            return f'The video lost sight of the ball too often: possession came out as {pieces}.'
+        return (
+            f'The video kept a player on the ball through stoppages: possession came out as only '
+            f'{pieces} for the time the ball was seen.'
+        )
+    if text.startswith('no possession spells'):
+        return 'The video found no possession at all.'
+    return 'The check on possession failed for this video.'
+
+
 def flags(checks: list[Check]) -> list[str]:
-    """The warnings line of every failed check."""
-    return [f'self-check ({c.key}): {c.text}' for c in checks if c.ok is False]
+    """The warnings line of every failed check. A possession failure is said in plain words
+    (`plain_possession`), as the stat bar says it."""
+    return [
+        plain_possession(c.text) if c.key == 'possession' else f'self-check ({c.key}): {c.text}'
+        for c in checks
+        if c.ok is False
+    ]
 
 
 def as_json(checks: list[Check]) -> list[dict]:

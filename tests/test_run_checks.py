@@ -175,3 +175,18 @@ def test_the_camera_comparison_runs_once_after_calibrating(tmp_path):
     said.clear()
     pm.venue(r)
     assert said == ['camera against earlier games: done']
+
+
+def test_a_failed_possession_check_is_a_plain_warning_with_the_same_words_as_the_stat_bar():
+    from pitchiq import stat_bar
+
+    text = '594 spells, 4.5 s each on average: under 5 s, the ball is lost too often to follow'
+    checks = [rc.Check('possession', False, text), rc.Check('goals', False, 'found 0-0')]
+    out = rc.flags(checks)
+    assert out == [
+        'The video lost sight of the ball too often: possession came out as 594 separate pieces.',
+        'self-check (goals): found 0-0',
+    ]
+    assert all('spell' not in w for w in out[:1])
+    bar = stat_bar.stat_bar({'teams': {}}, rc.as_json(checks[:1]))
+    assert bar['stats']['touches']['text'] == out[0]

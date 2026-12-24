@@ -115,8 +115,7 @@ def test_a_failed_possession_check_is_the_reason_where_possession_is_missing():
     said = bar['stats']['possession']
     assert said['state'] == sb.HIDDEN
     assert said['text'] == (
-        'The video lost sight of the ball so often that possession came out as 594 '
-        'very short stretches of about 4.5 seconds.'
+        'The video lost sight of the ball too often: possession came out as 594 separate pieces.'
     )
     assert 'spell' not in said['text'] and 'run' not in said['text'].split()
     # Everything that stands on possession says the same, once, and nothing else changes.
@@ -133,22 +132,26 @@ def test_a_failed_possession_check_is_the_reason_where_possession_is_missing():
     assert sb.stat_bar(report(), unknown)['stats']['possession']['text'] == sb.POSSESSION
 
 
-def test_a_possession_check_that_is_too_long_or_unknown_is_still_plain():
+def test_every_possession_failure_reads_plainly():
     def reason(text):
         checks = [c for c in ALL_OK if c['key'] != 'possession'] + [
             check('possession', False, text)
         ]
         return sb.stat_bar(report(), checks)['stats']['touches']['text']
 
-    long = reason(
+    assert reason(
         '12 spells, 61.0 s each on average: over 40 s, a holder was kept through stoppages'
+    ) == (
+        'The video kept a player on the ball through stoppages: possession came out as only '
+        '12 separate pieces for the time the ball was seen.'
     )
-    assert long == (
-        'The video kept a player on the ball through stoppages, so possession came out as 12 '
-        'stretches of about 61.0 seconds.'
+    assert reason(
+        '1 spells, 3.0 s each on average: under 5 s, the ball is lost too often to follow'
+    ) == ('The video lost sight of the ball too often: possession came out as 1 separate piece.')
+    assert reason('no possession spells at all') == 'The video found no possession at all.'
+    assert reason('something new: spells of a kind nobody wrote yet') == (
+        'The check on possession failed for this video.'
     )
-    other = reason('no possession spells at all')
-    assert other == 'Possession is not trusted here: no possession spells at all.'
 
 
 def _site(path):

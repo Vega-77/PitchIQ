@@ -29,8 +29,9 @@ docs/stat-bar.md together.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
+
+from pitchiq.run_checks import plain_possession
 
 VERSION = 1
 SHOWN, FLOOR, HIDDEN = 'shown', 'floor', 'hidden'
@@ -129,20 +130,6 @@ def _sentence(text: str) -> str:
     return text[:1].upper() + text[1:] + ('' if text.endswith('.') else '.')
 
 
-def _possession_reason(text: str) -> str:
-    """The possession check's sentence (`run_checks.possession`) in a coach's words, with its
-    numbers: '594 spells, 4.5 s each on average: under 5 s, the ball is lost too often ...'."""
-    m = re.match(r'(\d+) spells, ([\d.]+) s each on average: (under|over) ', text)
-    if not m:  # a sentence this does not know: the check's own, said plainly
-        return 'Possession is not trusted here: ' + text.replace(': ', ' - ', 1)
-    n, secs, which = m.groups()
-    if which == 'under':
-        return (f'The video lost sight of the ball so often that possession came out as {n} '
-                f'very short stretches of about {secs} seconds')  # fmt: skip
-    return (f'The video kept a player on the ball through stoppages, so possession came out as '
-            f'{n} stretches of about {secs} seconds')  # fmt: skip
-
-
 def _gates(report: dict, checks: dict) -> dict[str, str]:
     """This match's gates: what fails, by family or key, with the sentence that says why."""
     out: dict[str, str] = {}
@@ -150,7 +137,7 @@ def _gates(report: dict, checks: dict) -> dict[str, str]:
     if goals and goals.get('ok') is False:
         out['family:goals'] = _sentence(goals['text'])
     if poss and poss.get('ok') is False:
-        out['family:possession'] = _sentence(_possession_reason(poss['text']))
+        out['family:possession'] = _sentence(plain_possession(poss['text']))
     if cam and cam.get('ok') is False:
         out['placed'] = _sentence('the camera check failed: ' + cam['text'])
     teams = [(report.get('teams') or {}).get(t) or {} for t in ('team_a', 'team_b')]
