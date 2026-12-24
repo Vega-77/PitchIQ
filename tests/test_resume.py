@@ -194,4 +194,7 @@ def test_short_commit_warns_and_goes_on_unless_the_page_file_cannot_grow(
         assert 'WARNING checks: This PC is short of memory' in said
         # the closing line does not call the memory fine right after that
         assert 'memory, GPU' not in said
-        assert 'checks: inputs, disk, GPU and halves are fine; memory is short (see the warning above)' in said
+        assert (
+            'checks: inputs, disk, GPU and halves are fine; memory is short (see the warning above)'
+            in said
+        )
