@@ -872,8 +872,10 @@ function renderThumbControl(view) {
           + 'footage so you could match the figures to names.'
         : `${plural(ours, 'picture')} of your players, cut out of the footage so you could `
           + 'match the figures to names.'
-          + (rest ? ` ${rest} more are of the other team or of figures whose team is unclear; `
-              + 'the button deletes those too.' : ''))
+          + (rest === 1 ? ' 1 more is of the other team or of a figure whose team is unclear; '
+              + 'the button deletes that one too.' : '')
+          + (rest > 1 ? ` ${rest} more are of the other team or of figures whose team is `
+              + 'unclear; the button deletes those too.' : ''))
         + ' Once the matching is done they are not needed.';
     host.append(line);
 
