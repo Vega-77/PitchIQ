@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { SHOT_RESULTS_SHOWN } from './report-format.js?v=181';
+import { SHOT_RESULTS_SHOWN } from './report-format.js?v=182';
 
 // --------------------------------------------------------- stats, by kind
 //
@@ -60,7 +60,7 @@ export const STAT_TYPES = [
     {
         id: 'shape',
         title: 'Shape',
-        note: 'Averaged across the run, and only as good as the calibration. '
+        note: 'Averaged across the match, and only as good as the calibration. '
             + 'The goalkeepers are left out of every row: a keeper stands '
             + 'behind his defence at every moment, so counting him would pull '
             + 'the back line several metres deeper than it was played.',

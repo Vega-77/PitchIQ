@@ -228,7 +228,7 @@ export function networkNote(network, options = {}) {
             + ' Name them under "Who the video tracked" and they join the picture.');
     }
     if (unplaced) {
-        parts.push(`${unplaced} had no position — this run has no pitch`
+        parts.push(`${unplaced} had no position — this video has no pitch`
             + ' calibration, so they count but cannot be drawn.');
     }
     if (undirected) {

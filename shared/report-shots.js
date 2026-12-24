@@ -3,7 +3,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=181';
+import { REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=182';
 
 // -------------------------------------------- marking the model's predictions
 //
@@ -175,7 +175,7 @@ export function headerNote(correction) {
     }
     if (unscorable) {
         const it = unscorable === 1 ? 'it is' : 'they are';
-        parts.push(`${unscorable}${scored ? ' more' : ''} came from a run made`
+        parts.push(`${unscorable}${scored ? ' more' : ''} came from a match processed`
             + ' before the header figure existed, so'
             + ` ${it} left out of these totals rather than counted as foot`
             + ' shots. Re-running the pipeline brings'

@@ -239,7 +239,7 @@ describe('headerNote', () => {
     test('a mixed match says both things, and which is which', () => {
         const text = note(3, 1, 0.82, 0.51);
         assert.match(text, /2 shots you tagged as a header are scored as one/);
-        assert.match(text, /1 more came from a run/);
+        assert.match(text, /1 more came from a match processed/);
     });
 });
 

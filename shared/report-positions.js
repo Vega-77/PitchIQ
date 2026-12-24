@@ -227,7 +227,7 @@ export function coverageVerdict(coverage) {
 }
 
 const WITHHELD_NOTES = {
-    unknown: 'This run did not record how much of the pitch the camera saw, so '
+    unknown: 'The video did not record how much of the pitch the camera saw, so '
         + 'the positions below are shown without a verdict — a camera that '
         + 'favoured one end drags deep players up the pitch by several metres, '
         + 'and there is no way to tell from here whether this one did.',
