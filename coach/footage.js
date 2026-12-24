@@ -119,8 +119,8 @@ function renderMatchNow(videoS, period) {
     if (period === HALF_TIME || reading === 'half-time') {
         what.textContent = 'the video is inside the interval';
     } else if (!clockMap().isMatchMinute(videoS)) {
-        // No second-half kick-off saved: the reading counts from where that half's video starts.
-        what.textContent = 'of that half\'s video, not a minute of the match';
+        // The reading above already says what it counts from ("2nd half, 06:52 in").
+        what.textContent = '— not a minute of the match';
     } else {
         what.textContent = period
             ? `on the match clock — ${period === SECOND_HALF ? 'second' : 'first'} half`

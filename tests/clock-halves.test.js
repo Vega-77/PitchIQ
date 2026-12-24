@@ -123,3 +123,96 @@ describe('minutes a figure was followed (the linking list)', () => {
         assert.equal(report.followedMinutes(null, null, 30), null);
     });
 });
+
+// The two real matches with no kick-off offset saved, against the raw event times of their
+// reports (PitchIQ-data/s4-3 ww_report.json, eb_report.json): a moment's time into its half is
+// its timestamp minus where that half starts in `cv.halves`.
+const WW_NONE = { cv: { halves: [{ start_s: 780, end_s: 3360.033 }, { start_s: 4020, end_s: 7005.033 }] } };
+const EB_NONE = { cv: { halves: [{ start_s: 2560, end_s: 5145.033 }, { start_s: 5625, end_s: 8370.033 }] } };
+const WW_FIRST = [[831.433, '00:51'], [1353.5, '09:33'], [1930.633, '19:10'], [2416.867, '27:16'], [3260.4, '41:20']];
+const EB_FIRST = [[2582.8, '00:22'], [3172.933, '10:12'], [3968.8, '23:28'], [4563.167, '33:23'], [5039.8, '41:19']];
+
+describe('a first half with no kick-off offset saved', () => {
+    for (const [name, match, first, second, secondAt] of [
+        ['ww', WW_NONE, WW_FIRST, 5407, '23:07'],
+        ['eb', EB_NONE, EB_FIRST, 7112, '24:47'],
+    ]) {
+        test(`${name}: the first half counts from where it starts, not from the video's start`, () => {
+            const clock = report.clockFromMatch(match);
+            assert.equal(clock.offsetKnown, false);
+            for (const [t, into] of first) assert.equal(clock.stamp(t, mmss), `1st half, ${into} in`);
+            assert.equal(clock.stamp(second, mmss), `2nd half, ${secondAt} in`);
+            assert.equal(clock.isMatchMinute(first[0][0]), false);
+            assert.equal(clock.isMatchMinute(second), false);
+        });
+    }
+
+    test('ww and eb: the longest lost stretches the check reported (the fault was 55:20 and 70:59)', () => {
+        assert.equal(report.clockFromMatch(WW_NONE).stamp(3320, mmss), '1st half, 42:20 in');
+        assert.equal(report.clockFromMatch(EB_NONE).stamp(4259, mmss), '1st half, 28:19 in');
+        assert.equal(report.clockFromMatch(WW_NONE).stamp(6606, mmss), '2nd half, 43:06 in');
+    });
+
+    test('ranges, bars and the break say the same thing', () => {
+        const ww = report.clockFromMatch(WW_NONE);
+        assert.equal(ww.stampRange(780 + 60, 780 + 1860, mmss), '1st half, 01:00\u201331:00 in');
+        assert.equal(ww.stampRange(780 + 2400, 4020 + 120, mmss), '1st half, 40:00 in \u2013 2nd half, 02:00 in');
+        assert.equal(ww.stampRange(3400, 3900, mmss), 'half-time');
+        assert.equal(ww.stamp(3600, mmss), 'half-time');
+        assert.equal(ww.minuteRange(780 + 720, 780 + 1080), '1st half, 12\u201318 min in');
+        // eb's first two pressing blocks read "13-28'" and "43-58'" when the video's time stood in for the clock.
+        const eb = report.clockFromMatch(EB_NONE);
+        assert.equal(eb.minuteRange(2560 + 13 * 60, 2560 + 28 * 60), '1st half, 13\u201328 min in');
+        assert.equal(eb.minuteRange(5625 + 180, 5625 + 540), '2nd half, 3\u20139 min in');
+        assert.equal(eb.stamp(100, mmss), '1st half, 00:00 in', 'before the half starts reads as its start');
+    });
+
+    test('a missing offset is not an offset saved as 0', () => {
+        const saved0 = report.clockFromMatch({ ...WW_NONE, videoOffsetS: 0 });
+        assert.equal(saved0.offsetKnown, true);
+        assert.equal(saved0.stamp(3320, mmss), '55:20');
+        assert.equal(report.clockFromMatch({ ...WW_NONE, videoOffsetS: null }).offsetKnown, false);
+        assert.equal(report.clockFromMatch({ ...WW_NONE, videoOffsetS: 780 }).stamp(3320, mmss), '42:20');
+    });
+
+    test('a kick-off with no offset beside it is not used to place the second half', () => {
+        const clock = report.clockFromMatch({ ...WW_NONE, secondHalfVideoS: 4020, halfTimeClockS: 2580 });
+        assert.equal(clock.knowsSecondHalf, false);
+        assert.equal(clock.stamp(5407, mmss), '2nd half, 23:07 in');
+    });
+
+    test('a report of one half, or of none, says what is true of it', () => {
+        const one = report.clockFromMatch({ cv: { halves: [{ start_s: 780, end_s: 3360 }] } });
+        assert.equal(one.stamp(3320, mmss), '42:20 into the half');
+        assert.equal(one.stampRange(780, 1380, mmss), '00:00\u201310:00 into the half');
+        assert.equal(one.minuteRange(780 + 120, 780 + 600), '2\u201310 min into the half');
+        assert.equal(one.isMatchMinute(3320), false);
+        const none = report.clockFromMatch({ cv: { durationS: 5330 } });
+        assert.equal(none.stamp(3320, mmss), '55:20 into the video');
+        assert.equal(none.stampRange(60, 660, mmss), '01:00\u201311:00 into the video');
+        assert.equal(none.minuteRange(60, 660), '1\u201311 min into the video');
+        assert.equal(report.clockFromMatch(undefined).stamp(3320, mmss), '55:20 into the video');
+    });
+
+    test('with everything saved nothing changes', () => {
+        const ww = report.clockFromMatch({ ...WW_NONE, videoOffsetS: 780, secondHalfVideoS: 4020, halfTimeClockS: 2580 });
+        assert.equal(ww.periods, null);
+        for (const [t, into] of WW_FIRST) assert.equal(ww.stamp(t, mmss), into);
+        assert.equal(ww.stamp(5407, mmss), mmss(2580 + 5407 - 4020));
+        assert.equal(ww.stampRange(831.433, 1353.5, mmss), '00:51\u201309:33');
+        assert.equal(ww.minuteRange(780 + 720, 780 + 1080), "12\u201318'");
+        assert.equal(report.clockBasisNote(ww), null);
+    });
+});
+
+describe('the one sentence about what the times count from', () => {
+    test('says it once, for each state of the clock', () => {
+        const note = (match) => report.clockBasisNote(report.clockFromMatch(match));
+        assert.equal(note(WW_NONE), 'No kick-off time is saved for this match, so times count from where the run marks each half starting in the video (\u201c1st half, 42:20 in\u201d, \u201c2nd half, 06:52 in\u201d), not as minutes of the match.');
+        assert.equal(note({ ...EB_NONE, videoOffsetS: 2560 }), 'No second-half kick-off is saved, so first-half times are minutes of the match and second-half times count from where the run marks that half starting in the video (\u201c2nd half, 06:52 in\u201d).');
+        assert.match(note({ cv: { halves: [{ start_s: 780, end_s: 3360 }] } }), /where the run marks the half starting.*12:03 into the half/);
+        assert.match(note({ cv: { durationS: 5330 } }), /times are positions in the video/);
+        assert.equal(note({ ...EB_NONE, videoOffsetS: 2560, secondHalfVideoS: 5625, halfTimeClockS: 2585 }), null);
+        assert.equal(note({ videoOffsetS: 2560, cv: { durationS: 5330 } }), null, 'an old report with an offset reads as it did');
+    });
+});
