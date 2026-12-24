@@ -183,9 +183,13 @@ describe('a first half with no kick-off offset saved', () => {
     });
 
     test('a missing offset is not an offset saved as 0', () => {
-        const saved0 = report.clockFromMatch({ ...WW_NONE, videoOffsetS: 0 });
+        // Halves that start at the start of the video: a saved 0 is a kick-off there.
+        const saved0 = report.clockFromMatch({
+            videoOffsetS: 0,
+            cv: { halves: [{ start_s: 0, end_s: 2580 }, { start_s: 3240, end_s: 6225 }] },
+        });
         assert.equal(saved0.offsetKnown, true);
-        assert.equal(saved0.stamp(3320, mmss), '55:20');
+        assert.equal(saved0.stamp(1000, mmss), '16:40');
         assert.equal(report.clockFromMatch({ ...WW_NONE, videoOffsetS: null }).offsetKnown, false);
         assert.equal(report.clockFromMatch({ ...WW_NONE, videoOffsetS: 780 }).stamp(3320, mmss), '42:20');
     });
@@ -224,7 +228,7 @@ describe('the one sentence about what the times count from', () => {
     test('says it once, for each state of the clock', () => {
         const note = (match) => report.clockBasisNote(report.clockFromMatch(match));
         assert.equal(note(WW_NONE), 'No kick-off time is saved for this match, so times count from the start of each half in the video (\u201c1st half, 42:20 in\u201d, \u201c2nd half, 06:52 in\u201d). The start of a half is estimated from the video, so a time can be a minute or more off the match clock. Save the kick-off under Video link on the match page.');
-        assert.equal(note({ ...EB_NONE, videoOffsetS: 2560 }), 'No second-half kick-off is saved, so first-half times are minutes of the match and second-half times count from the start of that half in the video (\u201c2nd half, 06:52 in\u201d). The start of a half is estimated from the video, so a time can be a minute or more off the match clock. Save the second-half kick-off under Video link on the match page.');
+        assert.equal(note({ ...EB_NONE, videoOffsetS: 2560, halfTimeClockS: 2585 }), 'No second-half kick-off is saved, so first-half times are minutes of the match and second-half times count from the start of that half in the video (\u201c2nd half, 06:52 in\u201d). The start of a half is estimated from the video, so a time can be a minute or more off the match clock. Save the second-half kick-off under Video link on the match page.');
         assert.match(note({ cv: { halves: [{ start_s: 780, end_s: 3360 }] } }), /from the start of the half in the video.*12:03 into the half/);
         assert.match(note({ cv: { durationS: 5330 } }), /times are positions in the video/);
         assert.equal(note({ ...EB_NONE, videoOffsetS: 2560, secondHalfVideoS: 5625, halfTimeClockS: 2585 }), null);

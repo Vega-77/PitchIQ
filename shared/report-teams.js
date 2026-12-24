@@ -4,8 +4,8 @@
 
 import {
     num, passRate, passResultsSeen, share, SHOT_RESULTS_SHOWN,
-} from './report-format.js?v=184';
-import { possessionIsInPlay, shapeConfidence, shapeError, xgTrust } from './report-quality-notes.js?v=184';
+} from './report-format.js?v=189';
+import { possessionIsInPlay, shapeConfidence, shapeError, xgTrust } from './report-quality-notes.js?v=189';
 
 // ------------------------------------------------- comparing the two sides
 //
@@ -160,18 +160,6 @@ export function insideNoise(a, b) {
 }
 
 const clampPct = (value) => Math.max(0, Math.min(100, value));
-
-/**
- * A tagged count, or an em dash when there is no log to have counted it.
- *
- * The scoreline is the loudest thing on both the match report and the half-time
- * page, and `aggregateMatch` initialises every count to zero — so a match nobody
- * ran the tablet for led with **0–0** in the largest type on the page. A match
- * that was filmed and not tagged is the ordinary case, not a corner one, and
- * nil-all is a result somebody could repeat out loud. Absent is not zero here
- * for the same reason it is not in `whistleFrom`, and louder.
- */
-export const taggedCount = (count, log) => ((log || []).length ? (count ?? 0) : '—');
 
 /**
  * The figures somebody tapped, as rows — for the match report and for the

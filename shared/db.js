@@ -7,14 +7,15 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=184';
-import { EVENT_TYPES } from './events.js?v=184';
+import { db } from './firebase-init.js?v=189';
+import { EVENT_TYPES } from './events.js?v=189';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
-} from './report.js?v=184';
+    matchScore, hasTagLog, videoHalvesOf,
+} from './report.js?v=189';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -756,6 +757,16 @@ export function aggregateMatch(log, roster) {
  * the timeline and the scoreline, and the cv* inputs that reach a player only
  * through a mapping a coach confirmed.
  */
+/**
+ * Where the halves are in the video, for a player's copy of the match, so their page names a
+ * moment by the same half the coach's does. Nothing when the report does not say.
+ */
+function videoHalvesField(match) {
+    const halves = videoHalvesOf(match);
+    if (!halves) return {};
+    return { videoHalves: halves.map(([a, b]) => ({ start_s: a, end_s: b })) };
+}
+
 export async function publishReports({ teamId, matchId, match, team, players, score, extra = {} }) {
     const batch = writeBatch(db);
 
@@ -780,8 +791,12 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
         // The length of the footage the report covers; null when the report does not hold it.
         lengthS: extra.matchLengthS ?? null,
     };
+    // A tag log gives the score. With none, the score the match already holds stays as it is,
+    // and the counts of `score` (all nought) are never written over it.
+    const tagged = hasTagLog(extra.log, match);
     const context = {
-        matchId, match, team, score,
+        matchId, match, team, tagged,
+        score: tagged ? score : matchScore(match),
         log: extra.log || [],
         roster: extra.roster || [],
         counts: extra.counts || null,
@@ -812,13 +827,20 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
     }
 
     // Store the score on the match itself so the dashboard can show a season
-    // record without re-reading every match's full event log.
-    batch.update(doc(db, 'teams', teamId, 'matches', matchId), {
-        finalized: true,
-        scoreUs: score?.us ?? 0,
-        scoreThem: score?.them ?? 0,
-    });
+    // record without re-reading every match's full event log. Untagged, the stored score is
+    // not touched. The rules want both numbers on a published match, so a document that has
+    // none gets the 0-0 every match is set up with, which the pages read as no score.
+    const result = { finalized: true };
+    if (tagged) {
+        result.scoreUs = score?.us ?? 0;
+        result.scoreThem = score?.them ?? 0;
+    } else if (!Number.isInteger(match.scoreUs) || !Number.isInteger(match.scoreThem)) {
+        result.scoreUs = 0;
+        result.scoreThem = 0;
+    }
+    batch.update(doc(db, 'teams', teamId, 'matches', matchId), result);
     await batch.commit();
+    return result;
 }
 
 /**
@@ -830,7 +852,7 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
  */
 function playerReportDoc(player, linkedUid, context) {
     const {
-        matchId, match, team, score, log, roster, counts,
+        matchId, match, team, score, tagged, log, roster, counts,
         cvByPlayer, coverageContext, cvShotRows, matchStatBar,
     } = context;
     return {
@@ -872,15 +894,19 @@ function playerReportDoc(player, linkedUid, context) {
         // rules-only way to give them part of a collection — so
         // anything they should see has to be copied here at publish
         // time. See the collection-group note in firestore.rules.
-        scoreUs: score?.us ?? 0,
-        scoreThem: score?.them ?? 0,
+        // Null is "not known", never 0-0. `tagged` is what says the counts above are
+        // counts and not blanks: an entered score is no evidence of that.
+        scoreUs: score?.us ?? null,
+        scoreThem: score?.them ?? null,
+        tagged,
         teamCounts: counts || null,
         timeline: playerTimeline(log, roster, player.id),
         matchId,
         videoUrl: match.videoUrl || null,
+        ...videoHalvesField(match),
         // All three, because the player portal seeks this footage too
         // and one offset only reaches half-time. See `clockFromMatch`.
-        videoOffsetS: match.videoOffsetS ?? 0,
+        videoOffsetS: match.videoOffsetS ?? null,
         secondHalfVideoS: match.secondHalfVideoS ?? null,
         halfTimeClockS: match.halfTimeClockS ?? null,
 
@@ -935,7 +961,7 @@ export async function pushVideoToReports(teamId, matchId, videoUrl, timing = {})
             // the offset but not the second anchor would seek every one of
             // their second-half touches into the interval — which looks like
             // the video being broken rather than like a number being unset.
-            videoOffsetS: timing.videoOffsetS ?? 0,
+            videoOffsetS: timing.videoOffsetS ?? null,
             secondHalfVideoS: timing.secondHalfVideoS ?? null,
             halfTimeClockS: timing.halfTimeClockS ?? null,
         });
@@ -946,11 +972,11 @@ export async function pushVideoToReports(teamId, matchId, videoUrl, timing = {})
 
 export function seasonSummary(matches) {
     const played = matches.filter((m) => m.finalized);
+    // A published match nobody scored is played, but has no result to count.
+    const scores = played.map(matchScore).filter(Boolean);
 
     let won = 0, drawn = 0, lost = 0, scored = 0, conceded = 0;
-    for (const m of played) {
-        const us = m.scoreUs ?? 0;
-        const them = m.scoreThem ?? 0;
+    for (const { us, them } of scores) {
         scored += us;
         conceded += them;
         if (us > them) won += 1;
@@ -961,9 +987,13 @@ export function seasonSummary(matches) {
     return {
         played: played.length,
         upcoming: matches.length - played.length,
-        won, drawn, lost, scored, conceded,
-        goalDifference: scored - conceded,
-        record: `${won}-${drawn}-${lost}`,
+        unscored: played.length - scores.length,
+        // With no score at all there is no record to show, not a record of noughts.
+        won, drawn, lost,
+        scored: scores.length || !played.length ? scored : null,
+        conceded: scores.length || !played.length ? conceded : null,
+        goalDifference: scores.length || !played.length ? scored - conceded : null,
+        record: scores.length || !played.length ? `${won}-${drawn}-${lost}` : '—',
     };
 }
 

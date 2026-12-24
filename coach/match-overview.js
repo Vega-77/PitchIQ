@@ -3,21 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=184';
-import { isSample } from '../shared/sample-report.js?v=184';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=189';
+import { isSample } from '../shared/sample-report.js?v=189';
 import {
     cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
-    taggedTeamRows, taggedCount, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
+    taggedTeamRows, shownScore, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
     minutesNote, FROM_LAST_TAG, clockBasisNote, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
-} from '../shared/report.js?v=184';
-import { CARD_COLOURS } from '../shared/events.js?v=184';
-import { barRows } from '../shared/report-bar.js?v=184';
-import { mountRail } from '../shared/rail.js?v=184';
+} from '../shared/report.js?v=189';
+import { CARD_COLOURS } from '../shared/events.js?v=189';
+import { barRows } from '../shared/report-bar.js?v=189';
+import { mountRail } from '../shared/rail.js?v=189';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=184';
-import { activeCv, state, teamLabels } from './shell.js?v=184';
+} from '../shared/ui.js?v=189';
+import { activeCv, state, teamLabels } from './shell.js?v=189';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.
@@ -109,7 +109,8 @@ function renderBrief(rows) {
         status: match?.status,
         rows,
         reads: cvReads(cv, {
-            videoOffsetS: match?.videoOffsetS ?? 0,
+            // The page's own clock, so a press sentence here names the same minutes as the chart.
+            clock: clockFromMatch(match),
             goals: !state.cvPreview && log.length
                 ? (match?.stats?.counts.us.goal ?? 0) : undefined,
         }),
@@ -181,11 +182,10 @@ function railFacts() {
     // The same rule as the scoreline in the header: a match nobody tagged has
     // no score, not a 0–0 it never had.
     const log = state.match.log || [];
+    const score = shownScore(state.match, stats.counts, log);
     const facts = [{
         label: 'Score',
-        value: log.length
-            ? `${taggedCount(stats.counts.us.goal, log)}–${taggedCount(stats.counts.them.goal, log)}`
-            : null,
+        value: score ? `${score.us}–${score.them}` : null,
         tone: 'is-big',
     }];
 
@@ -621,7 +621,10 @@ function playerTableRow(player, fullMinutes) {
 
     // Tagged columns first, then the video ones, so the trustworthy numbers are
     // the ones a coach reads without scrolling sideways on a phone.
-    const tagged = [player.minutesPlayed, player.goals, player.assists, player.fouls];
+    // With nothing tagged, nought goals and fouls is not something anybody saw.
+    const heard = (state.log || []).length > 0;
+    const tagged = [player.minutesPlayed, ...[player.goals, player.assists, player.fouls]
+        .map((value) => (heard ? value : null))];
     const rate = metresPerMinute(player.cvDistanceM, player.cvMinutesTracked);
     const derived = [
         player.cvTouches, player.cvPassesCompleted, player.cvTackles,

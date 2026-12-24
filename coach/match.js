@@ -7,26 +7,26 @@
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
     readCvReview, readCvViewer, readCvOurs,
-} from '../shared/db.js?v=184';
-import { taggedCount, printStamp } from '../shared/report.js?v=184';
-import { byId, setText, toast, plural } from '../shared/ui.js?v=184';
-import { activeCv, download, show, state } from './shell.js?v=184';
-import { renderReview } from './review.js?v=184';
+} from '../shared/db.js?v=189';
+import { shownScore, hasTagLog, matchScore, printStamp } from '../shared/report.js?v=189';
+import { byId, setText, toast, plural } from '../shared/ui.js?v=189';
+import { activeCv, download, show, state } from './shell.js?v=189';
+import { renderReview } from './review.js?v=189';
 import {
     renderMatchVideoBlock, updateVideoHint, renderClockMap, renderTimeline,
-} from './footage.js?v=184';
+} from './footage.js?v=189';
 import {
     renderTeamStats, matchRail, renderMatchRail, redrawCvNote, renderPlayerTable, mergeCvPlayers,
-} from './match-overview.js?v=184';
+} from './match-overview.js?v=189';
 import {
     renderShape, renderTeamMap, renderPositions, renderPassing, renderPressing, renderSubs,
-} from './match-play.js?v=184';
-import { renderTeamShape } from './match-shape.js?v=184';
-import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=184';
-import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=184';
-import { renderExcluded } from './excluded.js?v=184';
-import { renderRun } from './run.js?v=184';
-import { renderViewerBlock } from './viewer.js?v=184';
+} from './match-play.js?v=189';
+import { renderTeamShape } from './match-shape.js?v=189';
+import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=189';
+import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=189';
+import { renderExcluded } from './excluded.js?v=189';
+import { renderRun } from './run.js?v=189';
+import { renderViewerBlock } from './viewer.js?v=189';
 
 // ---------------------------------------------------------------- one match
 
@@ -104,9 +104,10 @@ function drawMatch({ match, matchId, stats, log, roster }) {
         estimated: Boolean(activeCv()),
     }));
 
-    // Em dashes, not zeroes, on a match nobody tagged. See `taggedCount`.
-    setText('score-us', taggedCount(stats.counts.us.goal, log));
-    setText('score-them', taggedCount(stats.counts.them.goal, log));
+    // Em dashes, not zeroes, on a match nobody tagged and nobody scored. See `shownScore`.
+    const score = shownScore(match, stats.counts, log);
+    setText('score-us', score?.us ?? '\u2014');
+    setText('score-them', score?.them ?? '\u2014');
 
     byId('link-halftime').href =
         `../halftime/?team=${encodeURIComponent(state.team.id)}`
@@ -149,7 +150,7 @@ function drawMatch({ match, matchId, stats, log, roster }) {
     renderMatchRail();
 
     byId('input-video-url').value = match.videoUrl || '';
-    byId('input-video-offset').value = match.videoOffsetS ?? 0;
+    byId('input-video-offset').value = match.videoOffsetS ?? '';
     byId('input-second-half').value = match.secondHalfVideoS ?? '';
     updateVideoHint();
     renderClockMap();
@@ -197,7 +198,7 @@ export function doDownloadLog() {
         // The numbers typed in above. The log runs on the match clock and the
         // footage does not, and these are what relate them — all three, since
         // the offset alone stops being right at half-time.
-        videoOffsetS: state.match.videoOffsetS ?? 0,
+        videoOffsetS: state.match.videoOffsetS ?? null,
         secondHalfVideoS: state.match.secondHalfVideoS ?? null,
         halfTimeClockS: state.match.halfTimeClockS ?? null,
         entries: state.match.log ?? [],
@@ -236,14 +237,16 @@ export function renderMatchStatus() {
     if (stale) {
         const us = match.stats?.counts.us.goal ?? 0;
         const them = match.stats?.counts.them.goal ?? 0;
-        const differs = match.finalized && match.scoreUs != null
+        // With nothing tagged there is nothing to compare with: re-publishing keeps the
+        // stored score.
+        const differs = match.finalized && match.scoreUs != null && hasTagLog(match.log, match)
             && (match.scoreUs !== us || (match.scoreThem ?? 0) !== them);
         stale.classList.toggle('hidden', !differs);
         setText('match-stale-text', differs
-            ? `Reports went out at ${match.scoreUs}–${match.scoreThem ?? 0}, but `
-                + (match.log?.length
-                    ? `the tags now come to ${us}–${them}.`
-                    : 'nothing is tagged on this match now.')
+            ? (matchScore(match)
+                ? `Reports went out at ${match.scoreUs}–${match.scoreThem ?? 0}, but `
+                : 'Reports went out with no score, but ')
+                + `the tags now come to ${us}–${them}.`
                 + ' Re-publish to bring the match list and the players’ reports '
                 + 'into line.'
             : '');

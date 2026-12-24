@@ -3,17 +3,26 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { updateMatch, pushVideoToReports } from '../shared/db.js?v=184';
-import { nowIndex } from '../shared/timeline.js?v=184';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=184';
-import { clockMapNote, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=184';
-import { describeEvent, timelineTone } from '../shared/events.js?v=184';
-import { videoKind } from '../shared/video.js?v=184';
-import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=184';
-import { state, teamLabels } from './shell.js?v=184';
-import { clockAt, clockMap, renderReview } from './review.js?v=184';
-import { redrawRun } from './run.js?v=184';
-import { renderClusterMapping } from './mapping.js?v=184';
+import { updateMatch, pushVideoToReports } from '../shared/db.js?v=189';
+import { nowIndex } from '../shared/timeline.js?v=189';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=189';
+import {
+    clockMapNote, clockFromMatch, videoHalvesOf, impossibleSecondKickoff, kickoffFaultReason,
+    HALF_TIME, SECOND_HALF,
+} from '../shared/report.js?v=189';
+import { describeEvent, timelineTone } from '../shared/events.js?v=189';
+import { videoKind } from '../shared/video.js?v=189';
+import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=189';
+import { state, teamLabels } from './shell.js?v=189';
+import { clockAt, clockMap, renderReview } from './review.js?v=189';
+import { redrawRun } from './run.js?v=189';
+import { renderClusterMapping } from './mapping.js?v=189';
+import { redrawShotViews } from './match-shots.js?v=189';
+import {
+    renderShape, renderTeamMap, renderPositions, renderPressing, renderSubs,
+} from './match-play.js?v=189';
+import { renderTeamShape } from './match-shape.js?v=189';
+import { renderExcluded } from './excluded.js?v=189';
 
 // ------------------------------------------------------------- the match video
 //
@@ -183,11 +192,22 @@ export function renderClockMap() {
     const note = byId('clock-map-note');
     if (!host || !note) return;
 
+    const typed = clockFromMatch({
+        ...state.match,
+        videoOffsetS: firstHalfInput(),
+        secondHalfVideoS: secondHalfInput(),
+    });
     const inputs = {
-        videoOffsetS: Number(byId('input-video-offset').value) || 0,
+        videoOffsetS: firstHalfInput(),
         secondHalfVideoS: secondHalfInput(),
         halfTimeClockS: state.match?.halfTimeClockS ?? null,
         halvesKnown: Boolean(clockMap().periods),
+        secondHalfCounted: typed.countedFromSaved,
+        secondFault: typed.secondFault,
+        zeroPlayS: typed.zeroPlayS,
+        halves: videoHalvesOf(state.match),
+        unsaved: firstHalfInput() !== (state.match?.videoOffsetS ?? null)
+            || secondHalfInput() !== (state.match?.secondHalfVideoS ?? null),
     };
 
     const { tone, text } = clockMapNote(inputs, clockText);
@@ -199,7 +219,7 @@ export function renderClockMap() {
     host.classList.toggle('hidden', tone !== 'ok');
     if (tone !== 'ok') return;
 
-    const leadInS = Math.max(0, inputs.videoOffsetS);
+    const leadInS = Math.max(0, inputs.videoOffsetS ?? 0);
     const firstHalfS = inputs.halfTimeClockS;
     const breakS = inputs.secondHalfVideoS - leadInS - firstHalfS;
 
@@ -233,6 +253,12 @@ function labelled(className, text) {
     span.className = className;
     span.textContent = text;
     return span;
+}
+
+/** The typed first-half kick-off, or null for a field left blank: blank is not 0. */
+function firstHalfInput() {
+    const raw = byId('input-video-offset').value.trim();
+    return raw === '' ? null : Number(raw) || 0;
 }
 
 /** The typed second-half kick-off, or null for a field left blank. */
@@ -321,8 +347,17 @@ export function renderTimeline(log, roster) {
 export async function doSaveVideo() {
     const button = byId('btn-save-video');
     const url = byId('input-video-url').value.trim();
-    const offset = Number(byId('input-video-offset').value) || 0;
+    const offset = firstHalfInput();
     const secondHalfVideoS = secondHalfInput();
+
+    const halves = videoHalvesOf(state.match);
+    const impossible = impossibleSecondKickoff(secondHalfVideoS, offset, halves);
+    if (impossible) {
+        toast('Not saved: the second-half kick-off cannot be right, because '
+            + `${kickoffFaultReason(impossible, halves, clockText)}. Correct it or clear the box.`,
+        true);
+        return;
+    }
 
     button.disabled = true;
     try {
@@ -356,6 +391,16 @@ export async function doSaveVideo() {
         // to seek — pasting the first link is exactly the moment that changes.
         renderTimeline(state.match.log || [], state.match.roster || []);
         renderClockMap();
+        // The team warnings, the shot log and the other blocks that print times read the two
+        // kick-offs as well, and kept the old ones until a reload.
+        redrawShotViews();
+        renderShape();
+        renderTeamMap();
+        renderPositions();
+        renderTeamShape();
+        renderPressing();
+        renderSubs();
+        renderExcluded();
         // The linking note reads the saved second-half kick-off: "Save when the second half
         // kicks off ..." is stale the moment it is saved, and the halves it lists may change.
         renderClusterMapping();

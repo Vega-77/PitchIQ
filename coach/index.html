@@ -10,9 +10,9 @@
     <link rel="icon" href="../shared/icon-32.png" sizes="32x32" type="image/png">
     <link rel="apple-touch-icon" href="../shared/apple-touch-icon.png">
     <title>PitchIQ — Coach</title>
-    <link rel="stylesheet" href="../shared/app.css?v=184">
-    <script src="../shared/kit-boot.js?v=184"></script>
-    <link rel="stylesheet" href="coach.css?v=184">
+    <link rel="stylesheet" href="../shared/app.css?v=189">
+    <script src="../shared/kit-boot.js?v=189"></script>
+    <link rel="stylesheet" href="coach.css?v=189">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to the main content</a>
@@ -74,12 +74,13 @@
                 <div class="eyebrow-mini">Season</div>
                 <h1 id="hero-team">Team</h1>
                 <div class="record-line">
-                    <span class="record" id="hero-record">0-0-0</span>
+                    <span class="record" id="hero-record">—</span>
                     <span class="record-key">W&ndash;D&ndash;L</span>
                     <span class="record-sep"></span>
-                    <span id="hero-gd" class="record-gd">0</span>
+                    <span id="hero-gd" class="record-gd">—</span>
                     <span class="record-key">goal difference</span>
                 </div>
+                <p class="muted hidden" id="hero-unscored"></p>
                 <button id="btn-kit-open" class="btn small kit-open" type="button" aria-expanded="false">
                     <span class="kit-dot" aria-hidden="true"></span>Team colours
                 </button>
@@ -835,8 +836,8 @@
                 <p class="video-hint" id="video-kind-hint" aria-live="polite"></p>
                 <label class="field">
                     <span>Seconds into the video that kick-off happens</span>
-                    <input id="input-video-offset" type="number" step="1" value="0"
-                           placeholder="0">
+                    <input id="input-video-offset" type="number" step="1"
+                           placeholder="not saved yet">
                 </label>
                 <p class="muted" style="margin:-4px 0 16px; font-size:0.8rem">
                     If you started recording two minutes before kick-off, put 120.
@@ -848,10 +849,13 @@
                            placeholder="leave blank if you don't know">
                 </label>
                 <p class="muted" style="margin:-4px 0 12px; font-size:0.8rem">
-                    Scrub to the restart and read the time off the player. The
-                    clock on the tablet stops for half-time and the recording
-                    does not, so without this every second-half moment lands too
-                    late by however long the break ran.
+                    Scrub to the restart and read the time off the player.
+                    Tapping half-time stops the tablet's clock, but the recording
+                    runs on. If half-time was tapped but this is not saved, a
+                    tagged second-half moment opens the video too early by the
+                    length of the break. Moments found in the video are different:
+                    without this, their second-half times count from the video
+                    report's estimate of the restart, where it has one.
                 </p>
                 <div id="clock-map" class="clock-map" aria-hidden="true"></div>
                 <p class="muted clock-note" id="clock-map-note"
@@ -897,7 +901,7 @@
 
 <div id="toast" class="toast"></div>
 
-<script type="module" src="coach.js?v=184"></script>
+<script type="module" src="coach.js?v=189"></script>
 <footer class="site-foot">
     <nav aria-label="Site">
         <a href="../">Home</a>

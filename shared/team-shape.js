@@ -15,7 +15,7 @@
 // more links would. A player with two figures in one half gets one area when the two agree
 // within AGREE_M on both axes (weighted by minutes), and none when they do not.
 
-import { NOT_A_PLAYER } from './report-player.js?v=184';
+import { NOT_A_PLAYER } from './report-player.js?v=189';
 
 export const MIN_PLAYERS = 4;
 const AGREE_M = 6;

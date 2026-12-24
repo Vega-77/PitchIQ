@@ -2,9 +2,9 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { stintOverlapS, clockOf } from './report-clock.js?v=184';
-import { NOT_A_PLAYER } from './report-player.js?v=184';
-import { BRIDGE_S, pairOverlapS } from './report-overlap.js?v=184';
+import { stintOverlapS, clockOf } from './report-clock.js?v=189';
+import { NOT_A_PLAYER } from './report-player.js?v=189';
+import { BRIDGE_S, pairOverlapS } from './report-overlap.js?v=189';
 
 // ----------------------------------------- the same person, tracked twice over
 //
@@ -119,7 +119,9 @@ export function sameFigureCandidates(clusters, cluster, options = {}) {
                 const startS = clock.toClock(theirs.startS).clockS;
                 const endS = clock.toClock(theirs.endS).clockS;
                 const width = Math.max(0, endS - startS);
-                playedShare = width > 0
+                // With no lineup saved for anybody, nobody was "off the pitch": it is
+                // simply not known who was on it.
+                playedShare = width > 0 && (options.roster || []).some((r) => r.stints?.length)
                     ? stintOverlapS(entry?.stints, startS, endS, matchEndS) / width
                     : null;
             }

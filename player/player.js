@@ -9,36 +9,37 @@
 // publish time. There is no live match data on this page by design; see the
 // note on collection-group rules in firestore.rules.
 
-import { onUser, signOut, configWarning } from '../shared/auth.js?v=184';
+import { onUser, signOut, configWarning } from '../shared/auth.js?v=189';
 import {
     myReports, seasonTotals, cvPlayerConfidence, knownMinutes,
-} from '../shared/db.js?v=184';
-import { CARD_COLOURS } from '../shared/events.js?v=184';
-import { mountRail } from '../shared/rail.js?v=184';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=184';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=184';
-import { startMotion } from '../shared/motion.js?v=184';
-import { renderHeatmap } from '../shared/heatmap.js?v=184';
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=184';
-import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=184';
-import { distanceShown } from '../shared/report-bar.js?v=184';
+} from '../shared/db.js?v=189';
+import { CARD_COLOURS } from '../shared/events.js?v=189';
+import { mountRail } from '../shared/rail.js?v=189';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=189';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=189';
+import { startMotion } from '../shared/motion.js?v=189';
+import { renderHeatmap } from '../shared/heatmap.js?v=189';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=189';
+import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=189';
+import { distanceShown } from '../shared/report-bar.js?v=189';
 import {
-    xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
+    xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp, HALF_START_ESTIMATE,
     playerWobbleNote, figuresClashNote, followedNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
-} from '../shared/report.js?v=184';
+    reportScore, reportTagged, untaggedNote,
+} from '../shared/report.js?v=189';
 import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
-} from '../shared/season.js?v=184';
-import { renderForms } from '../shared/form-chart.js?v=184';
+} from '../shared/season.js?v=189';
+import { renderForms } from '../shared/form-chart.js?v=189';
 import {
     samplePlayerReport, sampleSeason, SAMPLE_NOTICE,
-} from '../shared/sample-report.js?v=184';
-import { renderMatchVideo } from '../shared/match-video.js?v=184';
+} from '../shared/sample-report.js?v=189';
+import { renderMatchVideo } from '../shared/match-video.js?v=189';
 import {
     byId, setText, toast, showOnly, clockText, statCard, fillStatGroup,
     figure, cardChips, plural, minutesChart, tally, coverageStrip,
-} from '../shared/ui.js?v=184';
+} from '../shared/ui.js?v=189';
 
 const VIEWS = ['view-empty', 'view-reports', 'view-match'];
 
@@ -100,6 +101,8 @@ function renderSeason(reports) {
     const totals = seasonTotals(reports);
 
     setText('player-line', seasonLine(reports, totals));
+    setText('season-tagged-note', untaggedNote(totals)
+        ?? 'Everything here was tagged by your coach during the match.');
 
     const groups = new Map(
         seasonGroups(reports, totals, { second: true }).map((g) => [g.id, g]),
@@ -213,10 +216,11 @@ function renderMatches(reports) {
             sub.append(wrap);
         }
 
+        const tagged = reportTagged(report);
         row.querySelector('.figures').append(
             figure(knownMinutes(report) ? (report.minutesPlayed ?? 0) : '—', 'min'),
-            figure(report.goals ?? 0, 'goals'),
-            figure(report.assists ?? 0, 'assists'),
+            figure(tagged ? report.goals ?? 0 : '—', 'goals'),
+            figure(tagged ? report.assists ?? 0 : '—', 'assists'),
         );
 
         list.append(row);
@@ -227,8 +231,9 @@ function renderMatches(reports) {
 function renderLatest(report) {
     const card = byId('latest-match');
     if (!card) return;
+    const score = reportScore(report);
     setText('latest-title', `vs ${report.opponentName || '—'}`
-        + (report.scoreUs != null ? ` · ${report.scoreUs}–${report.scoreThem ?? 0}` : '')
+        + (score ? ` · ${score.us}–${score.them}` : '')
         + (report.matchDate ? ` · ${report.matchDate}` : ''));
     setText('latest-line', matchLine(report));
     card.onclick = () => openMatch(report);
@@ -275,9 +280,15 @@ function openMatch(report) {
 
     setText('md-date', report.matchDate || '');
     setText('md-title', `vs ${report.opponentName || '—'}`);
-    setText('md-score-us', report.scoreUs ?? '—');
-    setText('md-score-them', report.scoreThem ?? '—');
-    setText('md-line', matchLine(report));
+    const score = reportScore(report);
+    setText('md-score-us', score?.us ?? '—');
+    setText('md-score-them', score?.them ?? '—');
+    // No score to show: the box goes, and the line under the title says why.
+    byId('md-score-us').parentElement.classList.toggle('hidden', !score);
+    setText('md-line', matchLine(report)
+        + (reportTagged(report) ? ''
+            : score ? ' Nobody tagged this match, so goals, assists, fouls and cards are not known.'
+                : ' Nobody tagged this match, so there is no score.'));
 
     // Only ever seen on paper, where the page has lost everything that said
     // whose report this is. See `printStamp`.
@@ -303,14 +314,16 @@ function openMatch(report) {
 function renderMatchStats(report) {
     const grid = byId('md-stats');
     grid.innerHTML = '';
+    // In a match nobody tagged these are not nought, they are not known.
+    const heard = (value) => (reportTagged(report) ? value ?? 0 : '—');
     grid.append(
         statCard(
             knownMinutes(report) ? (report.minutesPlayed ?? 0) : '—', 'Minutes',
             knownMinutes(report) ? '' : 'is-muted',
         ),
-        statCard(report.goals ?? 0, 'Goals', report.goals ? 'is-good' : 'is-muted'),
-        statCard(report.assists ?? 0, 'Assists', report.assists ? 'is-good' : 'is-muted'),
-        statCard(report.fouls ?? 0, 'Fouls', 'is-muted'),
+        statCard(heard(report.goals), 'Goals', report.goals ? 'is-good' : 'is-muted'),
+        statCard(heard(report.assists), 'Assists', report.assists ? 'is-good' : 'is-muted'),
+        statCard(heard(report.fouls), 'Fouls', 'is-muted'),
     );
 
     const cards = (report.yellowCards ?? 0) + (report.redCards ?? 0);
@@ -440,7 +453,7 @@ function renderPlayerShots(report) {
     const sized = trust === 'shot' && marks.some((mark) => mark.xg != null);
 
     const drawn = renderShotMap(byId('md-shots'), marks, {
-        onPick: (mark) => seekTo(clock.toClock(mark.video_s || 0).clockS, clock),
+        onPick: (mark) => seekToVideo(mark.video_s || 0),
         label: sized
             ? 'Your shots, placed on the pitch and sized by how good a chance each was'
             : 'Your shots, placed on the pitch',
@@ -535,7 +548,16 @@ function renderVideo(report) {
     block.classList.remove('hidden');
 
     const clock = clockFromMatch(report);
-    const marks = marksFor(report, moments, touches);
+    // Touches are positions in the video, not readings of the match clock.
+    const marks = marksFor(clock, moments, touches);
+    const unplaced = !clock.offsetKnown && moments.length > 0;
+
+    // The coach's page words, wherever a time here counts from the report's estimate of a half.
+    const estimated = touches.some((videoS) => clock.fromEstimate(videoS))
+        ? ` ${HALF_START_ESTIMATE}` : '';
+    const readings = (touches.length
+        ? 'are match-clock readings unless they say they are into the video or into a half.'
+        : 'are match-clock readings.') + estimated;
 
     open.video = renderMatchVideo(
         {
@@ -555,43 +577,70 @@ function renderVideo(report) {
             emptyText: 'Nothing was tagged for you in this match.',
             // Taken over rather than left to the module: a tap with no video
             // should say why, and the video wants scrolling into view.
-            onSeek: (clockS) => seekTo(clockS, clock),
+            onSeek: (clockS, mark) => {
+                if (mark?.videoS != null) return seekToVideo(mark.videoS);
+                return unplaced ? toast(NO_KICKOFF) : seekTo(clockS, clock);
+            },
             notes: {
-                embed: touches.length
-                    ? `${plural(moments.length, 'tagged moment')} and `
-                      + `${plural(touches.length, 'touch', 'touches')} found in the `
-                      + 'video. Tap any of them to jump there, and the bar '
-                      + 'follows along as it plays.'
-                    : `${plural(moments.length, 'moment')}. Tap one to jump to `
-                      + 'it, and the bar follows along as it plays.',
+                embed: videoNote(moments.length, touches.length, unplaced) + estimated,
                 link: 'That video link cannot be played inside PitchIQ, so the '
-                    + 'times below are match-clock readings.',
+                    + `times below ${readings}`,
                 none: 'No video for this match yet — ask your coach to add one. '
-                    + 'The times below are match-clock readings.',
+                    + `The times below ${readings}`,
             },
         },
     );
 }
 
+const NO_KICKOFF = 'Your coach has not saved when the kick-off is in this video, so a tagged '
+    + 'moment cannot be jumped to. Its time is the match clock.';
+
+/** The sentence under an embedded video. */
+function videoNote(tagged, touched, unplaced) {
+    if (!touched) {
+        return unplaced ? NO_KICKOFF
+            : `${plural(tagged, 'moment')}. Tap one to jump to it, and the bar follows `
+              + 'along as it plays.';
+    }
+    const touches = `${plural(touched, 'touch', 'touches')} found in the video`;
+    if (unplaced) return `${touches}. Tap a touch to jump there. ${NO_KICKOFF}`;
+    return `${plural(tagged, 'tagged moment')} and ${touches}. Tap any of them to jump there, `
+        + 'and the bar follows along as it plays.';
+}
+
 /**
  * Everything markable in this match, as the shared timeline's mark shape.
+ *
+ * A tagged moment carries the tablet's match clock. A touch carries its place in the video
+ * (`videoS`), which a tap goes straight to; `clockS` only places it along the bar, and `text`
+ * is what it is called.
  *
  * Touches first so a tagged moment paints over one — a goal and the touch that
  * scored it land on the same pixel, and the goal is the one worth seeing.
  */
-function marksFor(report, moments, touches) {
+function marksFor(clock, moments, touches) {
     return [
-        ...touches.map((clockS) => ({ clockS, type: 'touch', label: 'Touch' })),
+        ...touches.map((videoS) => ({
+            videoS,
+            clockS: clock.toClock(videoS).clockS,
+            text: clock.videoStamp(videoS, clockText),
+            type: 'touch',
+            label: 'Touch',
+        })),
         ...moments.map((m) => ({ clockS: m.clockS, type: m.type, label: m.label })),
     ];
 }
 
 function seekTo(clockS, clock) {
+    seekToVideo(clock.toVideo(clockS));
+}
+
+function seekToVideo(videoS) {
     if (!open.video) {
         toast('No playable video for this match yet.');
         return;
     }
-    open.video.seek(clock.toVideo(clockS));
+    open.video.seek(videoS);
     byId('md-video').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
@@ -607,6 +656,12 @@ function seekTo(clockS, clock) {
 function renderTeam(report) {
     const list = byId('md-team');
     list.innerHTML = '';
+
+    if (!reportTagged(report)) {
+        list.innerHTML =
+            '<div class="empty">Nobody tagged this match, so there are no team numbers from it.</div>';
+        return;
+    }
 
     const counts = report.teamCounts;
     if (!counts) {
@@ -742,7 +797,7 @@ function renderSeasonRail(reports) {
                 },
                 {
                     label: 'Goals + assists',
-                    value: totals.goals + totals.assists,
+                    value: totals.tagged === 0 ? null : totals.goals + totals.assists,
                     tone: totals.goals + totals.assists ? 'is-good' : '',
                 },
                 {
@@ -778,17 +833,18 @@ function renderMatchRail() {
             if (!report) return [];
             const minutes = knownMinutes(report) ? (report.minutesPlayed ?? 0) : null;
             const facts = [];
-            if (report.scoreUs != null) {
+            const score = reportScore(report);
+            if (score) {
                 facts.push({
                     label: 'Score',
-                    value: `${report.scoreUs}–${report.scoreThem ?? 0}`,
+                    value: `${score.us}–${score.them}`,
                     tone: 'is-big',
                 });
             }
             facts.push({ label: 'Minutes', value: minutes });
             facts.push({
                 label: 'Goals + assists',
-                value: (report.goals || 0) + (report.assists || 0),
+                value: reportTagged(report) ? (report.goals || 0) + (report.assists || 0) : null,
                 tone: (report.goals || 0) + (report.assists || 0) ? 'is-good' : '',
             });
             // Only where there is footage. On the eleven matches in twelve

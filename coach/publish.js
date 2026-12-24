@@ -2,20 +2,43 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { listMatches, publishReports } from '../shared/db.js?v=184';
-import { shotLedger, reportLengthS } from '../shared/report.js?v=184';
-import { byId, toast } from '../shared/ui.js?v=184';
-import { state } from './shell.js?v=184';
-import { renderHero } from './season.js?v=184';
-import { renderMatchStatus } from './match.js?v=184';
-import { renderMatches } from './matches.js?v=184';
+import { listMatches, publishReports } from '../shared/db.js?v=189';
+import { shotLedger, reportLengthS, neverEnded, hasTagLog, matchScore } from '../shared/report.js?v=189';
+import { byId, toast } from '../shared/ui.js?v=189';
+import { state } from './shell.js?v=189';
+import { renderHero } from './season.js?v=189';
+import { renderMatchStatus } from './match.js?v=189';
+import { renderMatches } from './matches.js?v=189';
 
 export async function doPublish() {
+    // A match the tablet never ended publishes its score so far as the final one. The match
+    // document has nowhere to say "no result", so the coach is asked before anything goes out.
+    const { match } = state;
+    if (neverEnded(match, match.log)) {
+        const so = `${match.stats.counts.us.goal ?? 0}\u2013${match.stats.counts.them.goal ?? 0}`;
+        if (!confirm(
+            `This match was never ended on the tablet. Is ${so} the final score?\n\n`
+            + `OK: yes, publish ${so} as the final score.\n`
+            + (match.finalized ? 'Cancel: publish nothing.'
+                : 'Once published, the match leaves Live tagging and cannot be ended there.\n'
+                  + 'Cancel: publish nothing, so it can still be ended in Live tagging.')
+        )) return;
+    }
+
+    // A stray goal tap, or a match tagged to full time with no goals, must not quietly replace
+    // a score the match already holds. The 0-0 it was set up with is not one.
+    const held = hasTagLog(match.log, match) ? matchScore(match) : null;
+    const us = match.stats.counts.us.goal ?? 0;
+    const them = match.stats.counts.them.goal ?? 0;
+    if (held && (match.finalized || held.us + held.them > 0) && (held.us !== us || held.them !== them)
+        && !confirm(`The tablet log says ${us}\u2013${them}, but the saved score is `
+            + `${held.us}\u2013${held.them}. Publish ${us}\u2013${them}?`)) return;
+
     const button = byId('btn-publish');
     button.disabled = true;
 
     try {
-        await publishReports({
+        const stored = await publishReports({
             teamId: state.team.id,
             matchId: state.match.id,
             match: state.match,
@@ -65,12 +88,10 @@ export async function doPublish() {
         });
         toast('Player reports published');
         // The open match, not just the list behind it. `publishReports` sets
-        // `finalized` and the score on the match document; without mirroring
-        // that here the page a coach is actually looking at goes on saying the
+        // `finalized` (and, for a tagged match, the score) on the match document; without
+        // mirroring that here the page a coach is actually looking at goes on saying the
         // reports have not been sent.
-        state.match.finalized = true;
-        state.match.scoreUs = state.match.stats.counts.us.goal ?? 0;
-        state.match.scoreThem = state.match.stats.counts.them.goal ?? 0;
+        Object.assign(state.match, stored);
         renderMatchStatus();
 
         state.matches = await listMatches(state.team.id);

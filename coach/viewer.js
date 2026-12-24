@@ -14,13 +14,13 @@
 // works too when it is the same recording, uncut. A trimmed upload would put every dot
 // the trim's length out, which is why the link is the second choice.
 
-import { readCvViewerDoc } from '../shared/db.js?v=184';
-import { mount, mountLocalFile, videoKind } from '../shared/video.js?v=184';
-import { mountViewer } from '../shared/match-viewer.js?v=184';
-import { playersByTrack } from '../shared/passing.js?v=184';
-import { NOT_A_PLAYER, videoResultsShown } from '../shared/report.js?v=184';
-import { byId, setText, plural } from '../shared/ui.js?v=184';
-import { state, teamLabels } from './shell.js?v=184';
+import { readCvViewerDoc } from '../shared/db.js?v=189';
+import { mount, mountLocalFile, videoKind } from '../shared/video.js?v=189';
+import { mountViewer } from '../shared/match-viewer.js?v=189';
+import { playersByTrack } from '../shared/passing.js?v=189';
+import { NOT_A_PLAYER, videoResultsShown } from '../shared/report.js?v=189';
+import { byId, setText, plural } from '../shared/ui.js?v=189';
+import { state, teamLabels } from './shell.js?v=189';
 
 let viewer = null;
 let opening = 0; // bumped by every start and every redraw, so a slow read can't land late

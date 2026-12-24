@@ -3,12 +3,12 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { seasonSummary } from '../shared/db.js?v=184';
-import { formGuide, seasonJobs } from '../shared/report.js?v=184';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=184';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=184';
-import { byId, setText, signed, plural, localDate, statCard } from '../shared/ui.js?v=184';
-import { state, showTab } from './shell.js?v=184';
+import { seasonSummary } from '../shared/db.js?v=189';
+import { formGuide, seasonJobs, unscoredNote } from '../shared/report.js?v=189';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=189';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=189';
+import { byId, setText, signed, plural, localDate, statCard } from '../shared/ui.js?v=189';
+import { state, showTab } from './shell.js?v=189';
 
 // ---------------------------------------------------------------- season hero
 
@@ -21,7 +21,10 @@ export function renderHero() {
     setText('hero-record', summary.record);
 
     const gd = byId('hero-gd');
-    gd.textContent = signed(summary.goalDifference);
+    gd.textContent = summary.goalDifference == null ? '—' : signed(summary.goalDifference);
+    const unscored = byId('hero-unscored');
+    unscored.textContent = unscoredNote(summary) ?? '';
+    unscored.classList.toggle('hidden', !summary.unscored);
     gd.classList.toggle('pos', summary.goalDifference > 0);
     gd.classList.toggle('neg', summary.goalDifference < 0);
 
@@ -29,8 +32,8 @@ export function renderHero() {
     grid.innerHTML = '';
     grid.append(
         statCard(summary.played, 'Played'),
-        statCard(summary.scored, 'Scored', summary.scored ? 'is-good' : 'is-muted'),
-        statCard(summary.conceded, 'Conceded', 'is-muted'),
+        statCard(summary.scored ?? '—', 'Scored', summary.scored ? 'is-good' : 'is-muted'),
+        statCard(summary.conceded ?? '—', 'Conceded', 'is-muted'),
         statCard(state.players.length, 'Squad', 'is-muted'),
     );
 
