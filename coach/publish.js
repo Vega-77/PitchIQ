@@ -2,13 +2,13 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { listMatches, publishReports } from '../shared/db.js?v=187';
-import { shotLedger, reportLengthS, neverEnded, hasTagLog, matchScore } from '../shared/report.js?v=187';
-import { byId, toast } from '../shared/ui.js?v=187';
-import { state } from './shell.js?v=187';
-import { renderHero } from './season.js?v=187';
-import { renderMatchStatus } from './match.js?v=187';
-import { renderMatches } from './matches.js?v=187';
+import { listMatches, publishReports } from '../shared/db.js?v=188';
+import { shotLedger, reportLengthS, neverEnded, hasTagLog, matchScore } from '../shared/report.js?v=188';
+import { byId, toast } from '../shared/ui.js?v=188';
+import { state } from './shell.js?v=188';
+import { renderHero } from './season.js?v=188';
+import { renderMatchStatus } from './match.js?v=188';
+import { renderMatches } from './matches.js?v=188';
 
 export async function doPublish() {
     // A match the tablet never ended publishes its score so far as the final one. The match

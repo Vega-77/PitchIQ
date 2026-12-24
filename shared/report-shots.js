@@ -3,7 +3,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=187';
+import { REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=188';
 
 // -------------------------------------------- marking the model's predictions
 //

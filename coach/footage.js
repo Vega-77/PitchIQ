@@ -3,26 +3,26 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { updateMatch, pushVideoToReports } from '../shared/db.js?v=187';
-import { nowIndex } from '../shared/timeline.js?v=187';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=187';
+import { updateMatch, pushVideoToReports } from '../shared/db.js?v=188';
+import { nowIndex } from '../shared/timeline.js?v=188';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=188';
 import {
     clockMapNote, clockFromMatch, videoHalvesOf, impossibleSecondKickoff, kickoffFaultReason,
     HALF_TIME, SECOND_HALF,
-} from '../shared/report.js?v=187';
-import { describeEvent, timelineTone } from '../shared/events.js?v=187';
-import { videoKind } from '../shared/video.js?v=187';
-import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=187';
-import { state, teamLabels } from './shell.js?v=187';
-import { clockAt, clockMap, renderReview } from './review.js?v=187';
-import { redrawRun } from './run.js?v=187';
-import { renderClusterMapping } from './mapping.js?v=187';
-import { redrawShotViews } from './match-shots.js?v=187';
+} from '../shared/report.js?v=188';
+import { describeEvent, timelineTone } from '../shared/events.js?v=188';
+import { videoKind } from '../shared/video.js?v=188';
+import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=188';
+import { state, teamLabels } from './shell.js?v=188';
+import { clockAt, clockMap, renderReview } from './review.js?v=188';
+import { redrawRun } from './run.js?v=188';
+import { renderClusterMapping } from './mapping.js?v=188';
+import { redrawShotViews } from './match-shots.js?v=188';
 import {
     renderShape, renderTeamMap, renderPositions, renderPressing, renderSubs,
-} from './match-play.js?v=187';
-import { renderTeamShape } from './match-shape.js?v=187';
-import { renderExcluded } from './excluded.js?v=187';
+} from './match-play.js?v=188';
+import { renderTeamShape } from './match-shape.js?v=188';
+import { renderExcluded } from './excluded.js?v=188';
 
 // ------------------------------------------------------------- the match video
 //

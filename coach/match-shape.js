@@ -5,12 +5,12 @@
 // only draws it. A report with no `teams.team_a.team_shape` (the run was not made with
 // PIQ_TEAM_SHAPE=1) gets no block at all. Only the coach's own team is ever shown.
 
-import { svgEl } from '../shared/svg.js?v=187';
+import { svgEl } from '../shared/svg.js?v=188';
 import {
     buildTeamShape, halfText, bandWord, whoText, placeLabels, NO_LINE, ROUGH_NOTE,
-} from '../shared/team-shape.js?v=187';
-import { byId, setText } from '../shared/ui.js?v=187';
-import { activeCv, state } from './shell.js?v=187';
+} from '../shared/team-shape.js?v=188';
+import { byId, setText } from '../shared/ui.js?v=188';
+import { activeCv, state } from './shell.js?v=188';
 
 // The picture: the team's centre in the middle, the team attacking to the right. No pitch is
 // drawn, because a place against the team's own players says nothing about the lines.

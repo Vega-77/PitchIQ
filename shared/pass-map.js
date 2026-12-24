@@ -31,9 +31,9 @@
 
 import {
     PITCH_LENGTH_M, PITCH_WIDTH_M, PITCH_VIEWBOX, pitchMarkings,
-} from './pitch-backdrop.js?v=187';
-import { foldEdges } from './passing.js?v=187';
-import { svgEl as el } from './svg.js?v=187';
+} from './pitch-backdrop.js?v=188';
+import { foldEdges } from './passing.js?v=188';
+import { svgEl as el } from './svg.js?v=188';
 
 // A pair has to have exchanged this many passes before it is a line. See above.
 export const MIN_EDGE = 2;
