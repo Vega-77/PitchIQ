@@ -85,6 +85,7 @@ It sets these for every step:
 - No other pipeline process is running.
 - The disk has 45 GB free (5 GB once both passes are done).
 - While steps that need them remain, 12 GB of memory is free and the GPU has under 3 GB in use.
+- While a pass is still to run, 18.5 GB of commit (memory plus page file) is free.
 - An existing `halves.json` entry looks like a game: halves 35-55 min, a break of 4-25 min,
   inside the video (`--trust-halves` skips this).
 - With `--pins-from`, the earlier game's first half has its pins, panorama and keyframes.
@@ -215,7 +216,7 @@ within a minute. The old to-the-minute runs were 8-14 min off on eb (warm-ups), 
 3. **Transfer** (`pincal transfer <h1> <h2>`): writes `pincal/<h2>/transfer_from_<h1>.json`. If the tripod stayed put, the first half's pins carry over to the second, so the coach pins once. Otherwise the second half gets its own panorama upload.
 4. **Pin check**: `fit_pins` checks every pin against the rest. A set that doesn't fit is renamed `pins_rejected.json`, the coach is told why (`mark_problem` on `cvPano`), and the run waits for new pins.
 
-   The first half's pass starts with this step, beside the panoramas (section 3a, "Started while the coach pins"). It does not start when the run will stop for pins (`--no-wait`, or no `--team`/`--match` to poll and no pins yet), nor with `--no-early`.
+   The first half's pass starts with this step, beside the panoramas (section 3a, "Started while the coach pins"). It does not start when the run will stop for pins (`--no-wait`, or no `--team`/`--match` to poll and no pins yet), nor with `--no-early`, nor when free commit is too short for both (section 3a).
 
    With `--pins-from <game>`, nothing goes to the coach. Step 3's check runs between `<game>1` and this game's first half (`transfer_from_<game>1.json`), and if the camera stood in the same place, `<game>1`'s pins are carried over (`pins.json` with `"from": "<game>1"`). The second half then follows the usual rule, taking `<game>2`'s pins only if the camera moved. A camera that stood elsewhere, or carried pins that don't fit, stop the run: leave out `--pins-from` and have the field pinned.
 5. **Calibration** (`pincal cal <tag> --with <other> --install`): pins give camera position, aim and pitch size, and the paint polishes the aim. It writes `pincal/<tag>/cal/` and `pin_pose.json`, and installs:
@@ -264,7 +265,8 @@ within the tolerance.
 reads the camera (reg and venue). So `process_match` starts the first half's pass with the
 camera step, beside the panoramas, with `--after stats/<g>/run/ship_<tag>`. Every other stage
 runs while the panoramas are made and the coach pins, and the shipped chain waits for that file:
-- **Beside the panoramas.** A panorama commits about 7 GB (its workers run one OpenBLAS thread each, section 2) and a pass about 20 GB, against this PC's 51 GB commit limit. The panoramas still run one after the other, so the coach's comes first.
+- **Beside the panoramas.** A panorama commits about 7 GB (its workers run one OpenBLAS thread each, section 2) and a pass at least 17 GB. The commit limit is RAM plus whatever the page file holds (39.8 GB on this PC on 2026-12-24, 31.8 + 8; it was 51 GB earlier), and other programs hold part of it. The panoramas still run one after the other, so the coach's comes first.
+- **Only with room for both (2026-12-24).** A run of eb held 22.5 GB in the early pass and the first panorama beside 14.8 GB held by other programs, and free commit fell to about 0.9 GB (`PitchIQ-data/s4-3/timing24`): Windows then ends programs with no clear message, and the RAM check had passed. So a pass starts early only if free commit covers the pass (17 GB: its tree peaked at 16.8 before the run was stopped), a panorama if one is still to be made (7 GB: 6.45 then, 6.8 on wbt) and 1.5 GB kept free, as the ball step keeps (`preflight.early_pass_room`): 25.5 GB, or 18.5 with the panoramas made. Otherwise `run.log` says `pass <tag>: not started early, it runs in its usual place:` with the figures, and it runs after the camera as with `--no-early`. The second half's early pass asks the same way. And while a pass is still to run, `process_match` does not start with less than 18.5 GB of free commit (`preflight.commit_problems`): close programs or restart the PC. Once both passes are done nothing is asked, since the later steps size themselves to the commit free.
 - **Priority.** The early pass runs below normal priority, so the panoramas, the upload and the calibration keep the processor. Its children inherit that priority.
 - **The go file.** The camera step writes `ship_<h1>` once the camera passes its checks (`go`). That also lifts the pass and its children back to normal priority.
 - **The second half.** When everything but the shipped chain is done, the pass writes `half/<tag>/early.done`. By then its detector, players and classifier have finished, and the players' networks are freed from the GPU. The second half's pass then starts with `--after ship_<h2>`. That file is written only when the first half's pass ends, because two halves' shipped chains at once ran Windows out of commit (`flight_scan`). If the first pass ends before writing `early.done`, the second starts in `step_pass` as before.
