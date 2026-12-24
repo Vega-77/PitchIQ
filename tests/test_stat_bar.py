@@ -115,9 +115,10 @@ def test_a_failed_possession_check_is_the_reason_where_possession_is_missing():
     said = bar['stats']['possession']
     assert said['state'] == sb.HIDDEN
     assert said['text'] == (
-        'This run’s own check failed, so possession is not trusted here: '
-        '594 spells, 4.5 s each on average — under 5 s, the ball is lost too often to follow.'
+        'The video lost sight of the ball so often that possession came out as 594 '
+        'very short stretches of about 4.5 seconds.'
     )
+    assert 'spell' not in said['text'] and 'run' not in said['text'].split()
     # Everything that stands on possession says the same, once, and nothing else changes.
     for key in ('possessions', 'touches', 'territory'):
         assert bar['stats'][key] == said, key
@@ -130,6 +131,24 @@ def test_a_failed_possession_check_is_the_reason_where_possession_is_missing():
     # A check that did not run (None) says nothing: the bar's own reason stands.
     unknown = [c for c in ALL_OK if c['key'] != 'possession'] + [check('possession', None)]
     assert sb.stat_bar(report(), unknown)['stats']['possession']['text'] == sb.POSSESSION
+
+
+def test_a_possession_check_that_is_too_long_or_unknown_is_still_plain():
+    def reason(text):
+        checks = [c for c in ALL_OK if c['key'] != 'possession'] + [
+            check('possession', False, text)
+        ]
+        return sb.stat_bar(report(), checks)['stats']['touches']['text']
+
+    long = reason(
+        '12 spells, 61.0 s each on average: over 40 s, a holder was kept through stoppages'
+    )
+    assert long == (
+        'The video kept a player on the ball through stoppages, so possession came out as 12 '
+        'stretches of about 61.0 seconds.'
+    )
+    other = reason('no possession spells at all')
+    assert other == 'Possession is not trusted here: no possession spells at all.'
 
 
 def _site(path):
