@@ -570,9 +570,9 @@ def check_inputs(r: Run) -> None:
     found += pins_from_problems(r)
     found += people_found
     found += switch_problems(r)
-    if need['commit']:
-        for line in preflight.commit_warnings(left=need['pass_left']):
-            r.say(f'WARNING checks: {line}')
+    short = preflight.commit_warnings(left=need['pass_left']) if need['commit'] else []
+    for line in short:
+        r.say(f'WARNING checks: {line}')
     H = load_halves()
     if r.g in H and H[r.g].get('video') == r.a.video.name and not r.a.trust_halves:
         spans = [(lo / FPS, hi / FPS) for lo, hi in half_frames(r.g)]
@@ -581,7 +581,11 @@ def check_inputs(r: Run) -> None:
             for p in preflight.halves_problems(spans, r.video_s)
         ]
     if not found:
-        r.say('checks: inputs, disk, memory, GPU and halves are fine')
+        r.say(
+            'checks: inputs, disk, GPU and halves are fine; commit is short (above)'
+            if short
+            else 'checks: inputs, disk, memory, GPU and halves are fine'
+        )
         return
     text = '\n  - '.join(found)
     if r.a.plan:
