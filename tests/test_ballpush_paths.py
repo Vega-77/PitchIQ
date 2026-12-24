@@ -1,6 +1,8 @@
-"""The ball push's scripts find the pass outputs and the data folder from where their own code
-lies, as ball17 and preflight do, so a copy of the code with its own data beside it reads and
-writes only there (until 2026-12-24 they named this PC's checkout)."""
+"""The ball push's scripts read and write beside their own code, not this PC's checkout.
+
+They find the pass outputs and the data folder from where their code lies, as ball17 and
+preflight do, so a copy of the code with its own data beside it reads and writes only there
+(until 2026-12-24 they named this PC's checkout)."""
 
 import json
 import os
