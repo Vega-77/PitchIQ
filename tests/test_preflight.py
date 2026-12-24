@@ -80,6 +80,8 @@ def test_commit_is_looked_at_only_while_a_pass_is_to_run(monkeypatch):
 def test_the_sizes_of_the_start_are_constants_of_their_own(monkeypatch):
     sizes = (pf.PASS_COMMIT_GB, pf.PANO_COMMIT_GB, pf.CHAIN_COMMIT_GB, pf.START_KEEP_GB)
     assert sizes == (20.0, 7.0, 4.5, 2.5)
+    # a chain that is all a resumed pass has left brings its pass process with it
+    assert pf.CHAIN_LEFT_COMMIT_GB == 9.0
     # a new reserve for the start of a run leaves the ball step's pools as they were
     monkeypatch.setattr(pf, 'START_KEEP_GB', 3.0)
     assert '3.0 kept free' in pf.early_pass_room(True, lambda: 40.0)[1]
@@ -120,8 +122,14 @@ def test_only_a_page_file_that_cannot_grow_refuses(monkeypatch, free, page):
     assert bool(found) == (short and page in ('fixed', 'none'))
     assert bool(warned) == (short and page in ('grows', None))
     for line in found + warned:
-        assert f'only {free:.1f} GB of commit' in line and 'about 22.5 GB' in line
-        assert 'restart the PC' in line and '\n' not in line
+        assert f'nly {free:.1f} GB of commit' in line and 'about 22.5 GB' in line
+        assert 'restart' in line and '\n' not in line
+    for line in warned:
+        # plain words first, the figures in brackets at the end
+        plain, figures = line.split(' (', 1)
+        assert plain.startswith('This PC is short of memory') and 'goes on' in plain
+        assert 'commit' not in plain and 'page file' not in plain
+        assert figures.startswith(f'Only {free:.1f} GB of commit') and line.endswith('.)')
     if found:
         assert 'cannot grow' in found[0]
 
@@ -141,18 +149,18 @@ def test_what_a_pass_still_needs_is_read_from_its_marks(tmp_path, marks, need):
         half.mkdir()
         for m in marks:
             (half / m).touch()
-    assert pf.pass_need_gb(half) == (pf.CHAIN_COMMIT_GB if need == 'chain' else need)
+    assert pf.pass_need_gb(half) == (pf.CHAIN_LEFT_COMMIT_GB if need == 'chain' else need)
 
 
 @pytest.mark.parametrize(
     'left, free, refused, warned',
     [
-        ([pf.CHAIN_COMMIT_GB], 12.0, False, False),  # a chain left and room for it
-        ([pf.CHAIN_COMMIT_GB], 4.0, True, False),
+        ([pf.CHAIN_LEFT_COMMIT_GB], 12.0, False, False),  # a chain left and room for it
+        ([pf.CHAIN_LEFT_COMMIT_GB], 11.0, True, False),
         ([None], 12.0, False, True),  # cannot be told: warn, never refuse
         ([None], 30.0, False, False),
         ([None, 20.0], 12.0, True, False),  # the other half's pass has not begun
-        ([None, pf.CHAIN_COMMIT_GB], 12.0, False, True),
+        ([None, pf.CHAIN_LEFT_COMMIT_GB], 12.0, False, True),
         ([20.0, 20.0], 23.0, False, False),
     ],
 )
@@ -161,3 +169,14 @@ def test_a_resumed_pass_is_asked_only_what_it_still_needs(monkeypatch, left, fre
     monkeypatch.setattr(pf, 'page_file', lambda: 'fixed')
     assert bool(pf.commit_problems(left=left)) == refused
     assert bool(pf.commit_warnings(left=left)) == warned
+
+
+@pytest.mark.parametrize('free, last', [(40, 'all checks pass'), (12, 'no check stops a run')])
+def test_the_command_does_not_say_all_pass_after_a_warning(monkeypatch, capsys, free, last):
+    monkeypatch.setattr(pf, 'problems', lambda need: [])
+    monkeypatch.setattr(pf, 'free_commit_gb', lambda: float(free))
+    monkeypatch.setattr(pf, 'page_file', lambda: 'grows')
+    assert pf.main([]) == 0
+    said = capsys.readouterr().out
+    assert said.splitlines()[-1].startswith(last)
+    assert ('all checks pass' in said) == ('WARNING' not in said)

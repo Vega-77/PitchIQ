@@ -506,7 +506,7 @@ def test_a_retry_beside_another_pass_waits_for_room(run, done, monkeypatch):
     seen = failed_first_half(run, done, monkeypatch, lambda t: 4.0 if t < 90 else 30.0)
     assert seen == [('pass_zz1', 90.0)]
     log = run_log(run)
-    assert 'pass zz1: waiting for 7.0 GB of free commit to start its second try' in log
+    assert 'pass zz1: waiting for 11.5 GB of free commit to start its second try' in log
     assert 'pass zz1: room came after 1.5 min (30.0 GB free)' in log
 
 

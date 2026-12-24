@@ -166,8 +166,9 @@ def free_commit_gb() -> float | None:
 # process every 10 s in logs/procs.csv.
 # A whole pass: run.log 19.8 (pass_eb1) and 19.9 GB (pass_eb2); procs.csv 19.7 and 20.0. It is
 # also what an early pass holds beside a panorama: without its shipped chain it peaked at the
-# same 19.7 and 20.0, held 16.8 from its first minute and 19 or more from about minute 5 to 34
-# (12 detector workers, 13 GB of it), and the two panoramas take 18 and 17 min. So the two peaks
+# same 19.7 and 20.0 (near minutes 30 and 34), held 16.8 from its first minute, and from about
+# minute 6 to the early 30s went up to about 19 off and on (19 itself first at about minute 9;
+# 12 detector workers are 13 GB of it). The two panoramas take 18 and 17 min. So the two peaks
 # can meet, and one figure serves the warning before the start and the early start.
 PASS_COMMIT_GB = 20.0
 # A panorama: run.log 6.6 (pano_eb1) and 6.8 GB (pano_eb2), 6.8 on wbt (stats/wbt/run/run.log).
@@ -175,12 +176,17 @@ PANO_COMMIT_GB = 7.0
 # A pass's shipped chain, its two lanes (half.LANES) each in a flight search: procs.csv 4.1
 # (eb1) and 4.25 GB (eb2, 07:18).
 CHAIN_COMMIT_GB = 4.5
+# The same chain when it is all a resumed pass has left (early.done), so its pass process is not
+# yet there: the whole tree once the detectors were done, procs.csv 8.7 (eb1, 06:29:58: the main
+# process 4.6 + the pools 4.1) and 8.85 GB (eb2, 07:18:22). Not measured on a resumed pass, which
+# may hold less.
+CHAIN_LEFT_COMMIT_GB = 9.0
 # The longest a pass's second try, or the first half's shipped chain, waits for that room before
 # it goes on anyway (a run nobody watches must not hang): as a map's retry waits.
 PASS_WAIT_S = 900.0
 # Kept free for the rest of the PC. In that run, with nobody at the PC, free commit plus what the
-# run's processes held fell by up to 1.8 GB within a minute and 2.1 GB within an hour
-# (logs/samples.csv), more than the 1.5 GB the ball step's pools keep (POOL_KEEP_GB, unchanged);
+# run's processes held fell by up to 1.8 GB within a minute and 2.5 GB within an hour
+# (logs/samples.csv, to 09:30), more than the 1.5 GB the ball step's pools keep (POOL_KEEP_GB, unchanged);
 # OneDrive has also grown by several GB within an hour. Too little costs a crash, too much only
 # time. (The two stopped attempts that morning, timing24/logs, went down to 0.8 GB free.)
 START_KEEP_GB = 2.5
@@ -233,7 +239,7 @@ def pass_need_gb(half_dir: Path) -> float | None:
     (early.done), None if it was cut off somewhere in between and it cannot be told."""
     if not (half_dir / 'log.txt').exists():
         return PASS_COMMIT_GB
-    return CHAIN_COMMIT_GB if (half_dir / 'early.done').exists() else None
+    return CHAIN_LEFT_COMMIT_GB if (half_dir / 'early.done').exists() else None
 
 
 def _commit_short(left, free_commit) -> tuple[float, float, str] | None:
@@ -286,9 +292,10 @@ def commit_warnings(free_commit=None, left=None) -> list[str]:
         why = 'Windows manages the page file and can grow it'
     else:
         why = 'the page file setting could not be read'
-    return [
-        f'only {commit:.1f} GB of commit (memory plus page file) is free and {what} about '
-        f'{need:.1f} GB. The run goes on: {why}. To help, close programs or restart the PC.'
+    return [  # plain words for whoever reads the log first, the figures after them
+        'This PC is short of memory for the run. The run goes on; closing other programs or '
+        f'restarting the PC would help. (Only {commit:.1f} GB of commit, memory plus page file, '
+        f'is free and {what} about {need:.1f} GB; {why}.)'
     ]
 
 
@@ -585,9 +592,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     build_parser().parse_args(argv)
     found = problems(dict(disk_gb=DISK_GB, ram=True, commit=True, gpu=True))
-    for line in commit_warnings():
+    warned = commit_warnings()
+    for line in warned:
         print(f'WARNING: {line}')
-    print('\n'.join(found) or 'all checks pass')
+    passed = 'no check stops a run (see the warning above)' if warned else 'all checks pass'
+    print('\n'.join(found) or passed)
     return 1 if found else 0
 
 

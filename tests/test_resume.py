@@ -191,7 +191,7 @@ def test_short_commit_warns_and_goes_on_unless_the_page_file_cannot_grow(
     else:
         pm.check_inputs(r)
         said = (r.out / 'run.log').read_text()
-        assert 'WARNING checks: only 12.0 GB of commit' in said
+        assert 'WARNING checks: This PC is short of memory' in said
         # the closing line does not call the memory fine right after that
         assert 'memory, GPU' not in said
         assert 'checks: inputs, disk, GPU and halves are fine; commit is short (above)' in said
