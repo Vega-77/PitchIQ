@@ -123,15 +123,6 @@ def test_out_of_memory_is_read_from_the_log():
     assert not preflight.out_of_memory('ValueError: no frames')
 
 
-def test_processes_fit_the_free_memory(monkeypatch):
-    monkeypatch.setattr(preflight, 'free_gb', lambda: 19.0)
-    assert preflight.procs_for(8, 3.5) == 4  # (19 - 3) // 3.5
-    monkeypatch.setattr(preflight, 'free_gb', lambda: 2.0)
-    assert preflight.procs_for(8, 3.5) == 1
-    monkeypatch.setattr(preflight, 'free_gb', lambda: 60.0)
-    assert preflight.procs_for(8, 3.5) == 8
-
-
 # ---- the number of map processes follows free RAM and free commit (2026-12-23) ----
 
 
@@ -147,10 +138,9 @@ def _procs(ram, commit, want=8, ball=0.0, parent=preflight.MAP_PARENT_GB):
     )
 
 
-def test_map_procs_plenty_of_memory_is_what_it_was(monkeypatch):
-    for ram in (19.0, 60.0, 2.0):
-        monkeypatch.setattr(preflight, 'free_gb', lambda ram=ram: ram)
-        assert _procs(ram, 80.0)[0] == preflight.procs_for(8, 3.0)
+def test_map_procs_plenty_of_memory_is_what_it_was():
+    for ram, n in ((19.0, 5), (60.0, 8), (2.0, 1)):
+        assert _procs(ram, 80.0)[0] == n  # (ram - 3) // 3, at most 8, at least 1
     n, why = _procs(60.0, 80.0)
     assert n == 8 and 'limited' not in why
 
@@ -223,30 +213,83 @@ def test_the_map_waits_for_room_then_goes_on():
     clock, said = _Clock(), []
     free = lambda: 2.0 if clock.t < 120 else 9.0  # noqa: E731
     ok = preflight.wait_for_map_room(
-        1, said.append, free_commit=free, sleep=clock.sleep, clock=clock
+        said.append, 300.0, free_commit=free, sleep=clock.sleep, clock=clock
     )
     assert ok and clock.t == 120.0  # checked every 30 s
-    assert 'waiting for 5.3 GB' in said[0] and 'every 30 s' in said[0] and 'up to 15 min' in said[0]
+    assert 'waiting for 4.5 GB' in said[0] and 'every 30 s' in said[0] and 'up to 5 min' in said[0]
     assert 'room came' in said[-1]
 
 
-def test_the_map_waits_at_most_15_minutes_then_warns():
+def test_the_map_waits_at_most_5_minutes_before_the_first_start_then_warns():
     clock, said = _Clock(), []
     ok = preflight.wait_for_map_room(
-        1, said.append, free_commit=lambda: 1.0, sleep=clock.sleep, clock=clock
-    )
+        said.append, preflight.MAP_FIRST_WAIT_S, free_commit=lambda: 1.0,
+        sleep=clock.sleep, clock=clock,
+    )  # fmt: skip
+    assert not ok and clock.t == 300.0
+    assert said[-1].startswith('WARNING map: starting 1 process after 5 min')
+
+
+def test_the_map_waits_up_to_15_minutes_before_a_retry():
+    clock, said = _Clock(), []
+    ok = preflight.wait_for_map_room(
+        said.append, preflight.MAP_RETRY_WAIT_S, free_commit=lambda: 1.0,
+        sleep=clock.sleep, clock=clock,
+    )  # fmt: skip
     assert not ok and clock.t == 900.0
     assert said[-1].startswith('WARNING map: starting 1 process after 15 min')
 
 
 def test_no_wait_when_there_is_room_or_no_reading():
     clock = _Clock()
-    for reading in (9.0, None):
+    for reading in (4.5, 9.0, None):  # 4.5 GB covers the largest measured 1-worker map (4.3)
         said = []
         assert preflight.wait_for_map_room(
-            1, said.append, free_commit=lambda r=reading: r, sleep=clock.sleep, clock=clock
+            said.append, 300.0, free_commit=lambda r=reading: r, sleep=clock.sleep, clock=clock
         )
         assert not said and clock.t == 0.0
+
+
+def test_the_ball_reserve_is_its_peak_less_what_it_holds_now():
+    held = {True: 4.0, False: 5.3}  # (RAM, commit) its tree holds
+    read = lambda ram: (True, held[ram])  # noqa: E731
+    ram, commit = preflight.ball_left(6.0, read=read)
+    assert (round(ram, 1), round(commit, 1)) == (2.6, 7.2)  # 6.6 - 4.0, 12.5 - 5.3
+    held = {True: 9.0, False: 14.0}  # more than the peak: never under 0
+    assert preflight.ball_left(6.0, read=read) == (0.0, 0.0)
+    # not there yet (or gone): it holds nothing, so the whole measured peak
+    assert preflight.ball_left(6.0, read=lambda ram: (False, 0.0)) == (6.6, 12.5)
+
+
+def test_an_unreadable_ball_keeps_the_old_reserve():
+    def boom(ram):
+        raise OSError('access denied')
+
+    assert preflight.ball_left(6.0, read=boom) == (6.0, 6.0)
+
+
+def _case(ram, commit, ball_held=None):
+    """What map_one decides for free RAM / free commit and the ball's tree: (workers, waits)."""
+    if ball_held is None:
+        left = (0.0, 0.0)
+    else:
+        left = preflight.ball_left(6.0, read=lambda r: (ball_held[r] > 0, ball_held[r]))
+    n, _ = preflight.map_procs(
+        8, 3.0, 3.0 + left[0], left[1], free_ram=lambda: ram, free_commit=lambda: commit
+    )
+    return n, commit < preflight.MAP_WAIT_FREE_GB
+
+
+def test_the_rule_on_the_real_games():
+    # eb1, just before the ball starts (run.log: 15 GB RAM free; guard file: ~3.0 GB commit free)
+    assert _case(15.0, 3.0, {True: 0.0, False: 0.0}) == (1, True)  # waits up to 5 min, then goes
+    # eb2, 33 min into the ball step (11 GB RAM free; guard file: 5.2 GB commit free, the ball's
+    # tree 5.3 GB of commit; its RAM, 4.0 GB, is assumed): the old rule waited 15 min for 11.3
+    assert _case(11.0, 5.2, {True: 4.0, False: 5.3}) == (1, False)
+    # ww, no ball step, 7 GB of commit free
+    assert _case(20.0, 7.0) == (1, False)
+    # plenty of memory
+    assert _case(32.0, 30.0) == (8, False)
 
 
 def test_map_one_waits_before_one_process_and_before_a_retry_at_one(monkeypatch, tmp_path):
@@ -256,7 +299,7 @@ def test_map_one_waits_before_one_process_and_before_a_retry_at_one(monkeypatch,
     monkeypatch.setattr(preflight, 'map_procs', lambda *a, **k: (1, 'made-up memory'))
     waits = []
     monkeypatch.setattr(
-        preflight, 'wait_for_map_room', lambda n, say, extra=0.0, **k: waits.append(n)
+        preflight, 'wait_for_map_room', lambda say, wait_s, **k: waits.append(wait_s)
     )
     said, ran = [], []
 
@@ -266,6 +309,6 @@ def test_map_one_waits_before_one_process_and_before_a_retry_at_one(monkeypatch,
         wait(('zz1', '--procs', 3))  # a retry with more does not wait
 
     r = SimpleNamespace(say=said.append, py=py)
-    pm.map_one(r, 'zz1', 0.0)
-    assert ran == [('zz1', '--procs', 1)] and waits == [1, 1]
+    pm.map_one(r, 'zz1', False)
+    assert ran == [('zz1', '--procs', 1)] and waits == [300.0, 900.0]  # first start, retry
     assert 'PIQ_MAP_PROCS=6 is the most' in said[0]

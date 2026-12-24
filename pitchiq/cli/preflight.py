@@ -142,12 +142,6 @@ def free_gb() -> float:
     return psutil.virtual_memory().available / 2**30
 
 
-def procs_for(want: int, each_gb: float, reserve_gb: float = 3.0) -> int:
-    """How many processes of `each_gb` fit in the memory free now, keeping `reserve_gb`
-    for the rest of the machine: at most `want`, at least 1."""
-    return max(1, min(want, int((free_gb() - reserve_gb) // each_gb)))
-
-
 def free_commit_gb() -> float | None:
     """GB of commit (RAM + page file) still free, on Windows; None elsewhere or when it cannot
     be read, which callers treat as 'no commit rule' (what they did before)."""
@@ -172,7 +166,19 @@ def free_commit_gb() -> float | None:
 MAP_WORKER_GB = 2.3
 MAP_PARENT_GB = 2.0
 MAP_KEEP_GB = 1.0  # commit left free for the rest of the PC
-MAP_WAIT_S = 900.0  # the most a map waits for room to start, checked every MAP_POLL_S
+# A map waits only when free commit is under MAP_WAIT_FREE_GB: the measured peaks of 1-worker maps were
+# 2.2 and 2.8 GB committed (eb1, eb2: PitchIQ-data/s4-3/fullmatch2 run.log) and 4.3 GB (wbt), so 4.5 GB
+# covers the largest. Before the first start it waits at most 5 min (a ball step of hours gives no
+# commit back); before a retry after the map died, at most 15 min. The ball's reserve does not count.
+MAP_WAIT_FREE_GB = 4.5
+MAP_FIRST_WAIT_S = 300.0
+MAP_RETRY_WAIT_S = 900.0
+# What the ball step (pitchiq.balltrack.ball17, both halves at once) peaked at, sampled over its
+# whole process tree: RAM in use 6.3 (wbr), 6.6 (wbt), 6.5 GB (eb); commit 11.8, 12.5, 10.6 GB (the
+# "end ball17" lines of run.log). The largest of each is used. The maps leave free only what it may
+# still ask for: this peak less what its tree holds now (`ball_left`).
+BALL_RAM_PEAK_GB = 6.6
+BALL_COMMIT_PEAK_GB = 12.5
 MAP_POLL_S = 30.0
 
 
@@ -191,7 +197,7 @@ def map_procs(
     parent_gb: float = MAP_PARENT_GB,
 ) -> tuple[int, str]:
     """(how many map processes, why) for the memory free now: the fewer of what free RAM allows
-    (`procs_for`, as before) and the most workers n with map_need_gb(n) <= free commit; at most
+    (free RAM less `ram_reserve_gb`, `each_ram_gb` a process) and the most workers n with map_need_gb(n) <= free commit; at most
     `want` (PIQ_MAP_PROCS), never under 1. With no reading of free commit only RAM counts."""
     ram = free_ram() if free_ram else free_gb()
     by_ram = max(1, min(want, int((ram - ram_reserve_gb) // each_ram_gb)))
@@ -208,29 +214,49 @@ def map_procs(
     return n, why
 
 
+def ball_left(fallback_gb: float, read=None) -> tuple[float, float]:
+    """(RAM GB, commit GB) the ball step may still ask for: its measured peak (BALL_RAM_PEAK_GB,
+    BALL_COMMIT_PEAK_GB) less what its process tree holds now, never under 0. Its whole peak while
+    its process is not (yet) there. When its use cannot be read, `fallback_gb` for both (the old
+    fixed reserve). `read(ram)` gives (found, GB held), for tests."""
+    from pitchiq import mapsched
+
+    try:
+        if read is None:
+
+            def read(ram):
+                found, gb, _ = mapsched.ball_state(ram=ram)
+                return found, gb
+
+        _, ram_held = read(True)
+        _, commit_held = read(False)
+    except Exception:
+        return fallback_gb, fallback_gb
+    return max(0.0, BALL_RAM_PEAK_GB - ram_held), max(0.0, BALL_COMMIT_PEAK_GB - commit_held)
+
+
 def wait_for_map_room(
-    n: int,
     say,
-    extra_gb: float = 0.0,
+    wait_s: float,
+    n: int = 1,
     free_commit=None,
     sleep=None,
     clock=None,
-    wait_s: float = MAP_WAIT_S,
     poll_s: float = MAP_POLL_S,
+    need_gb: float = MAP_WAIT_FREE_GB,
 ) -> bool:
-    """Before `n` map workers start: wait, checking every `poll_s`, until free commit covers
-    map_need_gb(n), at most `wait_s`, then say so and go on. True if the room came. An
-    unreadable free commit means no wait."""
+    """Before `n` map workers start: wait, checking every `poll_s`, until free commit is at least
+    `need_gb`, at most `wait_s`, then say so and go on. True if the room came. An unreadable free
+    commit means no wait. The ball's reserve is not part of it (see MAP_WAIT_FREE_GB)."""
     import time
 
     sleep, clock = sleep or time.sleep, clock or time.monotonic
     read = free_commit or free_commit_gb
-    need = map_need_gb(n, extra_gb)
     free = read()
-    if free is None or free >= need:
+    if free is None or free >= need_gb:
         return True
     say(
-        f'map: waiting for {need:.1f} GB of free commit to start {n} process'
+        f'map: waiting for {need_gb:.1f} GB of free commit to start {n} process'
         f'{"" if n == 1 else "es"}, {free:.1f} GB now (checking every {poll_s:.0f} s, '
         f'up to {wait_s / 60:.0f} min)'
     )
@@ -238,12 +264,12 @@ def wait_for_map_room(
     while clock() - t0 < wait_s:
         sleep(poll_s)
         free = read()
-        if free is None or free >= need:
+        if free is None or free >= need_gb:
             say(f'map: room came after {(clock() - t0) / 60:.1f} min ({free:.1f} GB free)')
             return True
     say(
         f'WARNING map: starting {n} process{"" if n == 1 else "es"} after {wait_s / 60:.0f} min '
-        f'with {free:.1f} GB of free commit, {need:.1f} GB wanted: it may run out of memory'
+        f'with {free:.1f} GB of free commit, {need_gb:.1f} GB wanted: it may run out of memory'
     )
     return False
 

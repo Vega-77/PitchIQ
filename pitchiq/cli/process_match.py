@@ -131,9 +131,8 @@ MIN_MINUTES = 1.0  # per-player rows shorter than this are left out (Firestore's
 # half's player features; they now share one memory-mapped copy (player_lab.feature_cache).
 MAP_PROCS = int(os.environ.get('PIQ_MAP_PROCS', '8'))
 MAP_GB = 3.0  # RAM each map process is assumed to need (the commit rule is preflight.MAP_WORKER_GB)
-# What the maps leave free for the ball step running beside them (step_ball_and_maps).
-# Estimated, not measured: the fit holds about 110k 40 x 40 x 7 crops (1.2 GB) plus torch
-# and CUDA, and TAPNext one half's frames. Each step's peak now goes in run.log ("peak").
+# What the maps keep free (RAM and commit each) for the ball step running beside them when its own
+# use cannot be read. Normally preflight.ball_left takes its measured peak less what it holds now.
 BALL_GB = float(os.environ.get('PIQ_BALL_GB', '6'))
 # PIQ_MAP_DYNAMIC=1: both halves' windows in one pool of map processes that follows free commit
 # (pitchiq/mapsched.py), the ball step's reserve lifted when it ends; BALL_PEAK_GB is that step's
@@ -1484,8 +1483,8 @@ def step_ball_and_maps(r: Run) -> None:
     The ball (the look #17 ball over both halves at once, self-trained on this game's own
     tracks) needs both passes. The maps need only each pass's players and camera, not the
     ball, so they run beside it. The ball is the long one, 2.5-4 h and mostly the GPU, and it
-    keeps the coach's progress bar; the maps (15-40 min a half, the CPU) leave BALL_GB free
-    for it and are done long before its 3D stage, the part that needs the most memory.
+    keeps the coach's progress bar; the maps (15-40 min a half, the CPU) leave free what it
+    may still ask for and are done long before its 3D stage, the part that needs the most memory.
     A map that fails is said at once; the run stops when the ball has finished (its work is
     kept either way, and a rerun skips it).
     """
@@ -1519,7 +1518,7 @@ def step_ball_and_maps(r: Run) -> None:
                 return
             for t in todo:
                 mapping[0] = t
-                map_one(r, t, BALL_GB if ball else 0.0)
+                map_one(r, t, ball and not ball_done(r))  # a ball that finished holds nothing
         except BaseException as e:  # Stop, or a bug: raised in the main thread after the ball
             failed.append(e)
             if ball:
@@ -1571,23 +1570,29 @@ def step_ball_and_maps(r: Run) -> None:
     flight_check(r)
 
 
-def map_one(r: Run, t: str, reserve_gb: float) -> None:
-    """One half's map, with as many processes as the memory free now allows after
-    `reserve_gb` for whatever runs beside it."""
+def map_one(r: Run, t: str, ball: bool) -> None:
+    """One half's map, with as many processes as the memory free now allows after what the ball step
+    running beside it (`ball`) may still ask for: its measured peak less what it holds now
+    (preflight.ball_left; BALL_GB each of RAM and commit when its use cannot be read)."""
     from pitchiq.cli import preflight
 
     extra = ['--final'] if t in HELD_OUT else []
-    n, why = preflight.map_procs(MAP_PROCS, MAP_GB, 3.0 + reserve_gb, reserve_gb)
+    ram_left, commit_left = preflight.ball_left(BALL_GB) if ball else (0.0, 0.0)
+    n, why = preflight.map_procs(MAP_PROCS, MAP_GB, 3.0 + ram_left, commit_left)
     if 'PIQ_MAP_PROCS' in os.environ:
         why += f' (PIQ_MAP_PROCS={MAP_PROCS} is the most)'
-    kept = f', {reserve_gb:.0f} GB kept for the ball' if reserve_gb else ''
+    kept = (
+        f', {ram_left:.1f} GB of RAM and {commit_left:.1f} GB of commit kept for the ball'
+        if ball
+        else ''
+    )
     r.say(f'map {t}: {n} processes (at most {MAP_PROCS}): {why}{kept}')
-    if n == 1:  # too little room even for one: wait for it (up to 15 min), then go on
-        preflight.wait_for_map_room(1, r.say, reserve_gb)
+    if n == 1:  # little room: wait up to 5 min if free commit is under 4.5 GB, then go on
+        preflight.wait_for_map_room(r.say, preflight.MAP_FIRST_WAIT_S)
 
-    def room_for_retry(again):  # a retry at 1 process waits the same way
+    def room_for_retry(again):  # a retry at 1 process after the map died waits up to 15 min
         if int(again[again.index('--procs') + 1]) == 1:
-            preflight.wait_for_map_room(1, r.say, reserve_gb)
+            preflight.wait_for_map_room(r.say, preflight.MAP_RETRY_WAIT_S)
 
     r.py(f'map_{t}', 'pitchiq.experiments.wholemap', t, '--procs', n, *extra, fewer=fewer_map,
         wait=room_for_retry)  # fmt: skip

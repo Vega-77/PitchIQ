@@ -31,10 +31,12 @@ def run(tmp_path, monkeypatch):
     r.reserves = []
 
     def map_procs(want, each_gb, reserve_gb, extra_commit_reserve_gb=0.0, **k):
-        r.reserves.append(reserve_gb)
+        r.reserves.append((reserve_gb, extra_commit_reserve_gb))
         return 2, 'made-up memory'
 
     monkeypatch.setattr(preflight, 'map_procs', map_procs)
+    # the ball's tree holds nothing yet: the maps keep its whole measured peak free
+    monkeypatch.setattr(preflight, 'ball_left', lambda fb, read=None: (6.6, 12.5))
     r.balled = set()
     monkeypatch.setattr(ball17, 'version', lambda t: ball17.VER if t in r.balled else 'hyb90')
     return r
@@ -73,7 +75,9 @@ def test_the_maps_run_beside_the_ball_and_leave_it_the_bar(run):
     pm.step_ball_and_maps(run)
     assert set(seen) == {('ball17_zz', False), ('map_zz1', True), ('map_zz2', True)}
     assert [n for n, _ in seen if n.startswith('map_')] == ['map_zz1', 'map_zz2']
-    assert run.reserves == [3.0 + pm.BALL_GB] * 2  # the maps keep memory free for the ball
+    # the first map keeps free what the ball may ask for; the second too, unless the ball is done
+    assert run.reserves[0] == (3.0 + 6.6, 12.5)
+    assert run.reserves[1] in [(3.0 + 6.6, 12.5), (3.0, 0.0)]
     assert all((pm.MAPS / f'{t}.npz').exists() for t in run.tags)
 
 
@@ -82,7 +86,7 @@ def test_with_the_ball_done_the_maps_run_alone_with_all_the_memory(run):
     seen = fake_steps(run, ball_waits_for_map=False)
     pm.step_ball_and_maps(run)
     assert seen == [('map_zz1', False), ('map_zz2', False)]  # they keep the bar themselves
-    assert run.reserves == [3.0, 3.0]
+    assert run.reserves == [(3.0, 0.0)] * 2
 
 
 def test_a_failed_map_is_told_at_once_and_stops_the_run_after_the_ball(run):

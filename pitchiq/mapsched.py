@@ -187,10 +187,11 @@ def classify_stage(cmds) -> str | None:
     return None
 
 
-def ball_state() -> tuple[bool, float, str | None]:
+def ball_state(ram: bool = False) -> tuple[bool, float, str | None]:
     """(whether the ball step is running, GB of commit its processes hold, its stage or None). Its steps
     start children whose own command line names ball17 as well (`ball17 _fit`, `ball17 _bridge`), and
-    those are also the children of the process that started them: each process is counted once."""
+    those are also the children of the process that started them: each process is counted once.
+    With `ram` the GB held is the resident memory (working set), not the commit."""
     import psutil
 
     held: dict[int, int] = {}
@@ -208,7 +209,8 @@ def ball_state() -> tuple[bool, float, str | None]:
             if q.pid in held:
                 continue
             try:
-                held[q.pid] = q.memory_info().vms
+                mi = q.memory_info()
+                held[q.pid] = mi.rss if ram else mi.vms
                 cmds.append((q.info if hasattr(q, 'info') else {'cmdline': q.cmdline()})['cmdline'])
             except psutil.Error:  # it ended between the listing and the reading
                 held.pop(q.pid, None)
