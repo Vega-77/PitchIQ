@@ -206,6 +206,8 @@ export function renderClockMap() {
         secondFault: typed.secondFault,
         zeroPlayS: typed.zeroPlayS,
         halves: videoHalvesOf(state.match),
+        unsaved: firstHalfInput() !== (state.match?.videoOffsetS ?? null)
+            || secondHalfInput() !== (state.match?.secondHalfVideoS ?? null),
     };
 
     const { tone, text } = clockMapNote(inputs, clockText);

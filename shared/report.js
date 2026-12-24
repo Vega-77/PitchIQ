@@ -8,6 +8,7 @@
 export {
     FROM_WHISTLE, FROM_LAST_TAG, whistleFrom, minutesFrom, knownMinutes, minutesNote, onPitchAt,
     stintOverlapS, FIRST_HALF, HALF_TIME, SECOND_HALF, matchClockMap, clockMapNote, clockBasisNote,
+    HALF_START_ESTIMATE,
     clockFromMatch, videoHalvesOf, impossibleSecondKickoff, kickoffFaultReason, rankRosterForCluster, TRACKED_SHARE_FLOOR, windowClockRange, trackedCoverage,
     metresPerMinute, coverageNote,
 } from './report-clock.js?v=187';

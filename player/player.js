@@ -23,7 +23,7 @@ import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=187';
 import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=187';
 import { distanceShown } from '../shared/report-bar.js?v=187';
 import {
-    xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp,
+    xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp, HALF_START_ESTIMATE,
     playerWobbleNote, figuresClashNote, followedNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
     reportScore, reportTagged, untaggedNote,
@@ -552,9 +552,12 @@ function renderVideo(report) {
     const marks = marksFor(clock, moments, touches);
     const unplaced = !clock.offsetKnown && moments.length > 0;
 
-    const readings = touches.length
-        ? 'are match-clock readings unless they say they are into the video.'
-        : 'are match-clock readings.';
+    // The coach's page words, wherever a time here counts from the report's estimate of a half.
+    const estimated = touches.some((videoS) => clock.fromEstimate(videoS))
+        ? ` ${HALF_START_ESTIMATE}` : '';
+    const readings = (touches.length
+        ? 'are match-clock readings unless they say they are into the video or into a half.'
+        : 'are match-clock readings.') + estimated;
 
     open.video = renderMatchVideo(
         {
@@ -579,7 +582,7 @@ function renderVideo(report) {
                 return unplaced ? toast(NO_KICKOFF) : seekTo(clockS, clock);
             },
             notes: {
-                embed: videoNote(moments.length, touches.length, unplaced),
+                embed: videoNote(moments.length, touches.length, unplaced) + estimated,
                 link: 'That video link cannot be played inside PitchIQ, so the '
                     + `times below ${readings}`,
                 none: 'No video for this match yet — ask your coach to add one. '
