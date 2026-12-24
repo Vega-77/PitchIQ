@@ -1377,8 +1377,9 @@ def step_pass(r: Run) -> None:
 
 # The passes start before the camera is calibrated (session steps 3.12 and 3.11). Only a
 # pass's shipped chain reads the camera, so the first half's pass starts with the camera
-# step, beside the panoramas, when there is free commit for both (early_room; the figures
-# are preflight.PASS_COMMIT_GB and PANO_COMMIT_GB), and runs while the coach pins, below
+# step, beside the panoramas, when there is free commit for both (early_room; the sizes are
+# preflight.PASS_COMMIT_GB, PANO_COMMIT_GB, CHAIN_COMMIT_GB and START_KEEP_GB), and runs while
+# the coach pins, below
 # normal priority so that the panoramas and the calibration keep the processor. It does not
 # start when the run will stop for pins, which would end it. Its shipped chain waits for
 # run/ship_<h1>, which the camera step writes once the camera is accepted. When it has done
