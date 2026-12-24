@@ -1,5 +1,6 @@
 """A worker that dies or cannot start ends the step with one line instead of a wait for ever."""
 
+import multiprocessing.process
 import os
 import re
 import subprocess
@@ -307,6 +308,35 @@ def test_no_step_of_a_run_is_left_on_multiprocessing_pool():
             if re.search(r'\bPool\(', text.replace('watched.Pool(', '')):
                 found.append(os.path.relpath(path, REPO))
     assert not found
+
+
+@pytest.mark.parametrize('error', [OSError('the paging file is too small'), MemoryError()])
+@pytest.mark.parametrize('after', [0, 1])  # the first worker or a later one
+def test_a_worker_that_cannot_be_started_gives_the_line(monkeypatch, capsys, error, after):
+    start, started = multiprocessing.process.BaseProcess.start, []
+
+    def refuse(process):
+        if len(started) == after:
+            raise error
+        started.append(process)
+        start(process)
+
+    monkeypatch.setattr(multiprocessing.process.BaseProcess, 'start', refuse)
+    with pytest.raises(SystemExit, match='STOPPED: a worker process died or could not start') as e:
+        watched.pmap(die, [1, 2, 3], 2)
+    assert e.value.__cause__ is error
+    assert type(error).__name__ in capsys.readouterr().err
+    assert no_child_left()
+
+
+def test_a_pool_that_cannot_be_made_gives_the_line(monkeypatch, capsys):
+    def refuse(*a, **kw):
+        raise OSError('the paging file is too small')
+
+    monkeypatch.setattr(watched, 'ProcessPoolExecutor', refuse)
+    with pytest.raises(SystemExit, match='STOPPED: a worker process died or could not start'):
+        watched.Pool(2)
+    assert 'the paging file is too small' in capsys.readouterr().err
 
 
 # ---- the detector, when its pass is killed alone

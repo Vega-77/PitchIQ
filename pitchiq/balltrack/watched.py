@@ -9,6 +9,7 @@ import contextlib
 import multiprocessing as mp
 import os
 import threading
+import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 
@@ -70,12 +71,27 @@ def end(pool):
     pool.shutdown(wait=True, cancel_futures=True)
 
 
+def _stopped():
+    return SystemExit('STOPPED: %s; the next try redoes this step' % DIED)
+
+
+@contextlib.contextmanager
+def _or_stop_starting():
+    """As _or_stop, around making a pool and submitting to it, where an error of any of these
+    kinds means a worker could not start (no memory or commit left for a process or thread)."""
+    try:
+        yield
+    except (OSError, MemoryError, RuntimeError) as e:  # BrokenProcessPool is a RuntimeError
+        traceback.print_exc()  # a SystemExit prints no cause, and the log should say why
+        raise _stopped() from e
+
+
 @contextlib.contextmanager
 def _or_stop():
     try:
         yield
     except BrokenProcessPool:
-        raise SystemExit('STOPPED: %s; the next try redoes this step' % DIED) from None
+        raise _stopped() from None
 
 
 @contextlib.contextmanager
@@ -98,7 +114,8 @@ class Pool:
     program with one line. `context`: a start method; `env`: set for the workers only."""
 
     def __init__(self, procs, initializer=None, initargs=(), context=None, env=None):
-        self._pool = new(procs, initializer, initargs, context)
+        with _or_stop_starting():
+            self._pool = new(procs, initializer, initargs, context)
         self._env = env or {}
 
     def __enter__(self):
@@ -108,7 +125,8 @@ class Pool:
         end(self._pool)
 
     def _submit(self, fn, items):
-        with _or_stop(), _environ(self._env):  # a submit is what starts a worker
+        items = list(items)  # an error in making them is not a worker's
+        with _or_stop_starting(), _environ(self._env):  # a submit is what starts a worker
             return [self._pool.submit(fn, x) for x in items]
 
     def imap(self, fn, items):
