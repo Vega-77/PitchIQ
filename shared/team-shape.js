@@ -206,15 +206,17 @@ export function buildTeamShape(block, mapping, people = new Map(), expected = 11
 }
 
 /**
- * Says how the pictures are turned: every picture is drawn with our team attacking to the right,
- * whichever way it really attacked in that half (a half's figures are already turned to the
- * team's own attack, `pitchiq/team_shape.py`). Null when no picture is drawn.
+ * Says which way our team attacks in the pictures: to the right in every one, whichever way it
+ * really attacked in that half (a half's figures are already turned to the team's own attack,
+ * `pitchiq/team_shape.py`, and the picture always draws that arrow to the right). It does not
+ * say a picture was "turned": only some are, and that is not something a coach needs. Null when
+ * no picture is drawn.
  */
 export function turnNote(halves) {
     const drawn = (halves || []).filter((h) => h.picture).length;
     if (!drawn) return null;
-    const which = drawn === 1 ? 'The picture is' : drawn === 2 ? 'Both pictures are' : 'All the pictures are';
-    return `${which} turned so that our team attacks to the right.`;
+    const which = drawn === 1 ? 'In the picture' : drawn === 2 ? 'In both pictures' : 'In all the pictures';
+    return `${which} our team attacks to the right.`;
 }
 
 const CHAR_PX = 10; // a label's width per character at the picture's label size (17px, bold)

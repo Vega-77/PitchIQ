@@ -320,16 +320,17 @@ describe('the labels on the picture', () => {
 describe('how the pictures are turned', () => {
     const second = (figures) => ({ ...half(figures), half: 2, attacking_end: 'left' });
 
-    test('two pictures say both are turned so our team attacks to the right', () => {
+    test('two pictures say our team attacks to the right in both, and nothing about turning', () => {
         const view = S.buildTeamShape(block(half(four), second(four)), linkAll, people);
-        assert.equal(view.turnNote, 'Both pictures are turned so that our team attacks to the right.');
+        assert.equal(view.turnNote, 'In both pictures our team attacks to the right.');
+        assert.ok(!/turned/.test(view.turnNote));
     });
 
     test('one picture says so for the one, and a half with no picture is not counted', () => {
         const one = S.buildTeamShape(block(half(four)), linkAll, people);
-        assert.equal(one.turnNote, 'The picture is turned so that our team attacks to the right.');
+        assert.equal(one.turnNote, 'In the picture our team attacks to the right.');
         const mixed = S.buildTeamShape(block(half(four), second(four.slice(0, 2))), linkAll, people);
-        assert.equal(mixed.turnNote, 'The picture is turned so that our team attacks to the right.');
+        assert.equal(mixed.turnNote, 'In the picture our team attacks to the right.');
         const none = S.buildTeamShape(block(half(four.slice(0, 2))), linkAll, people);
         assert.equal(none.turnNote, null);
         assert.equal(S.turnNote([]), null);
