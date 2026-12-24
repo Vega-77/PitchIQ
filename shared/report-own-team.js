@@ -2,9 +2,9 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { NOT_A_PLAYER, coveredMinutes } from './report-player.js?v=179';
-import { reportHalves, periodIndexOf, HALF_ROW_LABELS } from './report-halves.js?v=179';
-import { overlapOf } from './report-overlap.js?v=179';
+import { NOT_A_PLAYER, coveredMinutes } from './report-player.js?v=180';
+import { reportHalves, periodIndexOf, HALF_ROW_LABELS } from './report-halves.js?v=180';
+import { overlapOf } from './report-overlap.js?v=180';
 
 const finite = Number.isFinite;
 

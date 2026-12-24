@@ -2,13 +2,13 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { listMatches, publishReports } from '../shared/db.js?v=179';
-import { shotLedger, reportLengthS } from '../shared/report.js?v=179';
-import { byId, toast } from '../shared/ui.js?v=179';
-import { state } from './shell.js?v=179';
-import { renderHero } from './season.js?v=179';
-import { renderMatchStatus } from './match.js?v=179';
-import { renderMatches } from './matches.js?v=179';
+import { listMatches, publishReports } from '../shared/db.js?v=180';
+import { shotLedger, reportLengthS } from '../shared/report.js?v=180';
+import { byId, toast } from '../shared/ui.js?v=180';
+import { state } from './shell.js?v=180';
+import { renderHero } from './season.js?v=180';
+import { renderMatchStatus } from './match.js?v=180';
+import { renderMatches } from './matches.js?v=180';
 
 export async function doPublish() {
     const button = byId('btn-publish');
