@@ -6,7 +6,10 @@
 import { updateMatch, pushVideoToReports } from '../shared/db.js?v=186';
 import { nowIndex } from '../shared/timeline.js?v=186';
 import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=186';
-import { clockMapNote, clockFromMatch, HALF_TIME, SECOND_HALF } from '../shared/report.js?v=186';
+import {
+    clockMapNote, clockFromMatch, videoHalvesOf, impossibleSecondKickoff, kickoffFaultReason,
+    HALF_TIME, SECOND_HALF,
+} from '../shared/report.js?v=186';
 import { describeEvent, timelineTone } from '../shared/events.js?v=186';
 import { videoKind } from '../shared/video.js?v=186';
 import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=186';
@@ -189,16 +192,20 @@ export function renderClockMap() {
     const note = byId('clock-map-note');
     if (!host || !note) return;
 
+    const typed = clockFromMatch({
+        ...state.match,
+        videoOffsetS: firstHalfInput(),
+        secondHalfVideoS: secondHalfInput(),
+    });
     const inputs = {
         videoOffsetS: firstHalfInput(),
         secondHalfVideoS: secondHalfInput(),
         halfTimeClockS: state.match?.halfTimeClockS ?? null,
         halvesKnown: Boolean(clockMap().periods),
-        secondHalfCounted: Boolean(clockFromMatch({
-            ...state.match,
-            videoOffsetS: firstHalfInput(),
-            secondHalfVideoS: secondHalfInput(),
-        }).countedFromSaved),
+        secondHalfCounted: typed.countedFromSaved,
+        secondFault: typed.secondFault,
+        zeroPlayS: typed.zeroPlayS,
+        halves: videoHalvesOf(state.match),
     };
 
     const { tone, text } = clockMapNote(inputs, clockText);
@@ -340,6 +347,15 @@ export async function doSaveVideo() {
     const url = byId('input-video-url').value.trim();
     const offset = firstHalfInput();
     const secondHalfVideoS = secondHalfInput();
+
+    const halves = videoHalvesOf(state.match);
+    const impossible = impossibleSecondKickoff(secondHalfVideoS, offset, halves);
+    if (impossible) {
+        toast('Not saved: the second-half kick-off cannot be right, because '
+            + `${kickoffFaultReason(impossible, halves, clockText)}. Correct it or clear the box.`,
+        true);
+        return;
+    }
 
     button.disabled = true;
     try {

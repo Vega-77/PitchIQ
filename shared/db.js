@@ -14,7 +14,7 @@ import { EVENT_TYPES } from './events.js?v=186';
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
-    matchScore, hasTagLog,
+    matchScore, hasTagLog, videoHalvesOf,
 } from './report.js?v=186';
 
 export {
@@ -757,6 +757,16 @@ export function aggregateMatch(log, roster) {
  * the timeline and the scoreline, and the cv* inputs that reach a player only
  * through a mapping a coach confirmed.
  */
+/**
+ * Where the halves are in the video, for a player's copy of the match, so their page names a
+ * moment by the same half the coach's does. Nothing when the report does not say.
+ */
+function videoHalvesField(match) {
+    const halves = videoHalvesOf(match);
+    if (!halves) return {};
+    return { videoHalves: halves.map(([a, b]) => ({ start_s: a, end_s: b })) };
+}
+
 export async function publishReports({ teamId, matchId, match, team, players, score, extra = {} }) {
     const batch = writeBatch(db);
 
@@ -783,7 +793,7 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
     };
     // A tag log gives the score. With none, the score the match already holds stays as it is,
     // and the counts of `score` (all nought) are never written over it.
-    const tagged = hasTagLog(extra.log);
+    const tagged = hasTagLog(extra.log, match);
     const context = {
         matchId, match, team, tagged,
         score: tagged ? score : matchScore(match),
@@ -893,6 +903,7 @@ function playerReportDoc(player, linkedUid, context) {
         timeline: playerTimeline(log, roster, player.id),
         matchId,
         videoUrl: match.videoUrl || null,
+        ...videoHalvesField(match),
         // All three, because the player portal seeks this footage too
         // and one offset only reaches half-time. See `clockFromMatch`.
         videoOffsetS: match.videoOffsetS ?? null,

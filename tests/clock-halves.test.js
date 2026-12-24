@@ -183,9 +183,13 @@ describe('a first half with no kick-off offset saved', () => {
     });
 
     test('a missing offset is not an offset saved as 0', () => {
-        const saved0 = report.clockFromMatch({ ...WW_NONE, videoOffsetS: 0 });
+        // Halves that start at the start of the video: a saved 0 is a kick-off there.
+        const saved0 = report.clockFromMatch({
+            videoOffsetS: 0,
+            cv: { halves: [{ start_s: 0, end_s: 2580 }, { start_s: 3240, end_s: 6225 }] },
+        });
         assert.equal(saved0.offsetKnown, true);
-        assert.equal(saved0.stamp(3320, mmss), '55:20');
+        assert.equal(saved0.stamp(1000, mmss), '16:40');
         assert.equal(report.clockFromMatch({ ...WW_NONE, videoOffsetS: null }).offsetKnown, false);
         assert.equal(report.clockFromMatch({ ...WW_NONE, videoOffsetS: 780 }).stamp(3320, mmss), '42:20');
     });

@@ -229,6 +229,55 @@ function mmss(seconds) {
     return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
+// ------------------------------------------------ is a saved kick-off possible
+//
+// The halves a report gives for the video are estimates: up to 2.6 minutes out on the games
+// where they were checked. A saved second-half kick-off that nobody's half-time tap can check is
+// used only this close to where the report starts the second half.
+const KICKOFF_SLACK_S = 180;
+// This much after the report's second half starts, no estimate explains a kick-off time.
+const KICKOFF_LATE_S = 600;
+// A first kick-off saved as 0 cannot be one when the halves of the video start this late.
+const ZERO_KICKOFF_PLAY_S = 300;
+
+/** Why a second-half kick-off time cannot be used with these halves, or null. */
+function secondKickoffFault(kickoffS, offsetS, halves) {
+    if (offsetS != null && kickoffS <= offsetS) return 'beforeFirst';
+    if (!halves || halves.length < 2) return null;
+    if (kickoffS <= halves[0][1]) return 'inFirstHalf';
+    if (kickoffS >= halves[1][1]) return 'pastEnd';
+    return Math.abs(kickoffS - halves[1][0]) > KICKOFF_SLACK_S ? 'farFromHalf' : null;
+}
+
+/**
+ * The same, for a time that cannot be right whatever the estimate's error: it is refused when
+ * the coach saves it. `offsetS` is null when no first kick-off is saved; `halves` is
+ * `videoHalvesOf(match)`.
+ */
+export function impossibleSecondKickoff(kickoffS, offsetS, halves) {
+    if (kickoffS == null) return null;
+    if (offsetS != null && kickoffS <= offsetS) return 'beforeFirst';
+    if (!halves || halves.length < 2) return null;
+    if (kickoffS < halves[0][1] - KICKOFF_SLACK_S) return 'inFirstHalf';
+    if (kickoffS >= halves[1][1]) return 'pastEnd';
+    return kickoffS > halves[1][0] + KICKOFF_LATE_S ? 'farFromHalf' : null;
+}
+
+/** The reason for one of the two answers above, to finish "... because". */
+export function kickoffFaultReason(fault, halves, clockText = mmss) {
+    if (fault === 'beforeFirst') return 'it is not after the first-half kick-off';
+    if (fault === 'inFirstHalf') {
+        return 'the video shows the first half still being played then (it ends about '
+            + `${clockText(halves[0][1])} into the video)`;
+    }
+    if (fault === 'pastEnd') {
+        return 'it is after the second half ends in the video (about '
+            + `${clockText(halves[1][1])} into it)`;
+    }
+    return `the video shows the second half starting about ${clockText(halves[1][0])} into it `
+        + `(${Math.round(halves[1][0])} s), not at that time`;
+}
+
 /**
  * The map between a position in the footage and a reading on the match clock.
  *
@@ -257,6 +306,8 @@ export function matchClockMap(options = {}) {
         // 0: a missing offset leaves the first half's minutes unknown, a saved 0 is a kick-off
         // at the start of the file.
         offsetKnown = true,
+        // Where play starts in the video, given only when it rules out a kick-off saved as 0.
+        zeroPlayS = null,
     } = options;
     const given = Array.isArray(options.periods) ? options.periods : [];
     const rangesOk = given.every((r) => num(r?.[0]) != null && num(r?.[1]) != null);
@@ -279,11 +330,16 @@ export function matchClockMap(options = {}) {
     let periods = knowsSecondHalf ? null : spans;
     // A saved second-half kick-off with no half-time tap: the match clock at the restart is not
     // known, but where the half starts in the video is, so its times are counted from there and
-    // not from the report's estimate. Only where the saved time fits between the halves.
+    // not from the report's estimate. Only where the saved time is close to that estimate.
+    const secondFault = kickoffS != null && periods != null
+        ? secondKickoffFault(kickoffS, offsetKnown ? offsetS : null, periods) : null;
     const countedFromSaved = offsetKnown && kickoffS != null
         && !(restartClockS != null && restartClockS > 0)
-        && periods != null && periods.length >= 2
-        && kickoffS > Math.max(offsetS, periods[0][0]) && kickoffS < periods[1][1];
+        && periods != null && periods.length >= 2 && secondFault == null;
+    // Where the report starts the second half. Between that and a later saved kick-off, the
+    // two disagree about whether the half has begun.
+    const estimateS = countedFromSaved ? periods[1][0] : null;
+    const reportHalfList = periods;
     if (countedFromSaved) {
         periods = periods.map((r, i) => (i === 1 ? [kickoffS, r[1]] : r));
     }
@@ -308,6 +364,10 @@ export function matchClockMap(options = {}) {
         // What has been saved or tapped, whether or not the two add up to a second half.
         secondHalfSaved: kickoffS != null,
         countedFromSaved,
+        // Why the saved second-half kick-off does not fit the report's halves, and those halves.
+        secondFault,
+        reportHalves: reportHalfList,
+        zeroPlayS,
         restartKnown: restartClockS != null && restartClockS > 0,
         // How long the video spent on the interval. Null when unknown — which
         // is a different thing from a match played without a break.
@@ -382,6 +442,9 @@ export function matchClockMap(options = {}) {
             const read = this.toClock(v);
             if (read.period === HALF_TIME) return 'half-time';
             if (!periods) return offsetKnown ? clockText(read.clockS) : `${clockText(v)} into the video`;
+            if (estimateS != null && v >= estimateS && v < kickoffS - 1) {
+                return `${clockText(v)} into the video`;
+            }
             const i = periodIndex(v);
             if (pastEnd(v, i)) return 'half-time';
             if (i <= 0 && offsetKnown) return clockText(read.clockS);
@@ -389,6 +452,21 @@ export function matchClockMap(options = {}) {
             const text = clockText(Math.max(0, v - periods[j][0]));
             if (inSentence && periods.length > 1) return `${text} into ${PERIOD_INTO[j] || `period ${j + 1}`}`;
             return inHalf(j, text);
+        },
+
+        /**
+         * `stamp` for a moment the video found, on a page that may not know which half it is in:
+         * a match minute or a half's time only where that is certain, else the video's own time.
+         * With no halves in the report, only a half-time tap proves a moment is in the first.
+         */
+        videoStamp(videoS, clockText = mmss) {
+            const v = Number(videoS) || 0;
+            const video = `${clockText(v)} into the video`;
+            if (offsetKnown && v < offsetS) return video;
+            if (knowsSecondHalf || periods) return this.stamp(v, clockText);
+            const beforeBreak = offsetKnown && !inconsistent && restartClockS != null
+                && v - offsetS < restartClockS;
+            return beforeBreak ? clockText(v - offsetS) : video;
         },
 
         /**
@@ -471,7 +549,29 @@ export function matchClockMap(options = {}) {
 export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`) {
     const {
         videoOffsetS = 0, secondHalfVideoS = null, halfTimeClockS = null, halvesKnown = false,
+        // The clock map's own answers about these two numbers (see `clockFromMatch`), and the
+        // report's halves.
+        secondFault = null, zeroPlayS = null, halves = null,
     } = inputs;
+
+    if (zeroPlayS != null) {
+        return {
+            tone: 'warn',
+            text: `The first-half kick-off is saved as 0, but in this video the first half starts `
+                + `about ${clockText(zeroPlayS)} in, so 0 is not used. Type when the kick-off is, `
+                + 'in seconds, or clear the box.',
+        };
+    }
+
+    const impossible = impossibleSecondKickoff(num(secondHalfVideoS), num(videoOffsetS), halves);
+    if (impossible) {
+        return {
+            tone: 'warn',
+            text: 'The second-half kick-off cannot be right, because '
+                + `${kickoffFaultReason(impossible, halves, clockText)}. Correct it or clear `
+                + 'the box.',
+        };
+    }
 
     if (num(secondHalfVideoS) == null && halvesKnown) {
         return {
@@ -488,6 +588,14 @@ export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`
                 + 'the break ran.',
         };
     }
+    if (videoOffsetS === null) {
+        return {
+            tone: 'warn',
+            text: 'Save the first-half kick-off as well. Without it the second-half one is '
+                + 'not used.',
+        };
+    }
+
     if (num(halfTimeClockS) == null || halfTimeClockS <= 0) {
         // `secondHalfCounted` is the clock map's own answer: it used the saved time.
         if (inputs.secondHalfCounted) {
@@ -498,19 +606,20 @@ export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`
                     + 'not as minutes of the match.',
             };
         }
+        if (secondFault) {
+            return {
+                tone: 'warn',
+                text: 'Saved, but not used, because '
+                    + `${kickoffFaultReason(secondFault, halves, clockText)}. Second-half times `
+                    + 'count from the start of that half in the video.',
+            };
+        }
         return {
             tone: 'warn',
-            text: 'Saved, but not used: nobody tapped half-time on the tablet for this '
-                + 'match, so there is no clock reading to line it up against. Second-half '
-                + 'times count from the start of that half in the video.',
-        };
-    }
-
-    if (videoOffsetS === null) {
-        return {
-            tone: 'warn',
-            text: 'Save the first-half kick-off as well. Without it the second-half one is '
-                + 'not used.',
+            text: 'Saved, but not used: nobody tapped half-time on the tablet for this match, '
+                + 'and there is no video report showing both halves to check this time '
+                + 'against. Until then second-half moments read late by the length of the '
+                + 'break.',
         };
     }
 
@@ -545,6 +654,11 @@ const WHERE_TO_SAVE = 'Save the kick-off under Video link on the match page.';
 export function clockBasisNote(clock) {
     if (!clock || clock.knowsSecondHalf) return null;
     const periods = clock.periods;
+    if (clock.zeroPlayS != null) {
+        return `The kick-off is saved as 0, but in the video the first half starts about `
+            + `${mmss(clock.zeroPlayS)} in, so 0 is not used: times count from the start of each `
+            + `half in the video (\u201c2nd half, 06:52 in\u201d). ${OFF_BY} ${WHERE_TO_SAVE}`;
+    }
     if (!clock.offsetKnown) {
         if (!periods) {
             return 'No kick-off time is saved for this match, so times are positions in the '
@@ -561,6 +675,12 @@ export function clockBasisNote(clock) {
         return 'Nobody tapped half-time on the tablet for this match, so first-half times are '
             + 'minutes of the match and second-half times count from the saved second-half '
             + 'kick-off (\u201c2nd half, 06:52 in\u201d).';
+    }
+    if (periods && periods.length >= 2 && !clock.restartKnown && clock.secondFault) {
+        return 'The saved second-half kick-off is not used, because '
+            + `${kickoffFaultReason(clock.secondFault, clock.reportHalves)}. Second-half times `
+            + 'count from the start of that half in the video (\u201c2nd half, 06:52 in\u201d). '
+            + `${OFF_BY} Check it under Video link on the match page.`;
     }
     if (periods && periods.length >= 2 && !clock.restartKnown) {
         return 'Nobody tapped half-time on the tablet for this match, so first-half times are '
@@ -582,28 +702,42 @@ export function clockBasisNote(clock) {
     return null;
 }
 
-export function clockFromMatch(match) {
-    // Where the halves are in the video, from the merged report. Only a match with a saved
-    // second-half kick-off has a clock for the second half; the rest show the half instead.
-    let periods = null;
+/**
+ * Where the halves are in the video, as `[startS, endS]` pairs, or null: from the merged report
+ * a coach's match holds, else from the copy of it on a player's report (`videoHalves`).
+ */
+export function videoHalvesOf(match) {
+    const listed = (halves) => (halves || []).map((h) => [num(h?.start_s), num(h?.end_s)])
+        .filter(([a, b]) => a != null && b != null);
     if (match?.cv) {
         const found = reportHalves({
             cv: match.cv, clusters: match.cv.identity?.clusters, clock: null,
         });
-        if (found.kind === 'periods' && found.source !== 'saved') periods = found.ranges;
+        if (found.kind === 'periods' && found.source !== 'saved') return found.ranges;
         // A report of one half: where that half starts, used only while no offset is saved.
-        const only = match.cv.halves;
-        if (!periods && Array.isArray(only) && only.length === 1
-            && num(only[0]?.start_s) != null && num(only[0]?.end_s) != null) {
-            periods = [[only[0].start_s, only[0].end_s]];
-        }
+        const only = listed(match.cv.halves);
+        return only.length === 1 ? only : null;
     }
+    const copied = listed(match?.videoHalves);
+    return copied.length ? copied : null;
+}
+
+export function clockFromMatch(match) {
+    // Where the halves are in the video. Only a match with a saved second-half kick-off has a
+    // clock for the second half; the rest show the half instead.
+    const periods = videoHalvesOf(match);
+    const saved = num(match?.videoOffsetS);
+    // The site used to save 0 for a kick-off box nobody filled. Where the halves of the video
+    // start minutes later, that 0 is not the kick-off, whoever wrote it.
+    const zeroPlayS = saved === 0 && periods?.length >= 2 && periods[0][0] > ZERO_KICKOFF_PLAY_S
+        ? periods[0][0] : null;
     return matchClockMap({
         videoOffsetS: match?.videoOffsetS ?? 0,
-        offsetKnown: num(match?.videoOffsetS) != null,
+        offsetKnown: saved != null && zeroPlayS == null,
         secondHalfVideoS: match?.secondHalfVideoS ?? null,
         secondHalfClockS: match?.halfTimeClockS ?? null,
         periods,
+        zeroPlayS,
     });
 }
 
