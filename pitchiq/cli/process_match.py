@@ -582,7 +582,7 @@ def check_inputs(r: Run) -> None:
         ]
     if not found:
         r.say(
-            'checks: inputs, disk, GPU and halves are fine; commit is short (above)'
+            'checks: inputs, disk, GPU and halves are fine; memory is short (see the warning above)'
             if short
             else 'checks: inputs, disk, memory, GPU and halves are fine'
         )
