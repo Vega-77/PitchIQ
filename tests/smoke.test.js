@@ -18,7 +18,9 @@
 //               and a column that collapses on a phone are still browser work.
 
 import './module-hooks.js';
-import { coveredMinutes } from '../shared/report.js';
+import {
+    coveredMinutes, formGuide, matchLine, clockBasisNote, clockFromMatch, clockMapNote,
+} from '../shared/report.js';
 
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -2782,4 +2784,183 @@ test('"Use the video\u2019s time" never writes a video position into the box as 
     // The first half with its kick-off saved is a real minute: 20:03 of footage is 18:03 of football.
     out = await press({ videoOffsetS: 120 }, 1203);
     assert.equal(out.box, '18:03');
+});
+
+// ------------------------------------------------- what nobody entered is not shown
+//
+// Each of these was on a coach's or a player's screen as a fact: a match nobody tagged
+// read as a 0–0 draw, and a missing number as a nought.
+
+const openEmpty = async (over, { html, entry, url, variant, user }) => openPage({
+    html, entry, url, variant, user, documents: { ...fixture(), ...over },
+});
+const UNTAGGED = {
+    opponentName: 'Harbor', date: '2026-08-10', status: 'scheduled', finalized: true,
+    scoreUs: 0, scoreThem: 0, createdBy: COACH.uid,
+};
+const matchPath = (id) => `teams/${TEAM_ID}/matches/${id}`;
+const titled = (words) => live.document.querySelectorAll('.title')
+    .find((t) => t.textContent.includes(words))?.closest('div');
+
+test('a published match nobody tagged is in no record; a tagged 0–0 is a draw', async () => {
+    const { seasonSummary } = await import('../shared/db.js');
+    const played = [
+        { ...UNTAGGED, id: 'a' },
+        { id: 'b', finalized: true, status: 'full_time', scoreUs: 0, scoreThem: 0 },
+    ];
+    const summary = seasonSummary(played);
+    assert.equal(summary.record, '0-1-0');
+    assert.equal(summary.unscored, 1);
+    assert.deepEqual(formGuide(played).map((m) => m.id), ['b']);
+
+    const none = seasonSummary([played[0]]);
+    assert.equal(none.record, '—');
+    assert.deepEqual([none.scored, none.conceded, none.goalDifference], [null, null, null]);
+});
+
+test('a player is told no result for a match nobody tagged, and Drew for a tagged 0–0', () => {
+    const report = {
+        scoreUs: 0, scoreThem: 0, minutesKnown: false, stints: [{ inS: 0, outS: null }],
+        timeline: [], teamCounts: { us: { goal: 0 }, them: { goal: 0 } },
+    };
+    assert.equal(matchLine(report), 'You played, but nobody kept the clock.');
+    const tagged = { ...report, timeline: [{ type: 'kickoff_1st', clockS: 0 }] };
+    assert.equal(matchLine(tagged), 'Drew. You played, but nobody kept the clock.');
+});
+
+test('the match list and the season header show no score nobody entered', async () => {
+    await openPage({
+        html: 'coach/index.html', entry: 'coach/coach.js',
+        url: `http://localhost:5000/coach/?team=${TEAM_ID}`, variant: 'no-score',
+        documents: {
+            ...Object.fromEntries(Object.entries(fixture())
+                .filter(([path]) => !/matches\/match-00?(\/|$)/.test(path))),
+            [matchPath('match-9')]: UNTAGGED,
+        },
+    });
+    const row = titled('Harbor').parentElement.parentElement;
+    assert.ok(row.textContent.includes('no score: nobody tagged it'), row.textContent);
+    assert.ok(!row.textContent.includes('0–0'), row.textContent);
+    assert.equal(text('hero-record'), '—');
+    assert.equal(text('hero-gd'), '—');
+    assert.match(text('hero-unscored'), /^1 published match has no score, because nobody tagged it\./);
+});
+
+test('a player\'s page for a match nobody tagged has no score, goals or fouls', async () => {
+    await openEmpty({
+        [`${matchPath('match-0')}/playerReports/p-rae`]: {
+            published: true, linkedUid: STUDENT.uid, playerName: 'Rae Nkemelu', jerseyNumber: 7,
+            minutesPlayed: 0, minutesKnown: false, goals: 0, assists: 0, yellowCards: 0,
+            redCards: 0, fouls: 0, stints: [{ inS: 0, outS: null }], matchDate: '2026-08-07',
+            opponentName: 'Westbrook', teamName: 'Riverside High', scoreUs: 0, scoreThem: 0,
+            teamCounts: { us: { goal: 0 }, them: { goal: 0 } }, timeline: [], matchId: 'match-0',
+        },
+    }, {
+        html: 'player/index.html', entry: 'player/player.js',
+        url: 'http://localhost:5000/player/', user: STUDENT, variant: 'untagged-player',
+    });
+    assert.ok(!text('latest-title').includes('0–0'), text('latest-title'));
+    assert.equal(text('season-tagged-note'),
+        'Nobody tagged these matches, so goals, assists, fouls and cards are not known.');
+    live.document.querySelectorAll('#match-list .match-row')[0].click();
+    await settle();
+    assert.ok(el('md-score-us').parentElement.classList.contains('hidden'));
+    assert.match(text('md-line'), /Nobody tagged this match, so there is no score\.$/);
+    assert.ok(!/Drew/.test(text('md-line')));
+    const values = el('md-stats').querySelectorAll('.value').map((n) => n.textContent);
+    assert.deepEqual(values, ['—', '—', '—', '—']);
+});
+
+test('with no end of the match known, nobody is said to have been off the pitch', async () => {
+    const documents = withFigures(await filmed(), {
+        ...figuresOf('joined'), ours: 'team_a', mapping: { 0: 'p-rae' }, squad: squadDocs(3),
+    });
+    documents[`${matchPath(MATCH_ID)}/cvMapping/players`] = { byCluster: { 0: 'p0' } };
+    for (const path of Object.keys(documents)) {
+        if (path.startsWith(`${matchPath(MATCH_ID)}/log/`)) delete documents[path];
+    }
+    await openPage({
+        html: 'coach/index.html', entry: 'coach/coach.js',
+        url: `http://localhost:5000/coach/?team=${TEAM_ID}`, variant: 'no-end', documents,
+    });
+    titled('Northgate').click();
+    await settle();
+
+    el('cv-clusters').querySelector('.same-as-toggle').click();
+    await settle();
+    const offered = el('cv-clusters').querySelectorAll('.same-as-card').map((n) => n.textContent);
+    assert.ok(offered.length, 'no suggestions');
+    assert.ok(!offered.some((t) => t.includes('off the pitch')), offered[0]);
+    const groups = el('cv-clusters').querySelector('select').querySelectorAll('optgroup')
+        .map((g) => g.getAttribute('label') || g.label);
+    assert.ok(groups.includes('On the pitch then'), groups.join(', '));
+});
+
+test('a saved kick-off is not asked for again, and no half-time tap is not a dead end', () => {
+    const halves = { halves: [{ start_s: 780, end_s: 3360 }, { start_s: 4020, end_s: 6700 }] };
+    const note = (match) => clockBasisNote(clockFromMatch({ cv: halves, ...match }));
+    const untapped = note({ videoOffsetS: 780, secondHalfVideoS: 4020 });
+    assert.ok(!/Save the/.test(untapped), untapped);
+    assert.match(untapped, /^Nobody tapped half-time on the tablet/);
+    assert.match(note({ videoOffsetS: 780, secondHalfVideoS: 900, halfTimeClockS: 2580 }),
+        /^The saved second-half kick-off is before the first half ended/);
+    const video = clockMapNote({ videoOffsetS: 780, secondHalfVideoS: 4020, halfTimeClockS: null }).text;
+    assert.ok(!/until there is one/.test(video), video);
+});
+
+test('the narrow linking row names the area its picture is placed in', () => {
+    const css = read('shared/styles/panels.css');
+    const placed = /\.cluster-row \.cluster-thumb \{ grid-area: (\w+)/.exec(css)[1];
+    const templates = [...css.matchAll(/\.cluster-row \{[^}]*?grid-template-areas:([^;]+);/g)];
+    assert.ok(templates.length >= 2, 'the two layouts');
+    for (const [, areas] of templates) assert.ok(areas.split(/[\s"]+/).includes(placed), areas);
+});
+
+test('saving a kick-off redraws the warnings and clock note; a blank one stays unsaved', async () => {
+    const game = twoHalves();
+    const summary = {
+        source: 'ww1+ww2', warnings: [],
+        halves: [{ start_s: 0, end_s: 2400 }, { start_s: 3000, end_s: 5400 }],
+        window: { start_s: 0, end_s: 5400 }, durationS: 4800,
+    };
+    await openFigures(game, { ours: 'team_a', summary, matchFields: { videoOffsetS: null } }, 'redraw');
+    assert.equal(el('input-video-offset').value, '', 'an unsaved kick-off shown as 0');
+    const basis = () => live.document.querySelector('.cv-clock-basis')?.textContent ?? '';
+    assert.match(basis(), /^No kick-off time is saved/);
+
+    el('btn-save-video').click();
+    await settle();
+    assert.equal(snapshotOf(matchPath(MATCH_ID)).videoOffsetS, null, 'a blank box was saved as 0');
+
+    el('input-video-offset').value = '120';
+    el('input-second-half').value = '3000';
+    el('btn-save-video').click();
+    await settle();
+    await settle();
+    assert.equal(basis(), '', 'the old clock note stayed until a reload');
+});
+
+test('the picture count is our own players\', and says whose the others are', async () => {
+    const figures = figuresOf('joined');
+    for (const cluster of figures.clusters) cluster.thumb = 'data:image/jpeg;base64,AA==';
+    await openFigures(figures, { ours: 'team_a', mapping: {} }, 'pictures');
+    assert.match(el('cv-thumb-control').textContent,
+        /^44 pictures of your players, .* 42 more are of the other team/);
+});
+
+test('the half-time page claims no full time and nobody on the field for an untagged match', async () => {
+    const roster = {
+        playerName: 'Rae Nkemelu', jerseyNumber: 7, isStarter: true, isActive: true,
+        stints: [{ inS: 0, outS: null }], version: 0,
+    };
+    await openEmpty({
+        [matchPath('match-9')]: { ...UNTAGGED, status: 'full_time' },
+        [`${matchPath('match-9')}/roster/p-rae`]: roster,
+    }, {
+        html: 'halftime/index.html', entry: 'halftime/halftime.js',
+        url: `http://localhost:5000/halftime/?team=${TEAM_ID}&match=match-9`, variant: 'untagged-over',
+    });
+    assert.equal(text('ht-period'), 'Not tagged');
+    assert.ok(!/on the field\./.test(text('bench-note')), text('bench-note'));
+    assert.match(text('bench-note'), /^Nothing is tagged, so who was on the field/);
 });
