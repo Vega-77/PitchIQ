@@ -586,9 +586,12 @@ export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`
     if (zeroPlayS != null) {
         return {
             tone: 'warn',
-            text: `The first-half kick-off is saved as 0, but in this video the first half starts `
-                + `about ${clockText(zeroPlayS)} in, so 0 is not used. Type when the kick-off is, `
-                + 'in seconds, or clear the box.',
+            text: (unsaved
+                ? `Not saved yet. In this video the first half starts about ${clockText(zeroPlayS)} `
+                    + 'in, so a first-half kick-off of 0 would not be used.'
+                : 'The first-half kick-off is saved as 0, but in this video the first half starts '
+                    + `about ${clockText(zeroPlayS)} in, so 0 is not used.`)
+                + ' Type when the kick-off is, in seconds, or clear the box.',
         };
     }
 

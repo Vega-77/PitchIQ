@@ -269,6 +269,11 @@ test('a kick-off that is only typed is not called saved', () => {
         /^Not saved yet, and it would not be used: nobody tapped half-time/);
     assert.match(noteFor(5650, { ...unsaved, halfTimeClockS: 2585 }).text,
         /^Not saved yet\. Half-time would run /);
+    const zero = noteFor(null, { ...unsaved, videoOffsetS: 0, zeroPlayS: 780 }).text;
+    assert.match(zero, /^Not saved yet\. .*13:00 in, so a first-half kick-off of 0 would not be used\./);
+    assert.doesNotMatch(zero, /is saved as 0/);
+    assert.match(noteFor(null, { videoOffsetS: 0, zeroPlayS: 780 }).text,
+        /^The first-half kick-off is saved as 0, /);
 });
 
 test('an old report\u2019s zero kick-off with a half-time tap proves no minute', () => {
@@ -297,7 +302,7 @@ test('the help beside the second kick-off says what it changes', async () => {
     const html = readFileSync(new URL('../coach/index.html', import.meta.url), 'utf8')
         .replace(/\s+/g, ' ');
     assert.doesNotMatch(html, /every second-half moment lands too late/);
-    assert.match(html, /a tagged second-half moment opens the video too early/);
+    assert.match(html, /If half-time was tapped but this is not saved, a tagged second-half moment opens the video too early/);
     assert.match(html, /Moments found in the video/);
 });
 
