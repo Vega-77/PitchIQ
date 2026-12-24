@@ -119,12 +119,20 @@ export const HALF_ROW_LABELS = ['First half', 'Second half', 'Extra time', 'Extr
  * tag in front of that half's warnings: "ww1: the ball was not located ...". `source` is the
  * report's own list of those tags, "ww1+ww2", in half order. Only a warning that starts with
  * exactly one of them and a colon is changed ("First half: the ball was not located ..."); a
- * sentence that merely contains such a tag, or sits beside them, is left as it was, and a
- * report of one source (no tag was put in front of anything) is never touched.
+ * sentence that merely contains such a tag, or sits beside them, is left as it was.
+ *
+ * A report of one half has one source, "wbt1", and its warnings still start with that tag. It is
+ * left out and the sentence starts with a capital letter ("A ball holder was identifiable ...").
+ * The same care: only exactly that tag and a colon at the start, nothing else is touched.
  */
 export function halfWarning(text, source) {
     const tags = typeof source === 'string' ? source.split('+') : [];
-    if (tags.length < 2 || typeof text !== 'string') return text;
+    if (typeof text !== 'string') return text;
+    if (tags.length === 1) {
+        const rest = tags[0] && text.startsWith(`${tags[0]}: `) ? text.slice(tags[0].length + 2) : '';
+        return rest ? rest[0].toUpperCase() + rest.slice(1) : text;
+    }
+    if (tags.length < 2) return text;
     const at = tags.findIndex((tag) => tag && text.startsWith(`${tag}: `));
     if (at < 0) return text;
     return `${HALF_ROW_LABELS[at] || `Period ${at + 1}`}: ${text.slice(tags[at].length + 2)}`;

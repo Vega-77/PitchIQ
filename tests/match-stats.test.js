@@ -253,6 +253,21 @@ describe('teamStatRows', () => {
         for (const r of rows) assert.ok(known.has(r.type), `${r.label}: ${r.type}`);
     });
 
+    test('the thirds of the ball in possession and of where the players stood have different names', () => {
+        const rows = report.teamStatRows(cv({
+            possession_pct: 0.5,
+            territory: { defensive: 0.4, middle: 0.4, attacking: 0.2 },
+        }));
+        const ball = rows.map((r) => r.label).filter((l) => /^Possession in /.test(l));
+        assert.deepEqual(ball, [
+            'Possession in own third', 'Possession in middle third', 'Possession in opposition third',
+        ]);
+        const stood = report.positionStatRows(
+            { height_m: 50, third_share: { defensive: 0.3, middle: 0.4, attacking: 0.3 } }, null, null,
+        ).map((r) => r.label).filter((l) => /^Time in /.test(l));
+        assert.deepEqual(stood, ['Time in own third', 'Time in middle third', 'Time in final third']);
+    });
+
     test('the possession label says what it was divided by', () => {
         // Two different claims wearing the same percentage. With a tagged log
         // the dead time is out of the denominator; without one, a player

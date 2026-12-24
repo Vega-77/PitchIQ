@@ -3,32 +3,32 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvStatsByPlayer } from '../shared/db.js?v=177';
+import { cvStatsByPlayer } from '../shared/db.js?v=178';
 import {
     samplePassEvents, samplePassMapping, samplePositionMapping, sampleShapeGrids, sampleSubRoster,
     sampleSubEvents, sampleSubClock,
-} from '../shared/sample-report.js?v=177';
+} from '../shared/sample-report.js?v=178';
 import {
     playersByTrack, passingNetwork, foldEdges, strongestLink, networkNote,
-} from '../shared/passing.js?v=177';
-import { renderPassMap } from '../shared/pass-map.js?v=177';
+} from '../shared/passing.js?v=178';
+import { renderPassMap } from '../shared/pass-map.js?v=178';
 import {
     mergeOrientedHeatmaps, orientedCentroid, renderTeamHeatmap, SEEN_OK,
-} from '../shared/heatmap.js?v=177';
+} from '../shared/heatmap.js?v=178';
 import {
     NOT_A_PLAYER, pressingTrend, pressingNote, pressingRead, substitutionWindows,
     substitutionRead, substitutionNote, CHANGE_REASONS, matchClockMap, groupByPosition,
     positionalPlay, MAX_BAND_M, trackedCoverage, clockFromMatch, TRACKED_SHARE_FLOOR,
-} from '../shared/report.js?v=177';
-import { isHidden } from '../shared/report-bar.js?v=177';
-import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=177';
+} from '../shared/report.js?v=178';
+import { isHidden } from '../shared/report-bar.js?v=178';
+import { PITCH_LENGTH_M } from '../shared/pitch-backdrop.js?v=178';
 import {
     busiestRole, hasPositions, minutesText, positionHolders, positionLayout, positionName,
     roleStatRows,
-} from '../shared/positions.js?v=177';
-import { byId, setText, clockText, plural } from '../shared/ui.js?v=177';
-import { activeCv, state, teamLabels } from './shell.js?v=177';
-import { clockMap } from './review.js?v=177';
+} from '../shared/positions.js?v=178';
+import { byId, setText, clockText, plural } from '../shared/ui.js?v=178';
+import { activeCv, state, teamLabels } from './shell.js?v=178';
+import { clockMap } from './review.js?v=178';
 
 /**
  * Whether the run's bar hid this stat on the match (session step 4.6,
@@ -242,12 +242,12 @@ function shapeScale() {
 /** Percent text for a share, or null when it was not measured. */
 const pctOf = (share) => (share == null ? null : `${Math.round(share * 100)}%`);
 
-/** "Own third 18% · Middle third 50% · Final third 32%", or '' without thirds. */
+/** "Time in own third 18% · Time in middle third 50% · Time in final third 32%" (where the players stood, as the rows of that name), or '' without thirds. */
 function thirdsText(shares) {
     if (!shares) return '';
     return [
-        ['Own third', shares.defensive], ['Middle third', shares.middle],
-        ['Final third', shares.attacking],
+        ['Time in own third', shares.defensive], ['Time in middle third', shares.middle],
+        ['Time in final third', shares.attacking],
     ].map(([name, share]) => `${name} ${pctOf(share)}`).join(' · ');
 }
 

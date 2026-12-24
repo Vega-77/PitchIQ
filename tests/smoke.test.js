@@ -2382,9 +2382,15 @@ test('a whole game names its halves in the warnings, and only where a tag starts
         'not ww1: a sentence that only mentions a tag',
         'per-player rows: 199 of 695 track clusters kept',
     ]);
-    // One source, or none (an older report): nothing is touched.
+    // One source: its own tag is left out and the sentence starts with a capital letter; another
+    // half's tag, and a sentence that merely mentions the tag, stay as they are.
     await openFigures(game, { ours: 'team_a', summary: { source: 'ww1', warnings } }, 'warn-one');
-    assert.deepEqual(warningTexts(), warnings);
+    assert.deepEqual(warningTexts(), [
+        warnings[0],
+        'The ball was not located for 34s from 3320s',
+        ...warnings.slice(2),
+    ]);
+    // No source (an older report): nothing is touched.
     await openFigures(game, { ours: 'team_a', summary: { source: undefined, warnings } }, 'warn-none');
     assert.deepEqual(warningTexts(), warnings);
 });

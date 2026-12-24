@@ -656,8 +656,16 @@ test('a whole game\'s warning names its half, and only a tag at the start of the
     assert.equal(w('ww10: not a half tag'), 'ww10: not a half tag');
     assert.equal(w('self-check (air): ball in the air ww1 13.3%, ww2 13.3%'), 'self-check (air): ball in the air ww1 13.3%, ww2 13.3%');
     assert.equal(w('ww3: no such half'), 'ww3: no such half');
-    // One source: nothing was tagged, nothing is changed.
-    assert.equal(w('ww1: a sentence', 'ww1'), 'ww1: a sentence');
+    // One source: its own tag is left out and the sentence starts with a capital letter.
+    assert.equal(w('ww1: a sentence', 'ww1'), 'A sentence');
+    assert.equal(w('wbt1: the ball was lost', 'wbt1'), 'The ball was lost');
+    // Only the exact tag of the report's own source, followed by a colon and a space.
+    assert.equal(w('ww2: a sentence', 'ww1'), 'ww2: a sentence');
+    assert.equal(w('ww10: a sentence', 'ww1'), 'ww10: a sentence');
+    assert.equal(w('ww1 a sentence', 'ww1'), 'ww1 a sentence');
+    assert.equal(w('a sentence about ww1: here', 'ww1'), 'a sentence about ww1: here');
+    assert.equal(w('self-check (air): ball in the air', 'ww1'), 'self-check (air): ball in the air');
+    assert.equal(w('ww1: ', 'ww1'), 'ww1: ');
     assert.equal(w('ww1: a sentence', null), 'ww1: a sentence');
     assert.equal(w('ww1: a sentence', ''), 'ww1: a sentence');
     assert.equal(halfWarning(undefined, 'ww1+ww2'), undefined);

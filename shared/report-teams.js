@@ -4,8 +4,8 @@
 
 import {
     num, passRate, passResultsSeen, share, SHOT_RESULTS_SHOWN,
-} from './report-format.js?v=177';
-import { possessionIsInPlay, shapeConfidence, shapeError, xgTrust } from './report-quality-notes.js?v=177';
+} from './report-format.js?v=178';
+import { possessionIsInPlay, shapeConfidence, shapeError, xgTrust } from './report-quality-notes.js?v=178';
 
 // ------------------------------------------------- comparing the two sides
 //
@@ -246,9 +246,9 @@ const BAR_OF_LABEL = {
     'Possession, ball in play': 'possession',
     'Touches': 'touches',
     'Carries': 'carries',
-    'Own third': 'territory',
-    'Middle third': 'territory',
-    'Opposition third': 'territory',
+    'Possession in own third': 'territory',
+    'Possession in middle third': 'territory',
+    'Possession in opposition third': 'territory',
     'Possessions': 'possessions',
     'Reached midfield': 'possessions',
     'Reached the final third': 'possessions',
@@ -411,11 +411,11 @@ export function teamStatRows(cv, confidence = {}) {
         // each figure is that side's share of its own time on the ball, in its
         // own end of the pitch, so a possessive would be pointing at one of two
         // teams and the reader would have to guess which.
-        row('possession', 'Own third', RATE, (t) => asPct(t.territory?.defensive),
+        row('possession', 'Possession in own third', RATE, (t) => asPct(t.territory?.defensive),
             { format: pctText, confidence: possession, explained: true }),
-        row('possession', 'Middle third', RATE, (t) => asPct(t.territory?.middle),
+        row('possession', 'Possession in middle third', RATE, (t) => asPct(t.territory?.middle),
             { format: pctText, confidence: possession, explained: true }),
-        row('possession', 'Opposition third', RATE, (t) => asPct(t.territory?.attacking),
+        row('possession', 'Possession in opposition third', RATE, (t) => asPct(t.territory?.attacking),
             { format: pctText, confidence: possession, explained: true }),
 
         // --- phase of play ---

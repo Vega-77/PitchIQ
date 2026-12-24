@@ -23,7 +23,7 @@
 // very sheet it belongs to; focusing the container announces the dialog and its
 // heading and leaves the screen alone.
 
-import { byId } from '../shared/ui.js?v=177';
+import { byId } from '../shared/ui.js?v=178';
 
 const KEEP = 'a[href], button, input, select, textarea, [tabindex]';
 
