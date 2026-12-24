@@ -978,6 +978,7 @@ def step_camera(r: Run) -> None:
     for t in r.tags:
         health(r, t)
     venue(r)
+    room_for_chain(r)
     go(r, r.tags[0])  # the camera is accepted: the first half's shipped chain may start
 
 
@@ -1407,14 +1408,15 @@ def start_early(r: Run, halves) -> None:
     r.early_watch.start()
 
 
-def early_room(r: Run, t: str) -> bool:
-    """Whether half t's pass may start early: there is commit for it, and for a panorama if one
-    is still to be made (preflight.early_pass_room). If not, it says so, and the pass runs after
+def early_room(r: Run, t: str, chain: bool = False) -> bool:
+    """Whether half t's pass may start early: there is commit for it, for a panorama if one
+    is still to be made, and for the first half's shipped chain if it has started (`chain`;
+    preflight.early_pass_room). If not, it says so, and the pass runs after
     the camera as with --no-early."""
     from pitchiq.cli import preflight
     from pitchiq.experiments import pincal as PC
 
-    ok, why = preflight.early_pass_room(any(not PC.prepped(u) for u in r.tags))
+    ok, why = preflight.early_pass_room(any(not PC.prepped(u) for u in r.tags), chain=chain)
     if not ok:
         r.say(f'pass {t}: not started early, it runs in its usual place: {why}')
     return ok
@@ -1443,8 +1445,28 @@ def start_second(r: Run, frames) -> None:
     done = TRACK / 'half' / h1 / 'early.done'
     while first.proc.poll() is None and not done.exists():
         time.sleep(EARLY_POLL_S)
-    if first.proc.poll() is None and not passed(h2) and early_room(r, h2):
+    if first.proc.poll() is not None or passed(h2):
+        return
+    if early_room(r, h2, chain=ship_file(r, h1).exists()):
         early_pass(r, h2, frames)
+
+
+def room_for_chain(r: Run) -> None:
+    """Before the first half's shipped chain may start beside the second half's early pass
+    (pins that came after the first had done everything else): wait for its commit, at most
+    preflight.PASS_WAIT_S. Panoramas are all made by then."""
+    from pitchiq.cli import preflight
+
+    if r.a.plan:
+        return
+    with r.early_lock:
+        passes = [r.early.get(t) for t in r.tags]
+    if not all(s is not None and s.proc.poll() is None for s in passes):
+        return
+    need = preflight.CHAIN_COMMIT_GB + preflight.START_KEEP_GB
+    preflight.wait_for_room(
+        r.say, preflight.PASS_WAIT_S, need, f'pass {r.tags[0]}', 'its shipped chain'
+    )
 
 
 def go(r: Run, t: str) -> None:

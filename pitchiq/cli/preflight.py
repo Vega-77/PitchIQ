@@ -182,17 +182,21 @@ PASS_WAIT_S = 900.0
 START_KEEP_GB = 1.5
 
 
-def early_pass_room(pano: bool, free_commit=None) -> tuple[bool, str]:
+def early_pass_room(pano: bool, free_commit=None, chain: bool = False) -> tuple[bool, str]:
     """(whether a pass may start early, the figures) for the commit free now: room for the pass,
-    for a panorama beside it (`pano`: one is still to be made) and START_KEEP_GB for the rest of
+    for a panorama beside it (`pano`: one is still to be made), for the other half's shipped
+    chain beside it (`chain`: it has started) and START_KEEP_GB for the rest of
     the PC. With no reading of free commit it may, as before."""
     commit = free_commit() if free_commit else free_commit_gb()
     if commit is None:
         return True, 'free commit not readable'
     need = PASS_COMMIT_GB + (PANO_COMMIT_GB if pano else 0.0) + START_KEEP_GB
+    need += CHAIN_COMMIT_GB if chain else 0.0
     parts = f'{PASS_COMMIT_GB:.1f} pass'
     if pano:
         parts += f' + {PANO_COMMIT_GB:.1f} panorama'
+    if chain:
+        parts += f' + {CHAIN_COMMIT_GB:.1f} shipped chain'
     why = f'{commit:.1f} GB of commit free, {need:.1f} GB needed ({parts} + {START_KEEP_GB:.1f} kept free)'
     return commit >= need, why
 
