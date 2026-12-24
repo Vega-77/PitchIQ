@@ -315,9 +315,7 @@ def run(
     hi: int | None = None,
     out: Path | None = None,
 ):
-    import multiprocessing as mp
-
-    from pitchiq.balltrack import camera
+    from pitchiq.balltrack import camera, watched
     from pitchiq.experiments import player_lab
 
     camera.ensure(tag)  # before the pool: the workers only read it
@@ -330,9 +328,7 @@ def run(
     if player_lab.feature_cache(tag) is None:  # one shared, memory-mapped copy for every process
         print(f'WARNING: {tag} has no player features: the map links without them', flush=True)
     parts = []
-    with mp.get_context('spawn').Pool(
-        min(procs, len(spans)), initializer=_init, initargs=(tag,)
-    ) as pool:
+    with watched.Pool(min(procs, len(spans)), _init, (tag,), context='spawn') as pool:
         for r in pool.imap(_one, spans):
             _show(r, t0)
             parts.append(r)

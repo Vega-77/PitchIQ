@@ -1251,6 +1251,20 @@ def reject(r: Run, db, tag: str, why: str) -> None:
         )
 
 
+def camera_try(r: Run, name: str, *args) -> int:
+    """One stretch's calibration, its exit code. A lost worker is not the stretch's fault, so the
+    same stretch is run once more (it keeps its finished stages) before the run stops."""
+    from pitchiq.balltrack import watched
+
+    for again in (False, True):
+        rc = r.py(name, *args, check=False)
+        if not rc or watched.DIED not in '\n'.join(last_try(r.logs / f'{name}.log')[-60:]):
+            return rc
+        if not again:
+            r.say(f'{name}: a worker process was lost; the same stretch once more')
+    raise Stop(f'{name} lost a worker process twice (logs/{name}.log)', coach=FAILED_TWICE)
+
+
 def camera_minute(r: Run, h1: tuple[int, int]) -> str:
     """Calibrate one minute of the first half alone; the halves then share its camera."""
     lo, hi = h1
@@ -1259,9 +1273,9 @@ def camera_minute(r: Run, h1: tuple[int, int]) -> str:
         if (AUTOCAL / tag / 'full.pkl').exists():
             return tag
         a = lo + int((hi - lo - CAMERA_FRAMES) * at)
-        rc = r.py(
-            f'camera_{tag}', 'pitchiq.experiments.autocal_run', tag, a, a + CAMERA_FRAMES,
-            '--lines', r.a.lines, '--homog', r.out / 'camera', check=False,
+        rc = camera_try(
+            r, f'camera_{tag}', 'pitchiq.experiments.autocal_run', tag, a, a + CAMERA_FRAMES,
+            '--lines', r.a.lines, '--homog', r.out / 'camera',
         )  # fmt: skip
         if rc == 0 and (AUTOCAL / tag / 'full.pkl').exists():
             r.say(

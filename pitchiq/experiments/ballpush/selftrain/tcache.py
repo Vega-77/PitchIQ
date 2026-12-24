@@ -11,7 +11,6 @@ pan table repeats the centre frame.
 import os
 import sys
 import time
-from multiprocessing import Pool
 
 import numpy as np
 
@@ -102,9 +101,10 @@ def main():
         if os.path.exists(os.path.join(st.CACHE, '%s.npz' % pt))
     ]
     t0 = time.time()
+    from pitchiq.balltrack import watched
     from pitchiq.cli import preflight
 
-    with Pool(
+    with watched.Pool(
         preflight.pool_for('tcache', 'ST_PROCS', 6, preflight.POOL_EACH_GB['tcache'])
     ) as pool:
         for pt, n, dt in pool.imap_unordered(build, jobs):

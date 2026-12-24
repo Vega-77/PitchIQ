@@ -118,16 +118,15 @@ def linked(tag, det, meta, spans, procs=LINK_PROCS):
     """run_variant('A+B+C') on each (lo, hi) span's detections, in span order,
     `procs` spans at a time in their own processes: the linker draws nothing at
     random and each span is linked alone, so the results are the serial ones."""
-    import multiprocessing as mp
+    from pitchiq.balltrack import watched
 
     jobs = [(lo, hi, _subset(det, (det.frame >= lo) & (det.frame < hi))) for lo, hi in spans]
     if procs <= 1:
         _link_init(tag, meta)
         yield from map(_link_one, jobs)
         return
-    with mp.get_context('spawn').Pool(
-        min(procs, len(jobs)), initializer=_link_init, initargs=(tag, meta)
-    ) as pool:
+    n = min(procs, len(jobs))
+    with watched.Pool(n, _link_init, (tag, meta), context='spawn') as pool:
         yield from pool.imap(_link_one, jobs)
 
 

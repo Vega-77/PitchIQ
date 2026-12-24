@@ -11,11 +11,11 @@ non-overlapping set, and write every frame's ball in 3D.
 import os
 import sys
 import time
-from multiprocessing import Pool
 
 import numpy as np
 from scipy.optimize import least_squares
 
+from .. import watched
 from . import flight_model
 from . import drag_flight
 
@@ -159,8 +159,7 @@ def main():
     if 'reuse' in sys.argv and os.path.exists(sp):
         S = np.load(sp)['S']
     else:
-        with Pool(procs) as p:
-            S = np.array(sum(p.map(work, chunks), []))
+        S = np.array(sum(watched.pmap(work, chunks, procs), []))
         np.savez(sp, S=S)
     F, nvalid = select(S)
     print(

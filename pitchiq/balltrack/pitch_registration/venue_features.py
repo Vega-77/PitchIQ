@@ -11,10 +11,10 @@ under one homography, players are not but move, so RANSAC drops them.
 import os
 import sys
 import time
-from multiprocessing import Pool
 
 import numpy as np
 
+from .. import watched
 from . import WORK as HERE
 
 VIDEO = os.environ.get(
@@ -61,8 +61,7 @@ def main():
     frames = [ab for lo, hi in PERIODS for ab in range(lo, hi, STEP)]
     chunks = [frames[i::procs] for i in range(procs)]
     t0 = time.time()
-    with Pool(procs) as p:
-        res = sorted(sum(p.map(work, chunks), []), key=lambda r: r[0])
+    res = sorted(sum(watched.pmap(work, chunks, procs), []), key=lambda r: r[0])
     ab = np.array([r[0] for r in res], np.int32)
     n = np.array([len(r[1]) for r in res], np.int32)
     np.savez(
