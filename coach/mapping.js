@@ -3,18 +3,18 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { clearThumbs, saveCvMapping, saveCvOurs } from '../shared/db.js?v=181';
+import { clearThumbs, readStoredCvMapping, saveCvMapping, saveCvOurs } from '../shared/db.js?v=182';
 import {
     NOT_A_PLAYER, rankRosterForCluster, sameFigureCandidates, SAME_KIT_CHROMA, BRIDGE_S, roughDuration,
     currentAnswers, TEAM_A, TEAM_B, playerCoverage, SIDE_SIZE, ownFor, figureShown, reportLengthS, OVERLAP_SENTENCE,
     teamFigure, minutesOf, followedMinutes, reportHalves, halfIndexOf, HALF_ROW_LABELS,
-} from '../shared/report.js?v=181';
-import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=181';
-import { state } from './shell.js?v=181';
-import { clockMap } from './review.js?v=181';
-import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=181';
-import { renderShape, renderPassing, renderPositions } from './match-play.js?v=181';
-import { renderTeamShape } from './match-shape.js?v=181';
+} from '../shared/report.js?v=182';
+import { byId, setText, toast, clockText, plural, figure } from '../shared/ui.js?v=182';
+import { state } from './shell.js?v=182';
+import { clockMap } from './review.js?v=182';
+import { renderMatchRail, renderPlayerTable, mergeCvPlayers } from './match-overview.js?v=182';
+import { renderShape, renderPassing, renderPositions } from './match-play.js?v=182';
+import { renderTeamShape } from './match-shape.js?v=182';
 
 // ---------------------------------------------------------------- who is who
 
@@ -102,6 +102,11 @@ function currentOwn() {
     return ownFor(state.match);
 }
 
+/** Whether the coach has linked any figure to a player or ruled one out. */
+function hasLinks() {
+    return Object.values(state.match?.cvMapping || {}).some(Boolean);
+}
+
 function renderOwnTeam(own, asking, view) {
     const host = byId('cv-own-team');
     host.innerHTML = '';
@@ -114,7 +119,8 @@ function renderOwnTeam(own, asking, view) {
         const help = document.createElement('p');
         help.className = 'muted';
         help.textContent = 'The video cannot tell your team from the other one. Pick the side '
-            + 'your players are on. You say this once for this match and can change it any time.';
+            + 'your players are on. You say this once for this match and can change it any time.'
+            + (hasLinks() ? ' The links you made earlier are kept as they are.' : '');
         const choices = document.createElement('div');
         choices.className = 'own-team-choices';
         for (const team of [TEAM_A, TEAM_B]) {
@@ -517,7 +523,7 @@ function sameAsWhy(row, clock) {
     if (row.sameTeam === false) return 'the other team’s kit';
 
     const bits = [];
-    const at = clock.stamp(row.cluster.first_seen_s ?? 0, clockText);
+    const at = clock.stampInSentence(row.cluster.first_seen_s ?? 0, clockText);
     bits.push(row.gapS > 0
         ? `${roughDuration(row.gapS)} ${row.before ? 'earlier' : 'later'}, from ${at}`
         : `from ${at}`);
@@ -947,8 +953,40 @@ async function saveMappingNow() {
         if (badge) badge.textContent = 'Saved';
     } catch (err) {
         if (badge) badge.textContent = '';
-        toast(err.message || 'Could not save that match-up.', true);
+        await putLinksBack(err, state.match.cvMapping);
     }
+}
+
+/**
+ * The most links the live database is known to take for one match. The rules in this repo say
+ * 2000 but are deployed separately, so the page cannot know which limit is live; at this many
+ * links a refusal is said to be possibly the limit.
+ */
+const LINK_LIMIT_HINT = 200;
+
+/**
+ * A save was refused: the screen goes back to what is really stored, and the coach is told that
+ * this link was not saved. Without this the row kept showing a link the record never had, and it
+ * was gone after a reload.
+ */
+async function putLinksBack(err, tried) {
+    const links = Object.values(tried || {}).filter(Boolean).length;
+    clearTimeout(mappingSaveTimer);
+    let stored = null;
+    try {
+        stored = await readStoredCvMapping(state.team.id, state.match.id);
+    } catch {
+        stored = null;
+    }
+    if (stored) {
+        state.match.cvMapping = stored;
+        updateMappingNote();
+        redrawMappedViews();
+        renderClusterMapping();
+    }
+    toast(`That link was not saved.${stored ? ' The row is back to what is stored.' : ' Reload the page to see what is stored.'}`
+        + (links >= LINK_LIMIT_HINT
+            ? ` This match has ${links} links, so it may be at its limit.` : ''), true);
 }
 
 /**

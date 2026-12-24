@@ -7,14 +7,14 @@ import {
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=181';
-import { EVENT_TYPES } from './events.js?v=181';
+import { db } from './firebase-init.js?v=182';
+import { EVENT_TYPES } from './events.js?v=182';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
-} from './report.js?v=181';
+} from './report.js?v=182';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -1169,6 +1169,18 @@ export async function readCvMapping(teamId, matchId) {
     const snap = await getDoc(
         doc(db, 'teams', teamId, 'matches', matchId, 'cvMapping', 'players')
     ).catch(() => null);
+    return snap?.exists() ? (snap.data().byCluster || {}) : {};
+}
+
+/**
+ * The links as they are stored right now, from the server, and an error when they cannot be
+ * read. `readCvMapping` answers {} for a failed read, which is right for opening a page but would
+ * wipe a coach's screen if it were used to put it back after a refused save.
+ */
+export async function readStoredCvMapping(teamId, matchId) {
+    const snap = await getDoc(
+        doc(db, 'teams', teamId, 'matches', matchId, 'cvMapping', 'players')
+    );
     return snap?.exists() ? (snap.data().byCluster || {}) : {};
 }
 

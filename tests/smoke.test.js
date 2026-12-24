@@ -2423,7 +2423,7 @@ const limitTexts = () => live.document.querySelectorAll('.cv-why li').map((n) =>
 test('a whole game names its halves in the warnings, and only where a tag starts the sentence', async () => {
     const game = twoHalves();
     const warnings = [
-        'self-check (possession): 594 spells, 4.5 s each on average',
+        'The video lost sight of the ball too often: possession came out as 594 separate pieces, too many to be real.',
         'ww1: the ball was not located for 34s from 3320s',
         'ww2: the ball was not located for 63s from 6606s',
         'ww1 and ww2 disagree about the second half',
@@ -2432,7 +2432,7 @@ test('a whole game names its halves in the warnings, and only where a tag starts
     ];
     await openFigures(game, { ours: 'team_a', summary: { source: 'ww1+ww2', warnings } }, 'warn-halves');
     assert.deepEqual(warningTexts(), [
-        'self-check (possession): 594 spells, 4.5 s each on average',
+        'The video lost sight of the ball too often: possession came out as 594 separate pieces, too many to be real.',
         'First half: the ball was not located for 34s from 3320s',
         'Second half: the ball was not located for 63s from 6606s',
         'ww1 and ww2 disagree about the second half',
@@ -2456,7 +2456,7 @@ test('the warnings say the few things that change a number, both halves together
     const game = twoHalves();
     const dash = '\u2014';
     const warnings = [
-        'self-check (possession): 594 spells, 4.5 s each on average: under 5 s, the ball is lost too often',
+        'The video lost sight of the ball too often: possession came out as 594 separate pieces, too many to be real.',
         `ww1: no tagged log supplied, so stoppages count as possession ${dash} a throw-in reads as the taker holding the ball`,
         'ww1: the ball was not located for 34s from 600s, and 2 more like it, and with no tagged log there is nothing that could explain it. Nothing in that stretch reached possession, territory or the event list',
         `ww1: 3656 tracks for a match with ~22 players ${dash} per-player figures are fragments, not totals`,
@@ -2483,7 +2483,7 @@ test('the warnings say the few things that change a number, both halves together
     assert.match(shown[0], /^The video lost sight of the ball too often: possession came out as 594 separate pieces, too many to be real\.$/);
     assert.equal(shown[1], 'Nobody tagged this match, so pauses in play count as possession: a throw-in reads as the taker holding the ball.');
     // Minutes: the first half's minute, and the second half's time into its video (no kick-off saved).
-    assert.match(shown[2], /^The video lost the ball for long stretches: 3 in the first half \(the longest 34 s, from 10:00\) and 8 in the second half \(the longest 1 min 3 s, from 2nd half, 00:10 in\)\./);
+    assert.match(shown[2], /^The video lost the ball for long stretches: 3 in the first half \(the longest 34 s, from 10:00\) and 8 in the second half \(the longest 1 min 3 s, from 00:10 into the second half\)\./);
     assert.match(shown[3], /^Players show up as several figures/);
     assert.equal(shown[4], 'the camera moved during the first half');
     assert.ok(!/ww[12]:|tracks for a match|\d+s from/.test(shown.join(' ')), shown.join(' '));
@@ -2589,6 +2589,58 @@ test('suggestions of the same player come only from the figures on the list', as
     assert.ok(rowTitles().includes(`Figure ${stray.cluster_id + 1}`), 'the matched figure was not listed');
 });
 
+const afterSaveDelay = () => new Promise((resolve) => setTimeout(resolve, 750));
+
+async function linkWhileRefused(mapping) {
+    const figures = await openFigures('joined', { ours: 'team_a', mapping });
+    const free = figures.clusters.filter((c) => c.team === 'team_a' && !(String(c.cluster_id) in mapping))[0];
+    refuseWrites('permission denied');
+    const row = listedRows().find((r) => r.querySelector('.title').textContent === `Figure ${free.cluster_id + 1}`);
+    const pick = row.querySelector('select');
+    pick.value = 'p-rae';
+    pick.dispatchEvent(new Event('change'));
+    await afterSaveDelay();
+    await settle();
+    acceptWrites();
+    return free;
+}
+
+test('a link the server refuses goes back to what is stored, and says it was not saved', async () => {
+    const { clusters } = figuresOf('joined');
+    const own = clusters.filter((c) => c.team === 'team_a').slice(0, 2);
+    const mapping = Object.fromEntries(own.map((c) => [String(c.cluster_id), 'p-amir']));
+    await openFigures('joined', { ours: 'team_a', mapping });
+    const before = snapshotOf(MAPPING_PATH);
+
+    const free = await linkWhileRefused(mapping);
+    const row = listedRows().find((r) => r.querySelector('.title').textContent === `Figure ${free.cluster_id + 1}`);
+    assert.equal(row.querySelector('select').value, '', 'the row still shows a link the record does not have');
+    assert.equal(text('cv-save-state'), '');
+    assert.match(text('toast'), /^That link was not saved\. The row is back to what is stored\.$/);
+    assert.ok(!/limit/.test(text('toast')), 'blamed a limit with two links');
+    assert.deepEqual(snapshotOf(MAPPING_PATH), before);
+});
+
+test('a refused link in a match with 200 links says it may be at its limit', async () => {
+    const mapping = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`${9000 + i}`, 'p-amir']));
+    await linkWhileRefused(mapping);
+    assert.match(text('toast'), /^That link was not saved\. The row is back to what is stored\. This match has 201 links, so it may be at its limit\.$/);
+});
+
+test('asking which shirts are yours, a coach with earlier links is told they are kept', async () => {
+    const { clusters } = figuresOf('joined');
+    const own = clusters.filter((c) => c.team === 'team_a').slice(0, 2);
+    const other = clusters.filter((c) => c.team === 'team_b').slice(0, 2);
+    const mapping = Object.fromEntries([...own, ...other].map((c) => [String(c.cluster_id), 'p-rae']));
+    await openFigures('joined', { mapping });
+    assert.match(text('cv-own-team'), /Which shirts are yours\?/);
+    assert.match(text('cv-own-team'), /The links you made earlier are kept as they are\./);
+
+    await openFigures('joined', {});
+    assert.match(text('cv-own-team'), /Which shirts are yours\?/);
+    assert.ok(!/earlier/.test(text('cv-own-team')), 'promised links that do not exist');
+});
+
 test('an answer the server refuses still works for now, and says it was not kept', async () => {
     await openFigures('joined');
     refuseWrites('no');
@@ -2692,7 +2744,7 @@ test('no kick-off saved: the page says once what its times count from, and the f
     await openFigures(game, { ours: 'team_a', summary, matchFields: { videoOffsetS: null } }, 'clock-none');
     assert.equal(live.document.querySelectorAll('.cv-clock-basis').length, 1);
     assert.match(live.document.querySelector('.cv-clock-basis').textContent, /^No kick-off time is saved for this match, so times count from the start of each half in the video/);
-    assert.match(warningTexts()[0], /^The video did not see the ball for about half of the match, including long stretches: 3 in the first half \(the longest 34 s, from 1st half, 10:00 in\)/);
+    assert.match(warningTexts()[0], /^The video did not see the ball for about half of the match, including long stretches: 3 in the first half \(the longest 34 s, from 10:00 into the first half\)/);
 
     // Offset saved as 0 (a kick-off at the start of the file): minutes of the match, second half still from its start.
     await openFigures(game, { ours: 'team_a', summary, matchFields: { videoOffsetS: 0 } }, 'clock-zero');
