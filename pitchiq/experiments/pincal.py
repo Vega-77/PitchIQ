@@ -93,6 +93,10 @@ BAD_PIN_PX = 40.0
 # blame(): within this factor the halves are not told apart, so that noise does not settle a
 # near tie. In seeded trials it cost at most 5% of right answers against no margin at all.
 BLAME_MARGIN = 1.25
+# blame(): with this few pins in either half no half is singled out. At 5 pins the half named was
+# right / wrong / both in 60/35/5% of trials on stand-in and owner pins and 58/42/0% on synthetic
+# ones, hardly better than a coin toss; at 6 it was 80/20/0% and 95/2/0%.
+FEW_PINS = 5
 
 
 def load(p):
@@ -831,7 +835,7 @@ def blame(h1: str, h2: str) -> dict[str, str]:
     when both pass. One bad pin bends the whole joint fit, so good pins of either half can be
     over the limit, and fail when fitted alone too: the half blamed is the one with the pin
     whose removal lets all the others fit best, and both are named when the other half's best
-    removal does nearly as well (within BLAME_MARGIN)."""
+    removal does nearly as well (within BLAME_MARGIN) or either half has FEW_PINS or fewer."""
     failed = {}
     for t, other in ((h1, h2), (h2, h1)):
         try:
@@ -844,7 +848,8 @@ def blame(h1: str, h2: str) -> dict[str, str]:
         return {}
     left = without_each(h1, h2)
     low, high = sorted((h1, h2), key=lambda t: left[t][0])
-    if left[high][0] >= BLAME_MARGIN * left[low][0]:
+    few = min(len(pin_angles(t)[0]) for t in (h1, h2)) <= FEW_PINS
+    if not few and left[high][0] >= BLAME_MARGIN * left[low][0]:
         return {low: 'the other pins disagree with %s (%.0f px)' % left[low][1:]}
     why = (
         'the pins of the two halves disagree and it cannot be told which is wrong: check '

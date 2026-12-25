@@ -518,7 +518,7 @@ def test_pins_that_cannot_place_the_camera_say_so(work):
         PC.fit_pins('zz1', log=lambda s: None)
 
 
-def removals(monkeypatch, zz1, zz2, fails=True):
+def removals(monkeypatch, zz1, zz2, fails=True, pins=(8, 8)):
     """blame() with how well the rest fit once each half's most suspect pin is out."""
 
     def fit(tag, others=(), log=print):
@@ -528,6 +528,8 @@ def removals(monkeypatch, zz1, zz2, fails=True):
     left = {'zz1': (zz1, 'pin one', 90.0), 'zz2': (zz2, 'pin two', 80.0)}
     monkeypatch.setattr(PC, 'fit_pins', fit)
     monkeypatch.setattr(PC, 'without_each', lambda a, b: left)
+    count = dict(zip(('zz1', 'zz2'), pins, strict=True))
+    monkeypatch.setattr(PC, 'pin_angles', lambda t: ([''] * count[t], None, F))
     return PC.blame('zz1', 'zz2')
 
 
@@ -535,6 +537,14 @@ def test_the_half_whose_pin_explains_the_misses_is_named(monkeypatch):
     assert list(removals(monkeypatch, 0.002, 0.009)) == ['zz1']
     assert list(removals(monkeypatch, 0.009, 0.002)) == ['zz2']
     assert removals(monkeypatch, 0.002, 0.009, fails=False) == {}
+
+
+@pytest.mark.parametrize('pins', [(5, 12), (12, 5), (4, 4)])
+def test_with_few_pins_in_either_half_no_half_is_singled_out(monkeypatch, pins):
+    got = removals(monkeypatch, 0.002, 0.009, pins=pins)
+    assert list(got) == ['zz1', 'zz2']
+    assert 'check pin one in the first half and pin two in the second' in got['zz2']
+    assert list(removals(monkeypatch, 0.002, 0.009, pins=(6, 6))) == ['zz1']
 
 
 def test_two_equally_good_removals_name_both_halves_and_their_pins(monkeypatch):
