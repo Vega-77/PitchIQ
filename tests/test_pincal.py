@@ -547,6 +547,14 @@ def test_with_few_pins_in_either_half_no_half_is_singled_out(monkeypatch, pins):
     assert list(removals(monkeypatch, 0.002, 0.009, pins=(6, 6))) == ['zz1']
 
 
+def test_a_half_turned_down_before_is_not_singled_out_again(work, monkeypatch):
+    (work / 'zz1' / 'pins_rejected.json').write_text('{}')
+    got = removals(monkeypatch, 0.002, 0.009)  # zz1 again, were it new
+    assert list(got) == ['zz1', 'zz2']
+    assert 'check pin one in the first half and pin two in the second' in got['zz1']
+    assert list(removals(monkeypatch, 0.009, 0.002)) == ['zz2']
+
+
 def test_two_equally_good_removals_name_both_halves_and_their_pins(monkeypatch):
     got = removals(monkeypatch, 0.0090, 0.0100)
     assert list(got) == ['zz1', 'zz2']

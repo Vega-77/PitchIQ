@@ -95,7 +95,9 @@ BAD_PIN_PX = 40.0
 BLAME_MARGIN = 1.25
 # blame(): with this few pins in either half no half is singled out. At 5 pins the half named was
 # right / wrong / both in 60/35/5% of trials on stand-in and owner pins and 58/42/0% on synthetic
-# ones, hardly better than a coin toss; at 6 it was 80/20/0% and 95/2/0%.
+# ones, hardly better than a coin toss; at 6 it was 80/20/0% and 95/2/0%. A reviewer's own trials
+# (one bad pin) had it right at 6 pins in 80% on ww, 63% on eb (27% wrong) and 87% on synthetic
+# pins, and at 8 pins in 83, 88 and 100%.
 FEW_PINS = 5
 
 
@@ -835,7 +837,9 @@ def blame(h1: str, h2: str) -> dict[str, str]:
     when both pass. One bad pin bends the whole joint fit, so good pins of either half can be
     over the limit, and fail when fitted alone too: the half blamed is the one with the pin
     whose removal lets all the others fit best, and both are named when the other half's best
-    removal does nearly as well (within BLAME_MARGIN) or either half has FEW_PINS or fewer."""
+    removal does nearly as well (within BLAME_MARGIN) or either half has FEW_PINS or fewer. A half
+    turned down before is not singled out again: a wrong naming would repeat itself every time
+    its good pins were saved unchanged."""
     failed = {}
     for t, other in ((h1, h2), (h2, h1)):
         try:
@@ -849,7 +853,8 @@ def blame(h1: str, h2: str) -> dict[str, str]:
     left = without_each(h1, h2)
     low, high = sorted((h1, h2), key=lambda t: left[t][0])
     few = min(len(pin_angles(t)[0]) for t in (h1, h2)) <= FEW_PINS
-    if not few and left[high][0] >= BLAME_MARGIN * left[low][0]:
+    again = (here(low) / 'pins_rejected.json').exists()  # stays on disk, so holds on a resume
+    if not few and not again and left[high][0] >= BLAME_MARGIN * left[low][0]:
         return {low: 'the other pins disagree with %s (%.0f px)' % left[low][1:]}
     why = (
         'the pins of the two halves disagree and it cannot be told which is wrong: check '
