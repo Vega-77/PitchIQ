@@ -1900,10 +1900,12 @@ def fewer_map(args):
 
 def fewer_pass(args):
     """A pass that ran out of memory tries again with half the detector processes and one
-    ball lane. It resumes from the chunks it finished."""
+    ball lane, and never with more processes than it started with (short_pass may have given
+    it fewer than half already). It resumes from the chunks it finished."""
     from pitchiq.balltrack import config
 
-    return [*args, '--workers', max(1, config.HALF_WORKERS // 2), '--lanes', 1]
+    had = [int(n) for a, n in zip(args, args[1:]) if a == '--workers']
+    return [*args, '--workers', max(1, min([config.HALF_WORKERS // 2, *had])), '--lanes', 1]
 
 
 # ---------------------------------------------------------------- 5. stats

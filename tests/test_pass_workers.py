@@ -1,5 +1,5 @@
 """preflight.pass_workers: a pass run in its usual place takes fewer detector processes when
-commit is short, so that about 2 GB stays free at its lowest."""
+commit is short, so that about 1.3 GB stays free at its lowest."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from pitchiq.cli import preflight
         (30.0, 12),
         (23.6, 12),  # the 24 Dec run's ww2 pass (timing24/ww): nothing may change
         (23.3, 12),  # and its commit free at the start of the run
-        (23.2, 12),
-        (23.1, 11),
-        (21.8, 10),  # the 25 Dec run's ww2 pass, which fell to 0.51
+        (22.6, 12),
+        (22.5, 11),
+        (21.8, 11),  # the 25 Dec run's ww2 pass, which fell to 0.51
         (18.0, 6),
         (8.0, 5),  # never under preflight.LEAN_MIN_WORKERS
     ],
@@ -27,7 +27,7 @@ def test_the_detector_processes_for_the_commit_free(free, procs):
     assert (why is None) == (procs == 12)
 
 
-def test_the_25_december_pass_would_have_kept_2_gb_free():
+def test_the_25_december_pass_would_have_kept_1_gb_free():
     n, _ = preflight.pass_workers(12, free_commit=lambda: 21.77)
     assert 0.51 + (12 - n) * preflight.WORKER_COMMIT_GB >= preflight.PASS_KEEP_GB
 
@@ -35,8 +35,8 @@ def test_the_25_december_pass_would_have_kept_2_gb_free():
 def test_the_line_says_the_figures():
     _, why = preflight.pass_workers(12, free_commit=lambda: 21.8)
     assert why == (
-        '10 detector processes, not 12: 21.8 GB of commit free, 23.2 GB wanted so that '
-        'about 2 GB stays free'
+        '11 detector processes, not 12: 21.8 GB of commit free, 22.6 GB wanted so that '
+        'about 1.3 GB stays free'
     )
 
 

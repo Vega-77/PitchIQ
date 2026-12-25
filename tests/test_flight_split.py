@@ -125,6 +125,29 @@ def test_an_error_in_a_process_is_raised_and_does_not_hang():
         flight_chain.fit_all(tr, chains, (40.0, 10.0), 2)
 
 
+def test_a_fit_out_of_memory_is_raised_not_dropped(monkeypatch):
+    def full(self, x, free):
+        raise MemoryError('no commit')
+
+    monkeypatch.setattr(flight_chain.Chain, 'residuals', full)
+    tr = track()
+    with pytest.raises(MemoryError):
+        flight_chain.fit_all(tr, chains_of(tr), (40.0, 10.0), 1)
+
+
+def _full(i, free):
+    raise MemoryError('no commit')
+
+
+def test_processes_out_of_memory_are_tried_once_more_as_one(monkeypatch, capsys):
+    tr = track()
+    chains = chains_of(tr)
+    one = flight_chain.fit_all(tr, chains, (40.0, 10.0), 1)
+    monkeypatch.setattr(flight_chain, '_fit', _full)  # spawned workers look it up by name
+    same(one, flight_chain.fit_all(tr, chains, (40.0, 10.0), 2))
+    assert 'out of memory on 2 processes, once more on one' in capsys.readouterr().out
+
+
 def test_scan_rows_that_cannot_pass_the_gates_are_not_worked_out(monkeypatch):
     tr = track()
     C = {c: i for i, c in enumerate(['a', 'b', 'n', 'd_trim', 'd_apex', 'r_trim'])}

@@ -22,6 +22,7 @@ output, and are when `processes` is over 1 and the free commit allows it (fit_al
 import concurrent.futures as futures
 import os
 import sys
+import traceback
 import types
 from concurrent.futures.process import BrokenProcessPool
 
@@ -377,6 +378,8 @@ class Chain:
                     f_scale=2.0,
                     max_nfev=80 * len(x0),
                 )
+            except MemoryError:
+                raise  # dropping this start would change the result without a word
             except Exception:
                 continue
             if best is None or s.cost < best.cost:
@@ -459,13 +462,28 @@ def processes(want, free_commit=None):
 def fit_all(tr, chains, vmax, procs):
     """fit_chain of each of `chains`, in their order, on up to `procs` processes.
 
+    Out of memory on several processes: the pool is ended and everything is fitted again in
+    this one. Out of memory in one process is raised, and the step fails.
+    """
+    if procs > 1 and chains:
+        try:
+            return _fit_on(tr, chains, vmax, procs)
+        except MemoryError:
+            traceback.print_exc()
+            print(
+                'flight chain: out of memory on %d processes, once more on one' % procs, flush=True
+            )
+    return [fit_chain(tr, cf, vmax) for cf in chains]
+
+
+def _fit_on(tr, chains, vmax, procs):
+    """fit_all on a pool of `procs` processes.
+
     The greedy search of a chain runs in a thread here and sends each fit of a round to the
     pool; the chains with most frames and flights start first, as the longest one bounds
     the whole. The first error ends the pool and is raised: a lost worker as
     watched.WorkerDied's line, never a wait.
     """
-    if procs <= 1 or not chains:
-        return [fit_chain(tr, cf, vmax) for cf in chains]
     order = sorted(
         range(len(chains)),
         key=lambda i: -(len(chains[i]) ** 2) * (chains[i][-1]['b'] - chains[i][0]['a']),
