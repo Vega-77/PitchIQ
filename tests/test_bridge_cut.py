@@ -1,4 +1,4 @@
-"""A backward bridge track stops only when every gap using it is decided, and decides the same."""
+"""A backward bridge track stops only when its gaps are decided, and decides the same."""
 
 import numpy as np
 import pytest

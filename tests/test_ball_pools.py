@@ -148,7 +148,7 @@ def steps(game, monkeypatch):
 
 @pytest.mark.parametrize(
     'commit,overlaps',
-    [(40.0, True), (12.0, True), (11.1, True), (10.8, False), (8.0, False), (3.0, False)],
+    [(40.0, True), (12.0, True), (11.5, True), (11.2, False), (8.0, False), (3.0, False)],
 )
 def test_overlap_or_wait_by_the_commit_free_at_the_decision(steps, monkeypatch, commit, overlaps):
     monkeypatch.setattr(preflight, 'free_commit_gb', lambda: commit)

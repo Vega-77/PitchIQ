@@ -1,4 +1,4 @@
-"""The fits' shared rows are read once a game run and come back the same for the later rounds."""
+"""The fits' shared rows are read once a game and come back the same in later rounds."""
 
 import os
 import sys
