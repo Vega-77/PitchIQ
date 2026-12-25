@@ -341,11 +341,19 @@ class Game:
             )
         self.say('round %d scores -> %s (a %.4f b %.4f)' % (r, out, aa, bb))
 
-    def drop_fit_rows(self):
+    def drop_fit_rows(self, must=True):
         """Remove the shared rows the fits keep between rounds (~2.3 GB).  Also at the start of a run, so
-        a file left by a stopped one, perhaps cut from other inputs, is never read."""
+        a file left by a stopped one, perhaps cut from other inputs, is never read: there a file that
+        cannot be removed stops the run (`must`).  After the rounds it is only said."""
         for p in glob.glob(os.path.join(self.W, FIT_ROWS % '*') + '*'):
-            os.remove(p)
+            try:
+                os.remove(p)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                if must:
+                    raise
+                self.say('shared rows file not removed: %s' % e)
 
     # 3
     RUNS = (1, 3)  # run A: round-1 scores, run B: round-3 scores
@@ -516,9 +524,11 @@ class Game:
         )
         self.caches()
         self.drop_fit_rows()
-        for r in (1, 2, 3):
-            self.round(r)
-        self.drop_fit_rows()
+        try:
+            for r in (1, 2, 3):
+                self.round(r)
+        finally:  # no later run reads them: it drops them before its rounds
+            self.drop_fit_rows(must=False)
         for r in self.RUNS:
             self.replay(r)
         prev, err = None, []
