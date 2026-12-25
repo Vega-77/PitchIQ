@@ -17,6 +17,7 @@ import pytest
 
 from pitchiq import autocal as A
 from pitchiq import pins as P
+from pitchiq import run_checks
 from pitchiq.cli import process_match as pm
 from pitchiq.experiments import pincal as PC
 
@@ -103,7 +104,8 @@ def test_pins_carry_to_a_half_turned_by_the_transfer(work):
     pins = clicks(SOME)
     (work / 'zz1' / 'pins.json').write_text(json.dumps({'pins': pins}))
     M = A.rodrigues(np.array([[0.0, 0.01, 0.0]]))[0]  # half a degree of pan
-    (work / 'zz2' / 'transfer_from_zz1.json').write_text(json.dumps({'ok': True, 'M': M.tolist()}))
+    still = {'ok': True, 'M': M.tolist(), 'zoom': 1.0}
+    (work / 'zz2' / 'transfer_from_zz1.json').write_text(json.dumps(still))
     got = PC.carry_pins('zz1', 'zz2')['pins']
     dx = [got[n][0] - pins[n][0] for n in SOME]
     assert np.allclose(dx, dx[0], atol=2.0) and abs(dx[0]) > 10  # all moved alike
@@ -231,7 +233,7 @@ def transfers(r, answers):
     return ran
 
 
-STILL = {'ok': True, 'M': np.eye(3).tolist()}
+STILL = {'ok': True, 'M': np.eye(3).tolist(), 'zoom': 1.0}
 
 
 def test_pins_from_an_earlier_game_carry_when_its_camera_stood_there(earlier, tmp_path):
@@ -285,3 +287,164 @@ def test_the_earlier_game_is_checked_before_anything_long(earlier, tmp_path, mon
     assert pm.pins_from_problems(run_for(tmp_path, pins_from='xx'))  # no such game
     monkeypatch.setattr(pm, 'registered', lambda t: True)
     assert pm.pins_from_problems(run_for(tmp_path, pins_from='xx')) == []  # nothing to pin
+
+
+# ---- the second half's own zoom (ww2, 2026-12-24): a half's loop closure knows its zoom only to
+# about 1%, so pins carried by the turn alone land that far off
+
+
+def yaw(a):
+    return A.rodrigues(np.array([[0.0, a, 0.0]]))[0]
+
+
+def made_up_halves(work, zoom, keys=7, turn=0.25):
+    """Two halves of a camera on one spot, as their loop closures and keyframe features: the
+    second starts looking `turn` rad away, and its solve's angles are `zoom` times the truth."""
+    rng = np.random.default_rng(1)
+    az, el = rng.uniform(-0.8, 1.0, 4000), rng.uniform(-0.25, 0.25, 4000)
+    rays, desc = P.dirs(az, el), rng.uniform(0, 255, (4000, 128)).astype(np.float32)
+    M = yaw(turn)  # the second half's sample 0 against the first's
+    for tag, start, z, to0 in (('zz1', 0.0, 1.0, np.eye(3)), ('zz2', turn, zoom, M)):
+        looks = start + np.linspace(0, 0.12, keys)
+        R = np.array([yaw(a - start) for a in looks])
+        f = np.full(keys, F)
+        (work / tag / 'keys').mkdir()
+        for k in range(keys):
+            v = rays @ (R[k] @ to0).T  # the scenery as keyframe k really sees it
+            xy = A.to_px(v, F)
+            seen = np.flatnonzero((v[:, 2] > 0) & (np.abs(xy - A.CENTRE) < A.CENTRE).all(1))[:400]
+            xy = (xy[seen] + rng.normal(0, 0.3, (len(seen), 2))).astype(np.float32)
+            np.savez(work / tag / 'keys' / ('k%05d.npz' % k), xy=xy, d=desc[seen])
+        R2, f2, _ = P.rescale_chain(R, f, z)
+        PC.save(work / tag / 'solve.pkl', dict(R=R2, f=f2))
+        PC.save(work / tag / 'keys.pkl', dict(keys=np.arange(keys)))
+    return M
+
+
+def truth_in_zz2(M, zoom):
+    """Where the pins really sit on the second half's panorama."""
+    xy = np.array([clicks(SOME)[n] for n in SOME])
+    d = P.dirs((xy[:, 0] - CX) / F, (xy[:, 1] - CY) / F) @ M.T
+    return P.angles(d) * zoom * F + [CX, CY]
+
+
+def carried_miss(work, M, zoom):
+    (work / 'zz1' / 'pins.json').write_text(json.dumps({'pins': clicks(SOME)}))
+    got = PC.carry_pins('zz1', 'zz2')['pins']
+    return np.hypot(*(np.array([got[n] for n in SOME]) - truth_in_zz2(M, zoom)).T)
+
+
+@pytest.mark.parametrize('zoom', [1.011, 0.989])
+def test_the_second_half_is_carried_with_its_own_zoom(work, zoom):
+    M = made_up_halves(work, zoom)
+    t = PC.transfer('zz1', 'zz2', log=lambda s: None)
+    assert t['ok'] and abs(t['zoom'] - zoom) < 0.001
+    assert carried_miss(work, M, zoom).max() < 2.0  # by the turn alone: about 20 px
+
+
+def test_the_same_zoom_carries_by_the_turn_alone(work):
+    M = made_up_halves(work, 1.0)
+    t = PC.transfer('zz1', 'zz2', log=lambda s: None)
+    assert t['zoom'] == 1.0 and 'M_zoom' not in t
+    assert carried_miss(work, M, 1.0).max() < 2.0
+
+
+def test_too_little_overlap_measures_no_zoom_and_carries_nothing(work):
+    made_up_halves(work, 1.011, keys=3)  # 9 pairs: the camera stood there, the zoom is not known
+    t = PC.transfer('zz1', 'zz2', log=lambda s: None)
+    assert t['ok'] and t['zoom'] is None and 'only 9 keyframe pairs' in t['zoom_why']
+    (work / 'zz1' / 'pins.json').write_text(json.dumps({'pins': clicks(SOME)}))
+    with pytest.raises(SystemExit, match='zz2 needs its own pins'):
+        PC.carry_pins('zz1', 'zz2')
+
+
+def test_a_ratio_the_two_directions_disagree_on_is_not_used():
+    assert PC.measured_zoom([1.01] * 40, [1.01] * 40)[0] is None
+    assert PC.measured_zoom([1.2] * 40, [1 / 1.2] * 40)[0] is None
+    assert PC.measured_zoom([1.0015] * 40, [1 / 1.0015] * 40)[0] == 1.0
+
+
+def half_two(work, tmp_path, monkeypatch, zoom=1.0, **saved):
+    """pins_fit on a camera that stayed put: the first half pinned, the transfer answered."""
+    monkeypatch.setattr(pm, 'registered', lambda t: False)
+    (work / 'zz1' / 'pins.json').write_text(json.dumps({'pins': clicks(SOME), 'at': 'one'}))
+    t = {'ok': True, 'M': np.eye(3).tolist(), 'zoom': zoom, 'zoom_why': 'too few'}
+    (work / 'zz2' / 'transfer_from_zz1.json').write_text(json.dumps(t))
+    for name, doc in saved.items():
+        (work / 'zz2' / f'{name}.json').write_text(json.dumps(doc))
+    return run_for(tmp_path, **({'team': None, 'match': None}))
+
+
+def zz2_pins(work):
+    return json.loads((work / 'zz2' / 'pins.json').read_text())
+
+
+def test_pins_given_for_the_second_half_are_not_overwritten(work, tmp_path, monkeypatch):
+    mine = {'pins': clicks(SOME), 'from': 'a person'}
+    r = half_two(work, tmp_path, monkeypatch, pins=mine)
+    assert pm.pins_fit(r, None, False)
+    assert zz2_pins(work) == mine
+
+
+def test_pins_saved_on_the_match_for_the_second_half_beat_carried_ones(work, tmp_path, monkeypatch):
+    stale = {'pins': clicks(SOME), 'from': 'zz1'}
+    r = half_two(work, tmp_path, monkeypatch, pins=stale)
+    r.a.team, r.a.match = 'T', 'M'
+    mine = {'pins': clicks(SOME[:6]), 'at': 'two'}
+    monkeypatch.setattr(PC, 'read_pins', lambda db, t, m, h: mine)
+    assert pm.pins_fit(r, object(), False)
+    assert zz2_pins(work) == mine
+
+
+def test_without_pins_of_its_own_the_second_half_gets_the_first_s(work, tmp_path, monkeypatch):
+    r = half_two(work, tmp_path, monkeypatch)
+    assert pm.pins_fit(r, None, False)
+    assert zz2_pins(work)['from'] == 'zz1'
+
+
+def test_a_zoom_that_cannot_be_told_asks_for_the_second_half_s_pins(work, tmp_path, monkeypatch):
+    stale = {'pins': clicks(SOME), 'from': 'zz1'}
+    r = half_two(work, tmp_path, monkeypatch, zoom=None, pins=stale)
+    with pytest.raises(pm.Stop, match='zz2 has no pins yet'):
+        pm.pins_fit(r, None, False)
+    assert not (work / 'zz2' / 'pins.json').exists()
+
+
+def test_a_mis_click_on_the_second_half_s_own_pins_is_its_own(work, tmp_path, monkeypatch):
+    bad = {'pins': clicks(SOME, nudge=('right box far', 300.0)), 'at': 'two'}
+    r = half_two(work, tmp_path, monkeypatch, pins=bad)
+    with pytest.raises(pm.Stop, match='pins for zz2 do not fit'):
+        pm.pins_fit(r, None, False)
+    assert (work / 'zz1' / 'pins.json').exists()
+    # the same command again waits for new ones: it does not fall back to carried pins
+    with pytest.raises(pm.Stop, match='zz2 has no pins yet'):
+        pm.pins_fit(r, None, False)
+
+
+def test_a_transfer_from_before_the_zoom_is_measured_again(work, tmp_path, monkeypatch):
+    monkeypatch.setattr(pm, 'registered', lambda t: False)
+    (work / 'zz2' / 'transfer_from_zz1.json').write_text(json.dumps({'ok': True, 'M': []}))
+    r = run_for(tmp_path)
+    ran = transfers(r, [STILL])
+    assert pm.transfer(r, 'zz1', 'zz2')['zoom'] == 1.0 and ran == [('zz1', 'zz2')]
+
+
+def test_a_second_half_far_off_the_paint_is_flagged():
+    assert run_checks.paint({'zz1': 0.11, 'zz2': 0.43}).ok is False
+    assert run_checks.paint({'zz1': 0.13, 'zz2': 0.11}).ok is True
+    assert run_checks.paint({'zz1': 0.11, 'zz2': None}).ok is None
+
+
+def test_the_paint_of_the_installed_cameras_is_read_and_logged(tmp_path, monkeypatch):
+    monkeypatch.setattr(pm, 'HOMOG', tmp_path)
+    monkeypatch.setattr(pm, 'venue_docs', lambda r: [])
+    for t, p90 in (('zz1', 0.11), ('zz2', 0.43)):
+        np.savez(tmp_path / f'{t}_venue.npz', err_p90=p90)
+    assert pm.paint_errors(['zz1', 'zz2']) == {'zz1': 0.11, 'zz2': 0.43}
+    r = run_for(tmp_path)
+    r.out.mkdir(parents=True)
+    (r.out / 'venue_zz1.json').write_text('{}')
+    said = []
+    r.say = said.append
+    pm.venue(r)
+    assert said[-1].startswith('WARNING: paint p90 0.11 m in zz1, 0.43 m in zz2 (3.9x)')

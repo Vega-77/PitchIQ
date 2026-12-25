@@ -15,9 +15,10 @@ here from the scratch folder `lc/` (`held_gather.py`, `lc.py`, `pano_rgb.py`,
             sample far apart in time but looking at the same place is linked
             directly), then a colour panorama of the whole view to pin on
   transfer  the rotation between the halves' loop closures, from keyframes that
-            see the same scenery. If the tripod stayed put (most pairs agree,
-            p90 under 1 deg, a pure rotation explains the matches) the first
-            half's pins are carried to the second and the coach pins once
+            see the same scenery, and the ratio of their zooms. If the tripod
+            stayed put (most pairs agree, p90 under 1 deg, a pure rotation
+            explains the matches) and the ratio can be told, the first half's
+            pins are carried to the second and the coach pins once
   cal       pins -> camera position, aim and pitch size (`pitchiq/pins.py`);
             with --with, both halves at once (one camera and pitch, each half
             its own aim and angle scale); then paint polishes the aim. Writes
@@ -71,6 +72,17 @@ PANO_QUALITY = 88  # its JPEG quality
 # p90 0.42 deg, rotation-only rms p90 1.41 px; the gate leaves room for that.
 MIN_INL = 60
 GATE_SHARE, GATE_P90, GATE_RMS = 0.7, 1.0, 3.0
+
+# The halves' zoom (2026-12-24, ww2). Each half's loop closure has a zoom scale of its own, known
+# only to about 1%, so pins carried by the turn alone put the other half's pins off (ww2: median
+# 15 px, feet 4.7 m). transfer() measures the ratio from the same keyframe pairs. Against pins
+# placed on each half separately it was 0.2% off on the only two matches tested (ww 1.0091 for
+# 1.0113, eb 1.0048 for 1.0029), so a ratio within ZOOM_SAME of 1 is taken as 1: the carry is
+# then exactly the unscaled one.
+ZOOM_SAME = 0.002
+ZOOM_PAIRS = 30  # fewer agreeing keyframe pairs than this do not measure a zoom
+ZOOM_AGREE = 0.005  # most the two directions (fit one half's focal, or the other's) may differ
+ZOOM_MAX = 0.03  # a ratio further from 1 than this is not a loop closure's zoom error
 
 MIN_PINS = 4
 # a pin the others miss by more than this is a mis-click (Woodbridge's worst: 21 px)
@@ -570,9 +582,26 @@ def _ang(Ra, Rb):
     return np.degrees(np.arccos(np.clip((np.trace(Ra @ Rb.T) - 1) / 2, -1, 1)))
 
 
+def measured_zoom(there, back) -> tuple[float | None, str]:
+    """dst's zoom against src's, as the factor carried pins' angles take, from each keyframe
+    pair's two ratios: `there` (dst's focal fitted from src's, over dst's own) and `back` (the
+    other way round). (None, why) when it cannot be told; 1.0 within ZOOM_SAME."""
+    if len(there) < ZOOM_PAIRS:
+        return None, 'only %d keyframe pairs, %d are needed' % (len(there), ZOOM_PAIRS)
+    a, b = float(np.median(there)), float(np.median(back))
+    if abs(np.log(a * b)) > ZOOM_AGREE:
+        return None, 'the two halves give ratios %.4f and %.4f' % (a, 1 / b)
+    z = float(np.sqrt(a / b))
+    if abs(z - 1) > ZOOM_MAX:
+        return None, 'a ratio of %.4f is more than a zoom error' % z
+    return (1.0 if abs(z - 1) <= ZOOM_SAME else round(z, 5)), ''
+
+
 def transfer(src: str, dst: str, log=print) -> dict:
     """The rotation M from src's loop-closure frame to dst's, and whether the camera
-    stayed put. Writes pincal/<dst>/transfer_from_<src>.json and returns it."""
+    stayed put; if it did, also dst's zoom against src's (`zoom`, None when it cannot be told)
+    and, where that is not 1, the turn with both halves in src's zoom (`M_zoom`). Writes
+    pincal/<dst>/transfer_from_<src>.json and returns it."""
     S1, S2 = load(here(src) / 'solve.pkl'), load(here(dst) / 'solve.pkl')
     K1, K2 = load(here(src) / 'keys.pkl')['keys'], load(here(dst) / 'keys.pkl')['keys']
     log('%s %d keyframes, %s %d' % (src, len(K1), dst, len(K2)))
@@ -589,7 +618,9 @@ def transfer(src: str, dst: str, log=print) -> dict:
             Rr, fb = A.relative_rotation(xa, xb, S1['f'][a])
             pred = A.to_px(A.rays(xa, S1['f'][a]) @ Rr.T, fb)
             rms = float(np.sqrt(np.mean(np.sum((pred - xb) ** 2, 1))))
-            rows.append((a, b, len(got[0]), S2['R'][b].T @ Rr @ S1['R'][a], fb / S2['f'][b], rms))
+            _, fa_back = A.relative_rotation(xb, xa, S2['f'][b])
+            M_ab = S2['R'][b].T @ Rr @ S1['R'][a]
+            rows.append((a, b, len(got[0]), M_ab, fb / S2['f'][b], rms, fa_back / S1['f'][a], Rr))
     log('%d keyframe pairs with >= %d inliers' % (len(rows), MIN_INL))
     res = dict(src=src, dst=dst, pairs=len(rows))
     if len(rows) < 5:
@@ -629,6 +660,22 @@ def transfer(src: str, dst: str, log=print) -> dict:
             p90_deg=p90,
             rms_p90_px=rms90,
         )
+    if res['ok']:
+        used = [r for r, good in zip(rows, keep) if good]
+        zoom, why = measured_zoom([r[4] for r in used], [r[6] for r in used])
+        res.update(zoom=zoom, zoom_why=why)
+        if zoom is None:
+            log('zoom of %s against %s: not measured (%s)' % (dst, src, why))
+        else:
+            log('zoom of %s against %s: pins carried x %.4f' % (dst, src, zoom))
+        if zoom not in (None, 1.0):
+            # the turn again with dst's solve in src's zoom, so both are in the same angles
+            bs = sorted({r[1] for r in used})
+            R2, _, _ = P.rescale_chain(S2['R'][bs], S2['f'][bs], 1 / zoom)
+            at = dict(zip(bs, R2))
+            res['M_zoom'] = chordal_mean(
+                np.array([at[r[1]].T @ r[7] @ S1['R'][r[0]] for r in used])
+            ).tolist()
     log(
         'camera stayed put: %s%s'
         % ('yes' if res['ok'] else 'no', '' if res['ok'] else ' (%s)' % res['why'])
@@ -638,11 +685,18 @@ def transfer(src: str, dst: str, log=print) -> dict:
 
 
 def carry_pins(src: str, dst: str) -> dict:
-    """src's pins.json carried into dst's panorama pixels by the transfer's M."""
+    """src's pins.json carried into dst's panorama pixels: turned by the transfer's M and
+    zoomed by the measured ratio of the two halves' zooms."""
     t = json.loads((here(dst) / f'transfer_from_{src}.json').read_text())
     if not t.get('ok'):
         raise SystemExit(f'the camera moved between {src} and {dst}: {dst} needs its own pins')
-    M = np.array(t['M'])
+    zoom = t.get('zoom')
+    if zoom is None:
+        raise SystemExit(
+            f"{dst}'s zoom against {src}'s was not measured ({t.get('zoom_why', 'old transfer')}): "
+            f'{dst} needs its own pins'
+        )
+    M = np.array(t['M'] if zoom == 1 else t['M_zoom'])
     m1 = json.loads((here(src) / 'pano_rgb.json').read_text())
     m2 = json.loads((here(dst) / 'pano_rgb.json').read_text())
     pins = json.loads((here(src) / 'pins.json').read_text())['pins']
@@ -651,7 +705,7 @@ def carry_pins(src: str, dst: str) -> dict:
     D = P.dirs((xy[:, 0] - m1['cx']) / m1['F'], (xy[:, 1] - m1['cy']) / m1['F']) @ M.T
     az = np.arctan2(D[:, 0], D[:, 2])
     el = np.arctan2(D[:, 1], np.hypot(D[:, 0], D[:, 2]))
-    out = np.c_[az * m2['F'] + m2['cx'], el * m2['F'] + m2['cy']]
+    out = np.c_[zoom * az * m2['F'] + m2['cx'], zoom * el * m2['F'] + m2['cy']]
     return {
         'pins': {n: [round(float(x), 1), round(float(y), 1)] for n, (x, y) in zip(names, out)},
         'from': src,
@@ -881,7 +935,7 @@ def main(argv=None) -> int:
         prep(a.tag, a.lo, a.hi, a.lines)
     elif a.cmd == 'transfer':
         t = transfer(a.src, a.dst)
-        if t['ok'] and (here(a.src) / 'pins.json').exists():
+        if t['ok'] and t['zoom'] and (here(a.src) / 'pins.json').exists():
             got = carry_pins(a.src, a.dst)
             (here(a.dst) / f'pins_from_{a.src}.json').write_text(json.dumps(got, indent=1))
             print(
