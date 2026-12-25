@@ -420,6 +420,7 @@ ONLY_BY_ATTRIBUTE = {
     'clock-explain',
     'clock-title',
     'cv-missed-help',
+    'delete-match-title',
     'exit-explain',
     'exit-title',
     'log-title',

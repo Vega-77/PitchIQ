@@ -512,10 +512,17 @@ service cloud.firestore {
 
         allow delete: if isCoach(t);
 
+        // Deleting a match leaves no way to write under it again. A tablet or
+        // a second tab still open on it would otherwise refill a match that no
+        // screen lists and nobody can delete.
+        function matchExists() {
+          return exists(/databases/$(db)/documents/teams/$(t)/matches/$(m));
+        }
+
         match /roster/{p} {
           allow read: if isTagger(t);
 
-          allow create: if isTagger(t)
+          allow create: if isTagger(t) && matchExists()
             && request.resource.data.keys().hasOnly(
                  ['playerName', 'jerseyNumber', 'isStarter', 'isActive', 'stints', 'version'])
             && request.resource.data.version == 0
@@ -547,6 +554,7 @@ service cloud.firestore {
           allow read: if isTagger(t);
 
           allow create: if isTagger(t)
+            && matchExists()
             && request.resource.data.keys().hasOnly(
                  ['kind', 'type', 'matchClockS', 'side', 'playerId',
                   'assistPlayerId', 'cardColor',
@@ -626,7 +634,15 @@ service cloud.firestore {
         // truth in the app.
         match /cvStats/{doc} {
           allow get, list: if isTagger(t);
-          allow write: if false;
+          allow create, update: if false;
+
+          // Deleting is not forging (see the thumbnails block below): a coach
+          // removing a match has to be able to remove what the pipeline wrote
+          // under it, because Firestore does not cascade and no client can
+          // reach a document these rules refuse. Without this the
+          // `heatmaps-<hash>-<n>` and summary documents of a deleted match
+          // stay in the database for good. Still no way to create or change one.
+          allow delete: if isCoach(t);
         }
 
         // ---- the cropped pictures, and the one thing a client may do to them
@@ -656,13 +672,18 @@ service cloud.firestore {
         // the map with them: an index of a few KB, the moments, and five-minute chunks of a
         // few hundred KB each, about 8 MB a game.
         //
-        // Read by id only. The index names every chunk, and a page that listed the
+        // Read by id. The index names every chunk, and a page that listed the
         // collection would download the whole game's map at once, which no screen needs.
+        // Only removing a match lists it.
         // The same people who read cvStats; there are no pictures in it, only positions.
         match /cvViewer/{doc} {
           allow get: if isTagger(t);
-          allow list: if false;
-          allow write: if false;
+          // A coach only, for removing a match: the index does not name a
+          // chunk that a publish broke off before listing.
+          allow list: if isCoach(t);
+          allow create, update: if false;
+          // Delete only, for the same reason as cvStats: removing a match.
+          allow delete: if isCoach(t);
         }
 
         // ---- cvMapping: which tracked figure is which player ----
@@ -678,7 +699,7 @@ service cloud.firestore {
         match /cvMapping/{doc} {
           allow get, list: if isTagger(t);
 
-          allow create, update: if isCoach(t)
+          allow create, update: if isCoach(t) && matchExists()
             && request.resource.data.keys().hasOnly(
                  ['byCluster', 'updatedAt', 'updatedBy'])
             && request.resource.data.byCluster is map
@@ -712,13 +733,15 @@ service cloud.firestore {
         // pipeline reports, which is the coach's call, not the tablet's.
         match /cvPano/{part} {
           allow get, list: if isCoach(t);
-          allow write: if false;
+          allow create, update: if false;
+          // Delete only, for the same reason as cvStats: removing a match.
+          allow delete: if isCoach(t);
         }
 
         match /cvPins/{half} {
           allow get, list: if isCoach(t);
 
-          allow create, update: if isCoach(t)
+          allow create, update: if isCoach(t) && matchExists()
             && half in ['h1', 'h2']
             && request.resource.data.keys().hasOnly(
                  ['pins', 'w', 'h', 'updatedAt', 'updatedBy'])
@@ -745,14 +768,16 @@ service cloud.firestore {
         match /cvRun/{doc} {
           allow get, list: if isCoach(t);
 
-          allow create, update: if isCoach(t)
+          allow create, update: if isCoach(t) && matchExists()
             && doc == 'request'
             && request.resource.data.keys().hasOnly(['ours', 'requestedAt', 'requestedBy'])
             && request.resource.data.ours in ['lighter', 'darker']
             && request.resource.data.requestedBy == uid()
             && isTimestampNow(request.resource.data.requestedAt);
 
-          allow delete: if isCoach(t) && doc == 'request';
+          // `progress` too: it is the run's own document and a coach may not
+          // write it, but removing a match has to remove it.
+          allow delete: if isCoach(t);
         }
 
         // ---- cvReview: a human's verdict on what the pipeline claimed ----
@@ -773,7 +798,7 @@ service cloud.firestore {
         match /cvReview/{doc} {
           allow get, list: if isTagger(t);
 
-          allow create, update: if isCoach(t)
+          allow create, update: if isCoach(t) && matchExists()
             && request.resource.data.keys().hasOnly(
                  ['byEvent', 'missed', 'updatedAt', 'updatedBy'])
             && request.resource.data.byEvent is map
@@ -825,7 +850,7 @@ service cloud.firestore {
           // client; a coach who forged it would be handing a stranger a report
           // about their own team, which they could already do by forwarding the
           // page. It is worth less than a feature that breaks on full squads.
-          allow create, update: if isCoach(t)
+          allow create, update: if isCoach(t) && matchExists()
             && request.resource.data.published is bool
             && request.resource.data.minutesPlayed is number
             && request.resource.data.minutesPlayed >= 0

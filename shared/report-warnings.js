@@ -23,7 +23,7 @@
 //   - the possession self-check, as it used to be written ("self-check (possession): 531
 //     spells, 4.1 s each on average: under 5 s, ...").
 
-import { halfWarning, HALF_ROW_LABELS } from './report-halves.js?v=190';
+import { halfWarning, HALF_ROW_LABELS } from './report-halves.js?v=191';
 
 const DASH = '[\\u2014\\u2013-]';
 

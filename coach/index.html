@@ -10,9 +10,9 @@
     <link rel="icon" href="../shared/icon-32.png" sizes="32x32" type="image/png">
     <link rel="apple-touch-icon" href="../shared/apple-touch-icon.png">
     <title>PitchIQ — Coach</title>
-    <link rel="stylesheet" href="../shared/app.css?v=190">
-    <script src="../shared/kit-boot.js?v=190"></script>
-    <link rel="stylesheet" href="coach.css?v=190">
+    <link rel="stylesheet" href="../shared/app.css?v=191">
+    <script src="../shared/kit-boot.js?v=191"></script>
+    <link rel="stylesheet" href="coach.css?v=191">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to the main content</a>
@@ -896,12 +896,41 @@
 
         </div><!-- /.report-body -->
         </div><!-- /.report-layout -->
+
+        <!-- Last on the page and by itself, away from anything pressed often. -->
+        <div class="delete-match no-print">
+            <button id="btn-delete-match" class="btn small ghost" type="button">Delete this match&hellip;</button>
+        </div>
     </section>
 </main>
 
+<dialog id="dialog-delete-match" class="confirm-dialog" aria-modal="true" aria-labelledby="delete-match-title">
+    <h2 id="delete-match-title">Delete this match?</h2>
+    <p class="cd-name" id="delete-match-name"></p>
+    <p class="cd-lead">This removes, for good:</p>
+    <ul class="cd-lines">
+        <li>the tag log, lineup and substitutions</li>
+        <li>the video&rsquo;s figures, heatmaps, map and pitch pins</li>
+        <li>who you linked the tracked figures to, and your review of its shots</li>
+        <li>the player reports for this match, from every player&rsquo;s page</li>
+    </ul>
+    <p class="cd-lead">It also leaves the season totals. The squad, your other matches and
+        the video itself stay. You can&rsquo;t undo this.</p>
+    <label class="cd-type">
+        <span>Type <strong id="delete-match-word"></strong> to confirm</span>
+        <input type="text" id="input-delete-match" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </label>
+    <p class="cd-status hidden" id="delete-match-status" aria-live="polite"></p>
+    <p class="cd-error hidden" id="delete-match-error" aria-live="assertive"></p>
+    <div class="cd-actions">
+        <button id="btn-delete-cancel" class="btn" type="button">Cancel</button>
+        <button id="btn-delete-confirm" class="btn danger" type="button" disabled>Delete match</button>
+    </div>
+</dialog>
+
 <div id="toast" class="toast"></div>
 
-<script type="module" src="coach.js?v=190"></script>
+<script type="module" src="coach.js?v=191"></script>
 <footer class="site-foot">
     <nav aria-label="Site">
         <a href="../">Home</a>

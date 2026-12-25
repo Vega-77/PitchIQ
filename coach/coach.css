@@ -548,3 +548,41 @@
 /* And the note under the table, which sits inside the scrolling box and went
    with the columns, leaving a blank band where it had been. */
 #player-table-note { position: sticky; left: 0; padding: 0 16px 14px; }
+
+/* ------------------------------------------------------- deleting a match
+
+   A modal, unlike removing a player: what goes is the whole page behind it,
+   not one row the coach has to keep reading. */
+.delete-match {
+    display: flex;
+    justify-content: center;
+    margin: 48px 0 8px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+}
+
+.confirm-dialog {
+    width: min(520px, calc(100% - 24px));
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    padding: 22px;
+    color: var(--text);
+    background: var(--surface);
+    border: 3px solid var(--text);
+    border-top: 8px solid var(--kit);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+}
+.confirm-dialog::backdrop { background: rgba(11, 13, 18, .72); }
+.confirm-dialog h2 { margin: 0 0 6px; font-size: 20px; }
+.cd-name { margin: 0 0 14px; font-weight: 600; overflow-wrap: anywhere; }
+.cd-lead { margin: 0 0 8px; font-size: 0.9rem; }
+.cd-lines { margin: 0 0 10px; padding-left: 18px; font-size: 0.86rem; color: var(--text-dim); }
+.cd-lines li { margin-bottom: 4px; }
+.cd-type { display: block; margin-top: 14px; font-size: 0.86rem; overflow-wrap: anywhere; }
+.cd-type strong { color: var(--danger); }
+.cd-type input { display: block; margin-top: 6px; font-size: 1rem; }
+.cd-status { margin: 14px 0 0; font-weight: 600; }
+.cd-error { margin: 14px 0 0; color: var(--danger); font-weight: 600; font-size: 0.9rem; }
+.cd-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; }

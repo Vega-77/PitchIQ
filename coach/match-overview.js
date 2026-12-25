@@ -3,21 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=190';
-import { isSample } from '../shared/sample-report.js?v=190';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=191';
+import { isSample } from '../shared/sample-report.js?v=191';
 import {
     cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, shownScore, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
     minutesNote, FROM_LAST_TAG, clockBasisNote, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
-} from '../shared/report.js?v=190';
-import { CARD_COLOURS } from '../shared/events.js?v=190';
-import { barRows } from '../shared/report-bar.js?v=190';
-import { mountRail } from '../shared/rail.js?v=190';
+} from '../shared/report.js?v=191';
+import { CARD_COLOURS } from '../shared/events.js?v=191';
+import { barRows } from '../shared/report-bar.js?v=191';
+import { mountRail } from '../shared/rail.js?v=191';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=190';
-import { activeCv, state, teamLabels } from './shell.js?v=190';
+} from '../shared/ui.js?v=191';
+import { activeCv, state, teamLabels } from './shell.js?v=191';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.

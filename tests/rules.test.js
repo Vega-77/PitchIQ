@@ -23,7 +23,7 @@ import {
 
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc,
-  collection, getDocs, query, where, collectionGroup, serverTimestamp,
+  collection, getDocs, query, where, collectionGroup, serverTimestamp, writeBatch,
 } from 'firebase/firestore';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1205,9 +1205,11 @@ describe('match viewer data', () => {
     await assertSucceeds(getDoc(doc(as(STRANGER), ...viewer('index'))));
   });
 
-  it('nobody can list it: the index names every chunk', async () => {
-    // A list would pull the whole game's map, about 8 MB, onto one screen.
-    await assertFails(getDocs(collection(as(COACH), 'teams', TEAM, 'matches', MATCH, 'cvViewer')));
+  it('only a coach can list it, which is how removing a match finds every chunk', async () => {
+    const all = (user) => getDocs(collection(as(user), 'teams', TEAM, 'matches', MATCH, 'cvViewer'));
+    await assertSucceeds(all(COACH));
+    await assertFails(all(STRANGER));
+    await assertFails(all(PLAYER));
   });
 
   it('nobody can write it, not even a coach', async () => {
@@ -1215,8 +1217,14 @@ describe('match viewer data', () => {
     // has to be what the pipeline measured, as for cvStats.
     await assertFails(setDoc(doc(as(COACH), ...viewer('index')), { schema: 1 }));
     await assertFails(setDoc(doc(as(COACH), ...viewer('xy1_01')), { id: 'xy1_01' }));
-    await assertFails(deleteDoc(doc(as(COACH), ...viewer('xy1_00'))));
     await assertFails(setDoc(doc(as(STRANGER), ...viewer('index')), { schema: 1 }));
+  });
+
+  it('a coach can delete it, a tagger cannot', async () => {
+    // Removing a match has to remove what the pipeline wrote under it. A delete
+    // cannot invent a figure, so this is not a way to write.
+    await assertFails(deleteDoc(doc(as(STRANGER), ...viewer('xy1_00'))));
+    await assertSucceeds(deleteDoc(doc(as(COACH), ...viewer('xy1_00'))));
   });
 
   it('a player cannot read it', async () => {
@@ -1258,7 +1266,12 @@ describe('video processing', () => {
     // A browser-written progress bar could say "done" over a run that never was.
     await assertSucceeds(getDoc(doc(as(COACH), ...run('progress'))));
     await assertFails(setDoc(doc(as(COACH), ...run('progress')), { state: 'done' }));
-    await assertFails(deleteDoc(doc(as(COACH), ...run('progress'))));
+  });
+
+  it('a coach can remove the progress record with its match, a tagger cannot', async () => {
+    await assertFails(deleteDoc(doc(as(STRANGER), ...run('progress'))));
+    await assertFails(deleteDoc(doc(as(PLAYER), ...run('progress'))));
+    await assertSucceeds(deleteDoc(doc(as(COACH), ...run('progress'))));
   });
 
   it('a tagger and a player can neither ask nor watch', async () => {
@@ -1682,7 +1695,8 @@ describe('the cropped pictures of players', () => {
    *
    * That also meant nobody could delete the photographs of their own players,
    * because they lived in the same document as the numbers. They now have a
-   * document of their own, and a coach may delete exactly that one.
+   * document of their own, and a coach may delete that one. (Since the delete
+   * of a whole match, a coach may delete any cvStats document, never write one.)
    *
    * Deleting is not forging, and these tests are the line between the two.
    */
@@ -1715,13 +1729,17 @@ describe('the cropped pictures of players', () => {
     await assertFails(updateDoc(thumbs(as(COACH)), { byCluster: {} }));
   });
 
-  it('the numbers next door are still untouchable', async () => {
-    // Deleting pictures must not have opened a door onto the statistics.
+  it('the numbers next door still cannot be written, only removed with the match', async () => {
+    // Deleting is not forging. A coach removing a match must be able to remove
+    // the pipeline's documents under it (the summary, the identity and the
+    // `heatmaps-<hash>-<n>` ones); nobody may create or change one.
     const identity = doc(as(COACH), 'teams', TEAM, 'matches', MATCH, 'cvStats', 'identity');
-    await assertFails(deleteDoc(identity));
     await assertFails(setDoc(identity, { clusters: [] }));
+    await assertFails(updateDoc(identity, { clusters: [] }));
     const summary = doc(as(COACH), 'teams', TEAM, 'matches', MATCH, 'cvStats', 'summary');
-    await assertFails(deleteDoc(summary));
+    await assertFails(setDoc(summary, { teams: {} }));
+    await assertSucceeds(deleteDoc(summary));
+    await assertFails(deleteDoc(doc(as(STRANGER), 'teams', TEAM, 'matches', MATCH, 'cvStats', 'identity')));
   });
 
   it('a tagger cannot delete them', async () => {
@@ -1815,5 +1833,181 @@ describe('where a player plays', () => {
     await assertFails(updateDoc(roster(as(COACH)), {
       position: 'gk', linkedUid: STRANGER.uid,
     }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Deleting a match: who may remove each record under it, and that nothing can
+// be written under it afterwards
+// ---------------------------------------------------------------------------
+
+describe('deleting a match', () => {
+  const match = ['teams', TEAM, 'matches', MATCH];
+  const KINDS = [
+    ['cvStats', 'summary'], ['cvStats', 'identity'], ['cvStats', 'heatmaps-abc-0'],
+    ['cvStats', 'thumbs'], ['cvViewer', 'index'], ['cvViewer', 'moments'],
+    ['cvViewer', 'xy1_00'], ['cvPano', 'h1'], ['cvPano', 'h1_0'], ['cvRun', 'request'],
+    ['cvRun', 'progress'], ['playerReports', 'p1'], ['cvMapping', 'players'],
+    ['cvMapping', 'ours'], ['cvReview', 'decisions'], ['cvPins', 'h1'], ['roster', 'p1'],
+    ['log', 'e1'],
+  ];
+  const COLLECTIONS = [...new Set(KINDS.map(([name]) => name))];
+  // A tagger takes back a tap, so the log is theirs to delete from. Nothing else is.
+  const TAGGERS = ['log'];
+  const OTHER_COACH = { uid: 'someoneelse', email: 'else@school.org' };
+
+  const nobody = () => testEnv.unauthenticatedContext().firestore();
+  const OUTSIDE = [
+    ['a player', () => as(PLAYER)],
+    ['a stranger', () => as(STRANGER)],
+    ['another team\'s coach', () => as(OTHER_COACH)],
+    ['someone signed out', nobody],
+  ];
+
+  const left = async () => {
+    const found = [];
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      for (const [name, id] of KINDS) {
+        if ((await getDoc(doc(ctx.firestore(), ...match, name, id))).exists()) found.push(`${name}/${id}`);
+      }
+    });
+    return found;
+  };
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await updateDoc(doc(db, 'teams', TEAM), { coachUids: [COACH.uid, ASSISTANT.uid] });
+      for (const [name, id] of KINDS) {
+        await setDoc(doc(db, ...match, name, id), {
+          x: 1, linkedUid: PLAYER.uid, published: true, minutesPlayed: 90, goals: 1,
+        });
+      }
+    });
+  });
+
+  for (const [who, user] of [['the coach', COACH], ['an assistant coach', ASSISTANT]]) {
+    it(`${who} can list and delete every kind of record, the match last`, async () => {
+      const db = as(user);
+      for (const name of COLLECTIONS) {
+        await assertSucceeds(getDocs(collection(db, ...match, name)));
+      }
+      for (const [name, id] of KINDS) {
+        await assertSucceeds(deleteDoc(doc(db, ...match, name, id)));
+      }
+      assert.deepEqual(await left(), []);
+      await assertSucceeds(deleteDoc(doc(db, ...match)));
+    });
+  }
+
+  it('each group goes in one batch', async () => {
+    // Rules are allowed twenty document reads a batch, so a rule that read
+    // something per record would fail here and nowhere else.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      for (let n = 0; n < 60; n += 1) {
+        await setDoc(doc(ctx.firestore(), ...match, 'log', `bulk${n}`), { seq: n });
+      }
+    });
+    const db = as(COACH);
+    for (const name of COLLECTIONS) {
+      const found = await getDocs(collection(db, ...match, name));
+      const batch = writeBatch(db);
+      for (const record of found.docs) batch.delete(record.ref);
+      await assertSucceeds(batch.commit());
+    }
+    assert.deepEqual(await left(), []);
+  });
+
+  it('a tagger can delete log entries and nothing else', async () => {
+    const db = as(TAGGER);
+    for (const [name, id] of KINDS) {
+      const attempt = deleteDoc(doc(db, ...match, name, id));
+      await (TAGGERS.includes(name) ? assertSucceeds(attempt) : assertFails(attempt));
+    }
+    await assertFails(deleteDoc(doc(db, ...match)));
+    await assertFails(getDocs(collection(db, ...match, 'cvViewer')));
+  });
+
+  for (const [who, db] of OUTSIDE) {
+    it(`${who} can neither list nor delete any of it`, async () => {
+      for (const name of COLLECTIONS) {
+        await assertFails(getDocs(collection(db(), ...match, name)));
+      }
+      for (const [name, id] of KINDS) {
+        await assertFails(deleteDoc(doc(db(), ...match, name, id)));
+      }
+      await assertFails(deleteDoc(doc(db(), ...match)));
+      assert.equal((await left()).length, KINDS.length);
+    });
+  }
+
+  it('a coach still cannot write the pipeline\'s records', async () => {
+    for (const [name, id] of [['cvStats', 'new'], ['cvViewer', 'new'], ['cvPano', 'new']]) {
+      await assertFails(setDoc(doc(as(COACH), ...match, name, id), { x: 1 }));
+    }
+    await assertFails(setDoc(doc(as(COACH), ...match, 'cvRun', 'progress'), { state: 'done' }));
+  });
+
+  it('the player\'s own query no longer finds a report once it is deleted', async () => {
+    const asPlayer = () => getDocs(query(
+      collectionGroup(as(PLAYER), 'playerReports'),
+      where('linkedUid', '==', PLAYER.uid), where('published', '==', true),
+    ));
+    const before_ = (await assertSucceeds(asPlayer())).size;
+    await assertSucceeds(deleteDoc(doc(as(COACH), ...match, 'playerReports', 'p1')));
+    assert.equal((await assertSucceeds(asPlayer())).size, before_ - 1);
+  });
+
+  // ---- afterwards: a tablet or a tab still open on it cannot refill it
+
+  const signed = (user) => ({ updatedAt: serverTimestamp(), updatedBy: user.uid });
+  const WRITES = [
+    ['a tag', COACH, 'log', 'late_1', () => ({
+      kind: 'event', type: 'corner', matchClockS: 300, side: 'us', playerId: null,
+      detail: null, source: 'live_tag', seq: 2, deviceId: 'dev',
+      createdAt: serverTimestamp(), createdBy: COACH.uid,
+    })],
+    ['a tagger\'s tag', TAGGER, 'log', 'late_2', () => ({
+      kind: 'event', type: 'corner', matchClockS: 300, side: 'us', playerId: null,
+      detail: null, source: 'live_tag', seq: 3, deviceId: 'dev',
+      createdAt: serverTimestamp(), createdBy: TAGGER.uid,
+    })],
+    ['a lineup', TAGGER, 'roster', 'p9', () => ({
+      playerName: 'Amir Vance', jerseyNumber: 9, isStarter: true, isActive: true,
+      stints: [{ inS: 0, outS: null }], version: 0,
+    })],
+    ['a figure\'s player', COACH, 'cvMapping', 'players',
+      () => ({ byCluster: { 0: 'p1' }, ...signed(COACH) })],
+    ['a review', COACH, 'cvReview', 'decisions',
+      () => ({ byEvent: {}, missed: [], ...signed(COACH) })],
+    ['pitch pins', COACH, 'cvPins', 'h2',
+      () => ({ pins: { 'centre spot': [1, 2] }, w: 100, h: 100, ...signed(COACH) })],
+    ['a run request', COACH, 'cvRun', 'request',
+      () => ({ ours: 'darker', requestedAt: serverTimestamp(), requestedBy: COACH.uid })],
+    ['a player report', COACH, 'playerReports', 'p9',
+      () => ({ linkedUid: null, published: true, minutesPlayed: 90, goals: 0 })],
+  ];
+
+  for (const [what, user, name, id, data] of WRITES) {
+    it(`${what} is accepted while the match exists and refused once it is gone`, async () => {
+      // `request` and `players` are already there from the fixture; a first write
+      // and a write over one are both covered by starting from nothing.
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await deleteDoc(doc(ctx.firestore(), ...match, name, id));
+      });
+      await assertSucceeds(setDoc(doc(as(user), ...match, name, id), data()));
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await deleteDoc(doc(ctx.firestore(), ...match, name, id));
+        await deleteDoc(doc(ctx.firestore(), ...match));
+      });
+      await assertFails(setDoc(doc(as(user), ...match, name, id), data()));
+    });
+  }
+
+  it('the match cannot be brought back by changing it', async () => {
+    await assertSucceeds(deleteDoc(doc(as(COACH), ...match)));
+    for (const user of [COACH, TAGGER]) {
+      await assertFails(updateDoc(doc(as(user), ...match), { status: 'second_half' }));
+    }
   });
 });

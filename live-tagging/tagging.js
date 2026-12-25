@@ -13,21 +13,21 @@
 // Ordering never uses createdAt: serverTimestamp() reads as null locally until
 // acknowledged and then resolves to sync time, not tap time.
 
-import { onUser, signIn, resolveAccess, configWarning } from '../shared/auth.js?v=190';
+import { onUser, signIn, resolveAccess, configWarning } from '../shared/auth.js?v=191';
 import {
     listMatches, getMatch, listPlayers, setLineup, listMatchRoster, listLog,
-    writeEvent, writePeriod, writeSubstitution, undoEntry, watchSync,
+    writeEvent, writePeriod, writeSubstitution, undoEntry, watchSync, watchMatch,
     logId, PERIOD_STATUS,
-} from '../shared/db.js?v=190';
+} from '../shared/db.js?v=191';
 import {
     EVENTS, CARD_COLOURS, describeEvent, timelineTone, PERIOD_LABELS,
-} from '../shared/events.js?v=190';
-import { syncState, safeToClose } from '../shared/report.js?v=190';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=190';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=190';
+} from '../shared/events.js?v=191';
+import { syncState, safeToClose } from '../shared/report.js?v=191';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=191';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=191';
 import { byId, toast, clockText, timelineRow, tally, groupHead }
-    from '../shared/ui.js?v=190';
-import { openSheet, closeSheet, mountSheets } from './sheet.js?v=190';
+    from '../shared/ui.js?v=191';
+import { openSheet, closeSheet, mountSheets } from './sheet.js?v=191';
 
 /** Stable per-device id, so two taggers cannot collide on log document ids. */
 function deviceId() {
@@ -67,7 +67,11 @@ const state = {
     // and opening on a confident zero would say they were safe.
     sync: { pending: null, fromCache: true, total: 0 },
     stopSync: null,
+    stopMatch: null,
 };
+
+/** Matches deleted while this page had them open. */
+const deleted = new Set();
 
 // ---------------------------------------------------------------- ui
 
@@ -346,7 +350,11 @@ const nextSeq = () => ++state.seq;
  * is not in the record.
  */
 function sendWrite(promise, { undo, message } = {}) {
+    const matchId = state.matchId;
     promise.catch((err) => {
+        // Refused because the match is gone: there is no screen left to put
+        // right, and `matchDeleted` has said why.
+        if (deleted.has(matchId)) return;
         undo?.();
         toast(`${message || 'That did not save'} — ${err?.message || 'the server refused it'}`, true);
     });
@@ -407,7 +415,36 @@ async function chooseTeam(team) {
     await loadMatches();
 }
 
+/**
+ * The match this page has open was deleted from the dashboard. Nothing may be
+ * written to it again, so leave it, from whichever screen this is.
+ */
+function matchDeleted(matchId) {
+    if (state.matchId !== matchId) return;
+    deleted.add(matchId);
+    for (const id of ['overlay-event', 'overlay-clock', 'overlay-sub', 'overlay-exit', 'overlay-log']) {
+        closeSheet(id);
+    }
+    leaveMatch();
+    state.running = false;
+    state.draft = null;
+    state.myEntries = [];
+    backToMatchPicker();
+    showView('setup');
+    toast('This match no longer exists. It was deleted.', true, 6000);
+    loadMatches().catch((err) => toast(err.message || 'Could not load your matches.', true));
+}
+
+/** Stop listening to the match that is being left. */
+function leaveMatch() {
+    state.stopSync?.();
+    state.stopMatch?.();
+    state.stopSync = null;
+    state.stopMatch = null;
+}
+
 function backToTeamPicker() {
+    leaveMatch();
     byId('match-block').classList.add('hidden');
     byId('team-block').classList.remove('hidden');
     state.teamId = null;
@@ -474,6 +511,16 @@ async function onMatchChosen(matchId) {
         listMatchRoster(state.teamId, matchId),
     ]);
 
+    // Deleted since this list was drawn.
+    if (!match) {
+        state.matchId = null;
+        toast('That match no longer exists.', true);
+        await loadMatches();
+        return;
+    }
+
+    leaveMatch();
+    state.stopMatch = watchMatch(state.teamId, matchId, () => matchDeleted(matchId));
     state.match = match;
     state.opponentName = match.opponentName || 'Them';
     // Anyone who has left the team is not offered for a lineup. Their past
@@ -530,6 +577,7 @@ function restoreLineup(roster) {
 }
 
 function backToMatchPicker() {
+    leaveMatch();
     byId('lineup-block').classList.add('hidden');
     byId('match-picker').classList.remove('hidden');
     state.matchId = null;

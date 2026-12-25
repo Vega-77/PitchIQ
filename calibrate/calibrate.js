@@ -21,12 +21,12 @@
 // (cvPano), the coach pins it here and the pins go back to the match (cvPins),
 // where the waiting run picks them up. No files either way.
 
-import { byId, toast, showOnly } from '../shared/ui.js?v=190';
-import { onUser, signIn } from '../shared/auth.js?v=190';
-import { readPitchPanoImage, readPitchPins, savePitchPins } from '../shared/db.js?v=190';
-import { PITCH_LENGTH_M, PITCH_WIDTH_M } from '../shared/pitch-backdrop.js?v=190';
-import { GROUPS, LANDMARKS, positions, lines } from './landmarks.js?v=190';
-import { assess, apply, depth } from './homography.js?v=190';
+import { byId, toast, showOnly } from '../shared/ui.js?v=191';
+import { onUser, signIn } from '../shared/auth.js?v=191';
+import { getMatch, readPitchPanoImage, readPitchPins, savePitchPins } from '../shared/db.js?v=191';
+import { PITCH_LENGTH_M, PITCH_WIDTH_M } from '../shared/pitch-backdrop.js?v=191';
+import { GROUPS, LANDMARKS, positions, lines } from './landmarks.js?v=191';
+import { assess, apply, depth } from './homography.js?v=191';
 
 const VIEWS = ['view-intro', 'view-work'];
 const ENOUGH = 6;
@@ -597,6 +597,11 @@ async function openFromMatch(user) {
         return;
     }
     if (!got) {
+        // A deleted match has no panorama either, and will never get one.
+        if (await getMatch(team, match).catch(() => undefined) === null) {
+            siteStatus('This match no longer exists.', true);
+            return;
+        }
         siteStatus(`There is no ${HALF_NAME[half]} panorama on this match yet. It appears once processing has stitched the camera’s view.`);
         return;
     }

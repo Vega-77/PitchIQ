@@ -3,19 +3,19 @@
 
 import {
     doc, collection, collectionGroup,
-    getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot,
+    getDoc, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, onSnapshot,
     query, where, orderBy, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=190';
-import { EVENT_TYPES } from './events.js?v=190';
+import { db } from './firebase-init.js?v=191';
+import { EVENT_TYPES } from './events.js?v=191';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
     matchScore, hasTagLog, videoHalvesOf,
-} from './report.js?v=190';
+} from './report.js?v=191';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -365,6 +365,125 @@ export async function createMatch(user, teamId, { opponentName, date }) {
 
 export function updateMatch(teamId, matchId, patch) {
     return updateDoc(doc(db, 'teams', teamId, 'matches', matchId), patch);
+}
+
+/** Deletes per batch while a match is taken apart. Firestore stops at 500. */
+const MATCH_BATCH = 400;
+
+/**
+ * The pipeline's documents can be near Firestore's 1 MiB each, with thousands of
+ * index entries, and a batch has a size limit too. They go a few at a time.
+ */
+const LARGE_BATCH = 5;
+const LARGE = ['cvStats', 'cvViewer', 'cvPano'];
+
+/**
+ * What is stored under one match, in the order it is safe to remove it, as
+ * `{ name, ids }` groups of document ids.
+ *
+ * Firestore deletes none of a match's children with it. The order is the point:
+ *
+ *   1. what the pipeline wrote (`cvStats`, which holds the `heatmaps-<hash>-<n>`
+ *      documents, `cvViewer`, `cvPano`, and the run's `cvRun/progress`). These
+ *      first because they are the ones older rules refuse, so a site on those
+ *      stops with nothing removed, not after the coach's own work is gone;
+ *   2. the player reports, the only copy a player can read;
+ *   3. what coaches made: the links, the review, the pins, the run request;
+ *   4. the roster and the log;
+ *
+ * and the match document itself last, by `deleteMatch`, because it is the only
+ * thing the coach can press delete on again.
+ *
+ * Read from the server, never the tablet's cache: a cached list can be short,
+ * and what it left out would stay behind for good.
+ */
+async function matchRecords(teamId, matchId) {
+    const names = [
+        'cvStats', 'cvViewer', 'cvPano', 'cvRun', 'playerReports',
+        'cvMapping', 'cvReview', 'cvPins', 'roster', 'log',
+    ];
+    const groups = await Promise.all(names.map(async (name) => ({
+        name,
+        ids: (await getDocsFromServer(
+            collection(db, 'teams', teamId, 'matches', matchId, name)
+        )).docs.map((d) => d.id),
+    })));
+    return groups.filter((g) => g.ids.length);
+}
+
+/**
+ * Delete a match and everything that belongs only to it.
+ *
+ * Nothing of a player's is touched except the report copied from this match:
+ * the squad entry, their invite and their other matches stay. The footage is a
+ * link on the match document, so the video itself stays where it is hosted.
+ *
+ * Group by group in batches, the match document last. A failure part way leaves
+ * the match in the list with fewer children, and calling this again finishes
+ * the job. The children are read back before the match goes. The error thrown
+ * says, as `partial`, whether this attempt removed anything.
+ *
+ * Needs `firestore.rules` that let a coach delete the pipeline's own documents.
+ * Under earlier rules it is refused before anything is removed.
+ */
+export async function deleteMatch(teamId, matchId) {
+    const base = ['teams', teamId, 'matches', matchId];
+    let removed = 0;
+
+    const remove = async (groups) => {
+        for (const { name, ids } of groups) {
+            const size = LARGE.includes(name) ? LARGE_BATCH : MATCH_BATCH;
+            for (let at = 0; at < ids.length; at += size) {
+                const batch = writeBatch(db);
+                const some = ids.slice(at, at + size);
+                for (const id of some) batch.delete(doc(db, ...base, name, id));
+                await batch.commit();
+                removed += some.length;
+            }
+        }
+    };
+
+    try {
+        await remove(await matchRecords(teamId, matchId));
+        const left = await matchRecords(teamId, matchId);
+        if (left.length) {
+            const n = left.reduce((total, g) => total + g.ids.length, 0);
+            throw Object.assign(
+                new Error(`${n} records of this match are still there.`),
+                { code: 'left-behind' },
+            );
+        }
+        await deleteDoc(doc(db, ...base));
+    } catch (err) {
+        let message = 'Check the connection and try again.';
+        if (err?.code === 'permission-denied') {
+            message = 'The database refused it. The site\'s rules may be out of date: '
+                + 'ask whoever runs PitchIQ.';
+        } else if (err?.code === 'left-behind') {
+            message = `${err.message} Try again.`;
+        }
+        throw Object.assign(new Error(message), { partial: removed > 0 });
+    }
+
+    // A tablet's tap can land between the read-back and the match going. The
+    // rules refuse any after that, so one more pass is enough. The match is
+    // gone whether or not this works.
+    await matchRecords(teamId, matchId).then(remove).catch(() => {});
+}
+
+/**
+ * Call `onGone` once the server says this match has been deleted. The cache
+ * saying it does not know the match is not that.
+ */
+export function watchMatch(teamId, matchId, onGone) {
+    return onSnapshot(
+        doc(db, 'teams', teamId, 'matches', matchId),
+        { includeMetadataChanges: true },
+        (snap) => {
+            if (!snap.exists() && !snap.metadata.fromCache) onGone();
+        },
+        () => { /* The writes themselves are still refused by the rules. */ },
+    );
 }
 
 // ---------------------------------------------------------------- match roster

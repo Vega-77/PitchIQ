@@ -7,28 +7,38 @@
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
     readCvReview, readCvViewer, readCvOurs,
-} from '../shared/db.js?v=190';
-import { shownScore, hasTagLog, matchScore, printStamp } from '../shared/report.js?v=190';
-import { byId, setText, toast, plural } from '../shared/ui.js?v=190';
-import { activeCv, download, show, state } from './shell.js?v=190';
-import { renderReview } from './review.js?v=190';
+} from '../shared/db.js?v=191';
+import { shownScore, hasTagLog, matchScore, printStamp } from '../shared/report.js?v=191';
+import { byId, setText, toast, plural } from '../shared/ui.js?v=191';
+import { activeCv, download, show, state } from './shell.js?v=191';
+import { renderReview } from './review.js?v=191';
 import {
     renderMatchVideoBlock, updateVideoHint, renderClockMap, renderTimeline,
-} from './footage.js?v=190';
+} from './footage.js?v=191';
 import {
     renderTeamStats, matchRail, renderMatchRail, redrawCvNote, renderPlayerTable, mergeCvPlayers,
-} from './match-overview.js?v=190';
+} from './match-overview.js?v=191';
 import {
     renderShape, renderTeamMap, renderPositions, renderPassing, renderPressing, renderSubs,
-} from './match-play.js?v=190';
-import { renderTeamShape } from './match-shape.js?v=190';
-import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=190';
-import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=190';
-import { renderExcluded } from './excluded.js?v=190';
-import { renderRun } from './run.js?v=190';
-import { renderViewerBlock } from './viewer.js?v=190';
+} from './match-play.js?v=191';
+import { renderTeamShape } from './match-shape.js?v=191';
+import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=191';
+import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=191';
+import { renderExcluded } from './excluded.js?v=191';
+import { renderRun } from './run.js?v=191';
+import { renderViewerBlock } from './viewer.js?v=191';
 
 // ---------------------------------------------------------------- one match
+
+let matchGone = () => {};
+
+/**
+ * What to do when a match that was asked for turns out to be deleted: reload
+ * the lists that still name it. Handed in from above, since they import this.
+ */
+export function onMatchGone(handler) {
+    matchGone = handler;
+}
 
 export async function openMatch(matchId) {
     byId('loading').classList.remove('hidden');
@@ -36,6 +46,14 @@ export async function openMatch(matchId) {
     try {
         const [match, roster, log, cv, cvMapping, cvEvents, cvReview, cvViewer, savedOurs] =
             await readMatchDocs(matchId);
+
+        if (!match) {
+            state.match = null;
+            toast('This match no longer exists.', true);
+            await matchGone(matchId);
+            show('view-main');
+            return;
+        }
 
         const stats = aggregateMatch(log, roster);
         state.match = {

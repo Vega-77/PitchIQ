@@ -5,31 +5,33 @@
 // and the view switch), `review.js`, then the match view in `footage.js`,
 // `match-overview.js`, `match-play.js`, `match-shots.js`, `mapping.js`,
 // `excluded.js` and `match.js`, and the dashboard in `season.js`, `staff.js`,
-// `matches.js`, `player-view.js`, `roster.js`, `team.js` and `publish.js`.
+// `matches.js`, `player-view.js`, `roster.js`, `team.js`, `publish.js` and
+// `delete-match.js`.
 // Each imports only modules below it, which tests/test_browser_graph.py holds.
 
-import { onUser, signOut, resolveAccess, configWarning } from '../shared/auth.js?v=190';
-import { startMotion } from '../shared/motion.js?v=190';
-import { byId, toast, localDate } from '../shared/ui.js?v=190';
-import { show, state, initTabs } from './shell.js?v=190';
+import { onUser, signOut, resolveAccess, configWarning } from '../shared/auth.js?v=191';
+import { startMotion } from '../shared/motion.js?v=191';
+import { byId, toast, localDate } from '../shared/ui.js?v=191';
+import { show, state, initTabs } from './shell.js?v=191';
 import {
     REVIEW_TYPES, doDownloadLabels, doRecordMiss, leaveReview, onReviewChange, useVideoPosition,
-} from './review.js?v=190';
-import { closeKit, toggleKit, doSaveKit, doInviteCoach } from './staff.js?v=190';
+} from './review.js?v=191';
+import { closeKit, toggleKit, doSaveKit, doInviteCoach } from './staff.js?v=191';
 import {
     updateVideoHint, renderClockMap, leaveMatchVideo, doSaveVideo, onVideoTimesSaved,
-} from './footage.js?v=190';
-import { renderMatchRail } from './match-overview.js?v=190';
-import { redrawShotViews } from './match-shots.js?v=190';
-import { toggleSample, doDownloadLog } from './match.js?v=190';
-import { doCreateMatch } from './matches.js?v=190';
-import { doAddPlayer } from './roster.js?v=190';
+} from './footage.js?v=191';
+import { renderMatchRail } from './match-overview.js?v=191';
+import { redrawShotViews } from './match-shots.js?v=191';
+import { toggleSample, doDownloadLog } from './match.js?v=191';
+import { doCreateMatch } from './matches.js?v=191';
+import { doAddPlayer } from './roster.js?v=191';
 import {
     showCreateTeam, cancelCreateTeam, doCreateTeam, loadTeamData, switchTeam,
-} from './team.js?v=190';
-import { doPublish } from './publish.js?v=190';
-import { leaveRun } from './run.js?v=190';
-import { leaveViewer, wireViewer } from './viewer.js?v=190';
+} from './team.js?v=191';
+import { doPublish } from './publish.js?v=191';
+import { wireDeleteMatch } from './delete-match.js?v=191';
+import { leaveRun } from './run.js?v=191';
+import { leaveViewer, wireViewer } from './viewer.js?v=191';
 
 // ---------------------------------------------------------------- init
 
@@ -109,6 +111,7 @@ function init() {
     byId('btn-cv-labels').addEventListener('click', doDownloadLabels);
     byId('btn-cv-sample').addEventListener('click', toggleSample);
     wireViewer();
+    wireDeleteMatch();
 
 
     const missedType = byId('input-missed-type');
