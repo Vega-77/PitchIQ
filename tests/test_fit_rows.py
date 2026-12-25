@@ -35,8 +35,15 @@ def test_the_second_process_reads_what_the_first_loaded(tmp_path):
     p = str(tmp_path / 'r.pkl')
     a = ball17._saved(rows, p)(None, 1)
     b = ball17._saved(rows, p)(None, 1)
-    assert rows.calls == 1 and os.listdir(tmp_path) == ['r.pkl']
+    assert rows.calls == 1 and len(os.listdir(tmp_path)) == 1
     same(a, b)
+
+
+def test_other_arguments_are_loaded_afresh(tmp_path):
+    rows.calls = 0
+    p = str(tmp_path / 'r.pkl')
+    a, b = ball17._saved(rows, p)(None, 1), ball17._saved(rows, p)(None, 2)
+    assert rows.calls == 2 and a[0]['args'] != b[0]['args']
 
 
 def test_a_write_that_fails_only_loses_the_saving(tmp_path, capsys):

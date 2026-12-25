@@ -21,14 +21,14 @@ def test_with_room_it_is_what_it_always_was():
 
 
 def test_it_follows_free_commit_at_12_8_and_5_gb_beside_a_bridge():
-    # 0.3 GB parent + 0.15 GB each + 8.0 GB for the bridges beside + 1.5 GB kept
+    # 0.3 GB parent + 0.15 GB each + 8.4 GB for the bridges beside + 1.5 GB kept
     got = {c: _n(c, beside=ball17.BRIDGE_BESIDE_GB)[0] for c in (16, 12, 8, 5)}
-    assert got == {16: 16, 12: 14, 8: 1, 5: 1}
+    assert got == {16: 16, 12: 12, 8: 1, 5: 1}
     n, why = _n(12.0, beside=ball17.BRIDGE_BESIDE_GB)
     assert (
         '12.0 GB commit free' in why
         and '1.5 GB kept' in why
-        and '8.0 GB for the step beside' in why
+        and '8.4 GB for the step beside' in why
     )
 
 
@@ -69,10 +69,10 @@ def test_3d_workers_of_the_first_half_keep_room_for_the_bridges_beside(game, mon
         ball17, 'FS_WANT', 16
     )  # 6 unless process_match took the efficiency mode off
     monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 12.0)
-    assert game.scan_workers('zz1') == 14  # the bridges of zz2 run beside it
+    assert game.scan_workers('zz1') == 12  # the bridges of zz2 run beside it
     assert game.scan_workers('zz2') == 16  # nothing beside the last half's 3D
     log = open(game.W + '/log.txt').read()
-    assert '3D zz1: 14 flight-search processes (at most 16): 12.0 GB commit free' in log
+    assert '3D zz1: 12 flight-search processes (at most 16): 12.0 GB commit free' in log
     assert '3D zz2: 16 flight-search processes (at most 16): 12.0 GB commit free' in log
 
 

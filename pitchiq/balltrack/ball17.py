@@ -40,6 +40,7 @@ old gate reads cls_C and would blank stretches the new classifier is sure of.
 import argparse
 import contextlib
 import glob
+import hashlib
 import os
 import pickle
 import shutil
@@ -103,10 +104,11 @@ FS_ENV = dict(OPENBLAS_NUM_THREADS='1')
 # Commit the 3D chain asks for (private bytes of its process tree, measured on eb1 2026-12-23, BLAS on one
 # thread, PitchIQ-data/s4-3/balltest): 2.6 GB with 16 flight-search workers = 0.15 GB each + 0.3 GB for
 # mk3d and the search's parent. The other half's TAPNext bridges run beside it (7.8-7.9 GB of private
-# bytes for the whole of 15 minutes on eb2, 2026-12-24; 8.05 GB traced in a clicked-gaps eb run), so a 3D that starts before them keeps that much free.
+# bytes for the whole of 15 minutes on eb2, 2026-12-24; 8.05 GB traced in a clicked-gaps eb run; the frames read ahead add 0.4 GB, 2026-12-25), so a 3D that
+# starts before them keeps 8.4 GB free.
 FS_WORKER_GB = 0.15
 FS_BASE_GB = 0.3
-BRIDGE_BESIDE_GB = 8.0
+BRIDGE_BESIDE_GB = 8.4
 # Overlap or wait (2026-12-23). One half's 3D can run beside the next half's bridges (overlap) or after
 # them (wait). The bridges take B, the 3D T(n) with n processes; overlapped the pair takes max(B, T(n)) (the
 # bridges are the longer: 3D / bridges = 0.25 to 0.9 in the logs of 8 real halves), waiting B + T(want).
@@ -340,7 +342,7 @@ class Game:
         self.say('round %d scores -> %s (a %.4f b %.4f)' % (r, out, aa, bb))
 
     def drop_fit_rows(self):
-        """Remove the shared rows the fits keep between rounds (~1.5 GB).  Also at the start of a run, so
+        """Remove the shared rows the fits keep between rounds (~2.3 GB).  Also at the start of a run, so
         a file left by a stopped one, perhaps cut from other inputs, is never read."""
         for p in glob.glob(os.path.join(self.W, FIT_ROWS % '*') + '*'):
             os.remove(p)
@@ -705,10 +707,13 @@ FIT_ROWS = 'fit_rows_%s.pkl'  # in the game's work folder, only while go() runs 
 
 
 def _saved(load, path):
-    """load, its result kept in `path` for the next process: read back when the file is there.  A write
-    that fails (disk full) is reported and the run goes on without the file."""
+    """load, its result kept in a file for the next process: read back when the file is there, one file
+    per set of arguments (`path` with their hash).  A write that fails (disk full) is reported and the run
+    goes on without the file."""
+    stem, ext = os.path.splitext(path)
 
     def read(*args):
+        path = '%s_%s%s' % (stem, hashlib.md5(repr(args).encode()).hexdigest()[:8], ext)
         if os.path.exists(path):
             with open(path, 'rb') as fh:
                 return pickle.load(fh)
