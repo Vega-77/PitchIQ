@@ -76,10 +76,11 @@ GATE_SHARE, GATE_P90, GATE_RMS = 0.7, 1.0, 3.0
 # The halves' zoom (2026-12-24, ww2). Each half's loop closure has a zoom scale of its own, known
 # only to about 1%, so pins carried by the turn alone put the other half's pins off (ww2: median
 # 15 px, feet 4.7 m). transfer() measures the ratio from the same keyframe pairs. Against pins
-# placed on each half separately it was 0.2% off on the only two matches tested (ww 1.0091 for
-# 1.0113, eb 1.0048 for 1.0029), so a ratio within ZOOM_SAME of 1 is taken as 1: the carry is
-# then exactly the unscaled one.
-ZOOM_SAME = 0.002
+# placed on each half separately it differed by 0.2% on the only two matches tested (ww 1.0091
+# for 1.0113, eb 1.0048 for 1.0029); those pins fix the ratio only to 0.1-0.14% (jackknife),
+# and it drifts 0.15-0.2% along the pan. A ratio within ZOOM_SAME of 1 is taken as 1: the carry
+# is then exactly the unscaled one.
+ZOOM_SAME = 0.001
 ZOOM_PAIRS = 30  # fewer agreeing keyframe pairs than this do not measure a zoom
 ZOOM_AGREE = 0.005  # most the two directions (fit one half's focal, or the other's) may differ
 ZOOM_MAX = 0.03  # a ratio further from 1 than this is not a loop closure's zoom error
@@ -709,6 +710,7 @@ def carry_pins(src: str, dst: str) -> dict:
     return {
         'pins': {n: [round(float(x), 1), round(float(y), 1)] for n, (x, y) in zip(names, out)},
         'from': src,
+        'carried': True,  # not set by a person: pins set for the half itself win over these
     }
 
 

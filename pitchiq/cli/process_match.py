@@ -1022,7 +1022,16 @@ def pins_saved(tag: str) -> bool:
     """The pins for this half are already on this PC (nothing to send or fetch for it)."""
     from pitchiq.experiments import pincal as PC
 
-    return (PC.here(tag) / 'pins.json').exists()
+    path = PC.here(tag) / 'pins.json'
+    return path.exists() and (registered(tag) or not carried_over(json.loads(path.read_text())))
+
+
+def carried_over(doc) -> bool:
+    """Whether a pins file was carried over by a run, not set by a person. Marked `carried`;
+    files from before the mark name the half they came from in `from` (one word, a tag)."""
+    if not isinstance(doc, dict):
+        return False
+    return bool(doc.get('carried')) or re.fullmatch(r'\w+', str(doc.get('from', ''))) is not None
 
 
 def pin_url(r: Run, tag: str) -> str:
@@ -1233,26 +1242,37 @@ def drop_carried(h1: str, h2: str) -> None:
         path.unlink()
 
 
-def own_pins(r: Run, db) -> bool:
-    """Whether the second half has pins of its own, which always win over carried ones:
-    saved on this PC (anything not carried from the first half), saved on the match, or
-    turned down before (then new ones are waited for, not replaced by carried ones)."""
+def page_pins(r: Run, db, tag: str) -> None:
+    """Pins the coach saved on the match for a half that is still to calibrate, taken where
+    this PC has none of a person's: they win over carried ones."""
     from pitchiq.experiments import pincal as PC
 
-    h1, h2 = r.tags
-    path = PC.here(h2) / 'pins.json'
-    if path.exists() and json.loads(path.read_text()).get('from') != h1:
-        return True
-    if (PC.here(h2) / 'pins_rejected.json').exists():
-        return True
-    if db is None or registered(h2):
-        return False
-    got = PC.read_pins(db, r.a.team, r.a.match, 2)
+    path = PC.here(tag) / 'pins.json'
+    if db is None or registered(tag):
+        return
+    if path.exists() and not carried_over(json.loads(path.read_text())):
+        return
+    got = PC.read_pins(db, r.a.team, r.a.match, int(tag[-1]))
     if not got or not got['pins']:
-        return False
+        return
+    rejected = PC.here(tag) / 'pins_rejected.json'
+    if rejected.exists() and json.loads(rejected.read_text()).get('at') == got['at']:
+        return
     path.write_text(json.dumps(got, indent=1))
-    r.say(f'camera {h2}: {len(got["pins"])} pins from the match (saved {got["at"]})')
-    return True
+    r.say(f'camera {tag}: {len(got["pins"])} pins from the match (saved {got["at"]})')
+
+
+def own_pins(r: Run) -> bool:
+    """Whether the second half has pins of its own, which always win over carried ones:
+    set by a person (on this PC or, through page_pins, on the match), or turned down before
+    (then new ones are waited for, not replaced by carried ones)."""
+    from pitchiq.experiments import pincal as PC
+
+    h2 = r.tags[1]
+    path = PC.here(h2) / 'pins.json'
+    if path.exists() and not carried_over(json.loads(path.read_text())):
+        return True
+    return (PC.here(h2) / 'pins_rejected.json').exists()
 
 
 def pins_fit(r: Run, db, moved: bool) -> bool:
@@ -1268,10 +1288,12 @@ def pins_fit(r: Run, db, moved: bool) -> bool:
         if needs_zoom_pins(transfer(r, h1, h2), h2):
             drop_carried(h1, h2)
             own.append(h2)
+    for t in r.tags:
+        page_pins(r, db, t)
     for t in own:
         wait_for_pins(r, db, t)
     if h2 not in own:
-        if own_pins(r, db):
+        if own_pins(r):
             own.append(h2)
             if (PC.here(h2) / 'pins.json').exists():
                 r.say(f"camera {h2}: it has pins of its own, used instead of {h1}'s")
@@ -1288,7 +1310,15 @@ def pins_fit(r: Run, db, moved: bool) -> bool:
         try:
             fit = PC.fit_pins(t, others_of(r, t, moved), log=lambda s: None)
         except PC.BadPins as e:
-            reject(r, db, t if t in own else h1, str(e))  # carried pins are the first half's
+            bad = t if t in own else h1  # carried pins are the first half's
+            why = str(e)
+            if bad == h2 and not moved:
+                # a bad pin of the first half bends the joint fit too: is it wrong by itself?
+                try:
+                    PC.fit_pins(h1, log=lambda s: None)
+                except PC.BadPins as first:
+                    bad, why = h1, str(first)
+            reject(r, db, bad, why)
             return False
         worst = max(fit['worst'].items(), key=lambda kv: kv[1], default=('none', 0.0))
         r.say(
@@ -1313,7 +1343,7 @@ def reject(r: Run, db, tag: str, why: str) -> None:
         if t != tag and carried.exists() and json.loads(carried.read_text()).get('from') == tag:
             carried.unlink()
     r.say(f'camera {tag}: the pins do not fit ({why}); set aside as pins_rejected.json')
-    if r.a.pins_from and got.get('from'):
+    if r.a.pins_from and carried_over(got):
         raise Stop(
             f'the pins carried from {r.a.pins_from} do not fit {tag}: {why}. '
             'Leave out --pins-from and pin the field.'

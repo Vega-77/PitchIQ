@@ -361,7 +361,8 @@ def test_too_little_overlap_measures_no_zoom_and_carries_nothing(work):
 def test_a_ratio_the_two_directions_disagree_on_is_not_used():
     assert PC.measured_zoom([1.01] * 40, [1.01] * 40)[0] is None
     assert PC.measured_zoom([1.2] * 40, [1 / 1.2] * 40)[0] is None
-    assert PC.measured_zoom([1.0015] * 40, [1 / 1.0015] * 40)[0] == 1.0
+    assert PC.measured_zoom([1.0008] * 40, [1 / 1.0008] * 40)[0] == 1.0
+    assert PC.measured_zoom([1.0015] * 40, [1 / 1.0015] * 40)[0] == 1.0015
 
 
 def half_two(work, tmp_path, monkeypatch, zoom=1.0, **saved):
@@ -419,6 +420,36 @@ def test_a_mis_click_on_the_second_half_s_own_pins_is_its_own(work, tmp_path, mo
     # the same command again waits for new ones: it does not fall back to carried pins
     with pytest.raises(pm.Stop, match='zz2 has no pins yet'):
         pm.pins_fit(r, None, False)
+
+
+def test_a_mis_click_on_the_first_half_is_not_blamed_on_the_second(work, tmp_path, monkeypatch):
+    mine = {'pins': clicks(SOME), 'at': 'two'}
+    r = half_two(work, tmp_path, monkeypatch, pins=mine)
+    bad = {'pins': clicks(SOME, nudge=('right box far', 300.0)), 'at': 'one'}
+    (work / 'zz1' / 'pins.json').write_text(json.dumps(bad))
+    with pytest.raises(pm.Stop, match='pins for zz1 do not fit'):
+        pm.pins_fit(r, None, False)
+    assert zz2_pins(work) == mine
+
+
+@pytest.mark.parametrize('old', [{'from': 'ab2'}, {'from': 'zz1'}, {'carried': True}])
+def test_pins_an_earlier_run_carried_over_give_way_to_the_coach_s(work, tmp_path, monkeypatch, old):
+    r = half_two(work, tmp_path, monkeypatch, pins={'pins': clicks(SOME), **old})
+    r.a.team, r.a.match, r.a.no_publish = 'T', 'M', True
+    assert not pm.pins_saved('zz2')  # so --no-publish still reads the match's pins
+    mine = {'pins': clicks(SOME[:6]), 'at': 'two'}
+    monkeypatch.setattr(PC, 'read_pins', lambda db, t, m, h: mine if h == 2 else None)
+    assert pm.pins_fit(r, object(), False)
+    assert zz2_pins(work) == mine
+
+
+def test_the_coach_s_pins_beat_carried_ones_when_the_camera_moved(work, tmp_path, monkeypatch):
+    r = half_two(work, tmp_path, monkeypatch, pins={'pins': clicks(SOME), 'from': 'ab2'})
+    r.a.team, r.a.match = 'T', 'M'
+    mine = {'pins': clicks(SOME[:6]), 'at': 'two'}
+    monkeypatch.setattr(PC, 'read_pins', lambda db, t, m, h: mine if h == 2 else None)
+    assert pm.pins_fit(r, object(), True)
+    assert zz2_pins(work) == mine
 
 
 def test_a_transfer_from_before_the_zoom_is_measured_again(work, tmp_path, monkeypatch):
