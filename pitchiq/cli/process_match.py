@@ -1497,6 +1497,22 @@ def room_for_retry(r: Run, t: str) -> None:
     preflight.wait_for_room(r.say, preflight.PASS_WAIT_S, need, f'pass {t}', 'its second try')
 
 
+def short_pass(r: Run, t: str) -> tuple:
+    """The arguments that give half t's pass, run in its usual place, fewer detector processes
+    when commit is short (preflight.pass_workers), with one line saying so; () when it is
+    not, and when all the pass has left is its shipped chain."""
+    from pitchiq.balltrack import config
+    from pitchiq.cli import preflight
+
+    if (TRACK / 'half' / t / 'early.done').exists():
+        return ()
+    n, why = preflight.pass_workers(config.HALF_WORKERS)
+    if why is None:
+        return ()
+    r.say(f'pass {t}: {why}')
+    return ('--workers', n)
+
+
 def step_pass(r: Run) -> None:
     """Each half's pass: followed if it started early (start_early), else run now. An early
     pass that failed is retried like any step (it resumes from its marks)."""
@@ -1516,8 +1532,10 @@ def step_pass(r: Run) -> None:
                     rc = 1  # it said nothing wrong but did not finish: try again
             if rc != 0:  # not started early, or failed
                 stamp_pass(t)
+                short = short_pass(r, t) if early is None else ()
                 r.py(
-                    f'pass_{t}', 'pitchiq.balltrack.half', t, lo, hi, fewer=fewer_pass, first=rc,
+                    f'pass_{t}', 'pitchiq.balltrack.half', t, lo, hi, *short,
+                    fewer=fewer_pass, first=rc,
                     wait=lambda again, t=t: room_for_retry(r, t),
                 )  # fmt: skip
             if not passed(t):
@@ -1882,10 +1900,12 @@ def fewer_map(args):
 
 def fewer_pass(args):
     """A pass that ran out of memory tries again with half the detector processes and one
-    ball lane. It resumes from the chunks it finished."""
+    ball lane, and never with more processes than it started with (short_pass may have given
+    it fewer than half already). It resumes from the chunks it finished."""
     from pitchiq.balltrack import config
 
-    return [*args, '--workers', max(1, config.HALF_WORKERS // 2), '--lanes', 1]
+    had = [int(n) for a, n in zip(args, args[1:]) if a == '--workers']
+    return [*args, '--workers', max(1, min([config.HALF_WORKERS // 2, *had])), '--lanes', 1]
 
 
 # ---------------------------------------------------------------- 5. stats

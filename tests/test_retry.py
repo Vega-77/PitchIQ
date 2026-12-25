@@ -117,6 +117,16 @@ def test_a_pass_out_of_memory_runs_fewer_detectors_and_one_lane():
     ]
 
 
+@pytest.mark.parametrize('first, again', [(5, 5), (6, 6), (11, 6)])
+def test_a_short_pass_never_retries_with_more_detectors_than_it_had(first, again, monkeypatch):
+    from pitchiq.balltrack import config
+
+    monkeypatch.setattr(config, 'HALF_WORKERS', 12)
+    a = pm.fewer_pass(('pitchiq.balltrack.half', 'zz1', 0, 9, '--workers', first))
+    # argparse takes the last of a repeated option
+    assert a[-4:] == ['--workers', again, '--lanes', 1]
+
+
 def test_out_of_memory_is_read_from_the_log():
     assert preflight.out_of_memory('OSError: [WinError 1455] The paging file is too small')
     assert preflight.out_of_memory('torch.OutOfMemoryError: CUDA out of memory.')

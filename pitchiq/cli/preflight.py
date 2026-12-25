@@ -206,6 +206,41 @@ PINCAL_COMMIT_GB = 2.2  # the pin calibration, which starts as the pass goes up 
 LEAN_MIN_WORKERS = 5
 
 
+# A pass run in its usual place (not early) takes its PASS_WORKERS detector processes at once,
+# and the classifier and the shipped chain join them later. From the free commit as it was
+# launched to the lowest during it (logs/samples.csv, only the run itself up at the launch):
+# 19.2 and 19.9 GB (eb, timing24/r2), 20.0 (ww2, timing24/ww), 21.26 (ww2, timing25: 21.77 free
+# at the launch, 0.51 at the lowest; 1.5 GB of it was other programs growing). The worst of
+# these plus PASS_KEEP_GB is 22.6: under PASS_ROOM_GB the pass starts with fewer detector
+# processes, WORKER_COMMIT_GB less for each. On a repeat of 25 Dec that is 11 processes, about
+# 1.4 GB left at the lowest and at most about 4 min more for that pass (an estimate, not
+# measured). The 24 Dec run launched its ww2 pass with 23.6.
+PASS_KEEP_GB = 1.3
+PASS_ROOM_GB = 22.6
+
+
+def pass_workers(full: int, free_commit=None) -> tuple[int, str | None]:
+    """(detector processes, why) for a pass in its usual place on the commit free now: `full`
+    and no line when there is room or no reading; else fewer, never under LEAN_MIN_WORKERS
+    (or `full`, if that is fewer). The output does not depend on the number: the detector's
+    anchors are worked out one by one, wherever its processes' stretches are cut."""
+    commit = free_commit() if free_commit else free_commit_gb()
+    if commit is None:
+        return full, None
+    room = PASS_ROOM_GB - max(0, PASS_WORKERS - full) * WORKER_COMMIT_GB
+    fewer = math.ceil((room - commit - 1e-6) / WORKER_COMMIT_GB)
+    if fewer <= 0:
+        return full, None
+    n = max(min(full, LEAN_MIN_WORKERS), min(full, PASS_WORKERS) - fewer)
+    if n >= full:
+        return full, None
+    why = (
+        f'{n} detector processes, not {full}: {commit:.1f} GB of commit free, {room:.1f} GB '
+        f'wanted so that about {PASS_KEEP_GB:.1f} GB stays free'
+    )
+    return n, why
+
+
 def early_lean(full: int, free_commit=None) -> tuple[tuple[int, int] | None, str]:
     """((detector processes beside the panoramas, detector processes after them), why) for a
     lean early pass on the commit free now, at most `full` each; (None, why) when there is not
