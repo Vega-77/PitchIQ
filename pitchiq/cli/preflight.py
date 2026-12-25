@@ -192,7 +192,7 @@ PASS_WAIT_S = 900.0
 # costs a crash, too much only time. (The two stopped attempts that morning, timing24/logs, went
 # down to 0.8 GB free.)
 START_KEEP_GB = 2.5
-# The lean early pass (PIQ_EARLY_LEAN=1, off by default): while the panoramas are made it runs
+# The lean early pass (on unless PIQ_EARLY_LEAN=0): while the panoramas are made it runs
 # fewer detector processes and holds its classifier back; it goes up when they are done. From the
 # same run's procs.csv: PASS_COMMIT_GB was measured with PASS_WORKERS detector processes, each
 # held a median of 0.91 GB, and the classifier (score_candidates) 2.1 GB.

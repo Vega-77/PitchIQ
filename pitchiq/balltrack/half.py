@@ -11,7 +11,7 @@ the shipped chain waits until <file> exists. process_match writes that file once
 coach's pins are in and the camera is accepted, so a half is detected while the coach
 pins (session step 3.12). half/<tag>/early.done says everything else has finished.
 
-With --lean <n> --full <file> (process_match under PIQ_EARLY_LEAN=1) the pass starts
+With --lean <n> --full <file> (process_match, unless PIQ_EARLY_LEAN=0) the pass starts
 with n detector processes and no classifier, and goes up to --workers once <file> exists
 (or --after's file, which is written later): it runs beside the panoramas in less memory.
 
