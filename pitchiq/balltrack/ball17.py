@@ -41,6 +41,7 @@ import argparse
 import contextlib
 import glob
 import os
+import pickle
 import shutil
 import subprocess
 import sys
@@ -338,6 +339,12 @@ class Game:
             )
         self.say('round %d scores -> %s (a %.4f b %.4f)' % (r, out, aa, bb))
 
+    def drop_fit_rows(self):
+        """Remove the shared rows the fits keep between rounds (~1.5 GB).  Also at the start of a run, so
+        a file left by a stopped one, perhaps cut from other inputs, is never read."""
+        for p in glob.glob(os.path.join(self.W, FIT_ROWS % '*') + '*'):
+            os.remove(p)
+
     # 3
     RUNS = (1, 3)  # run A: round-1 scores, run B: round-3 scores
 
@@ -506,8 +513,10 @@ class Game:
             )
         )
         self.caches()
+        self.drop_fit_rows()
         for r in (1, 2, 3):
             self.round(r)
+        self.drop_fit_rows()
         for r in self.RUNS:
             self.replay(r)
         prev, err = None, []
@@ -692,16 +701,43 @@ def _bridge(tag, spec):
     print('BRIDGE DONE', flush=True)
 
 
+FIT_ROWS = 'fit_rows_%s.pkl'  # in the game's work folder, only while go() runs the rounds
+
+
+def _saved(load, path):
+    """load, its result kept in `path` for the next process: read back when the file is there.  A write
+    that fails (disk full) is reported and the run goes on without the file."""
+
+    def read(*args):
+        if os.path.exists(path):
+            with open(path, 'rb') as fh:
+                return pickle.load(fh)
+        out = load(*args)
+        try:
+            with open(path + '.tmp', 'wb') as fh:
+                pickle.dump(out, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(path + '.tmp', path)
+        except OSError as e:
+            print('shared rows not kept for the next round: %s' % e, flush=True)
+            if os.path.exists(path + '.tmp'):
+                os.remove(path + '.tmp')
+        return out
+
+    return read
+
+
 def _fit(game, tags, bt, W, runs, seeds):
     """Seeds of one round: held.fit for this game with W as its folder (run with no ST_/BP_ env).  runs and seeds
-    are comma lists; the shared dev rows are read once for all of them (same rows, so the same models)."""
+    are comma lists.  The shared dev rows are read once for all of them and kept in W (_saved) for the next
+    rounds' fits (same arrays, so the same models; reading them draws no random numbers)."""
     import functools
 
     sys.path.insert(0, SELF)
     import held
 
     for mod, fn in ((held.T1, 'base_data'), (held.T2, 'click_rows'), (held.T2, 'pseudo_rows')):
-        setattr(mod, fn, functools.lru_cache(maxsize=None)(getattr(mod, fn)))
+        load = _saved(getattr(mod, fn), os.path.join(W, FIT_ROWS % fn))
+        setattr(mod, fn, functools.lru_cache(maxsize=None)(load))
     held.HO = W
     held.hpieces = lambda g: [
         os.path.basename(p)[:-4]
