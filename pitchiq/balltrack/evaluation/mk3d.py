@@ -116,7 +116,8 @@ def chain(ver, tag, variants):
                 tag,
                 str(min(8, int(os.environ.get('FS_WORKERS', '8')))),
             )
-            run(d, ver, log, 'flight_chain', tag)
+            # the same output whatever the count; FS_WORKERS is the step's limit, as above
+            run(d, ver, log, 'flight_chain', tag, os.environ.get('FS_WORKERS', '16'))
             run(d, ver, log, 'smooth_ball', tag, env=dict(VS_B3='%s_ball3d2.npz' % tag))
             run(
                 d,

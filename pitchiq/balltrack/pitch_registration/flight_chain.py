@@ -10,11 +10,20 @@ gates   the pre-label limits (fit error 3 px, apex 0.08 CH, roll 2.5x / 4 px)
         lose some speed but not turn or speed up much
 4 cap   horizontal speed above VMAX is penalised
 
-  python -m pitchiq.balltrack.pitch_registration.flight_chain [tag] -> <tag>_chains2.npy, <tag>_ball3d2.npz
+  python -m pitchiq.balltrack.pitch_registration.flight_chain [tag] [processes]
+  -> <tag>_chains2.npy, <tag>_ball3d2.npz
+
+The chains are fitted independently: each reads only its own flights and the half's
+track, which no fit changes, and within a chain the fits of one greedy round read only
+the round's starting nodes. So the fits can be spread over processes with the same
+output, and are when `processes` is over 1 and the free commit allows it (fit_all).
 """
 
+import concurrent.futures as futures
 import os
 import sys
+import types
+from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -22,6 +31,7 @@ from scipy.optimize import least_squares
 from . import flight_model
 from . import drag_flight
 from . import drag_roll
+from .. import watched
 
 tag = sys.argv[1] if len(sys.argv) > 1 else 'vid1'
 HERE = flight_model.HERE
@@ -34,6 +44,11 @@ BOUNCE_KEEP = (0.5, 1.1)  # outgoing / incoming horizontal speed at a bounce
 BOUNCE_TURN = np.radians(30)
 EXT = 1.5
 LOST = 6  # frames unseen beyond an end: the ball is lost there
+# Commit per fitting process (numpy and scipy on one BLAS thread, and the half's track) and
+# what the pool adds to its parent, GB. See preflight.pool_procs.
+WORKER_GB = 0.15
+BASE_GB = 0.3
+ONE_BLAS = dict(OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1')
 
 
 # Gravity is read as flight_model.G at each use, never copied here: Track() sets it per
@@ -64,7 +79,12 @@ def seg_pos(P0, P1, T, k, s):
     f = E(k, s) / E(k, T)
     vz = (P1[2] - P0[2] + flight_model.G * T / k) / E(k, T) - flight_model.G / k
     z = P0[2] + (vz + flight_model.G / k) * E(k, s) - flight_model.G * s / k
-    return np.c_[P0[0] + (P1[0] - P0[0]) * f, P0[1] + (P1[1] - P0[1]) * f, z]
+    # filled by column, not np.c_ (several times slower, and called about 3M times a half)
+    out = np.empty((len(z), 3))
+    out[:, 0] = P0[0] + (P1[0] - P0[0]) * f
+    out[:, 1] = P0[1] + (P1[1] - P0[1]) * f
+    out[:, 2] = z
+    return out
 
 
 def seg_vel(P0, P1, T, k, s):
@@ -72,9 +92,14 @@ def seg_vel(P0, P1, T, k, s):
     k = max(k, 1e-4)
     e = np.exp(-k * s)
     vz = (P1[2] - P0[2] + flight_model.G * T / k) / E(k, T) - flight_model.G / k
-    return np.r_[
-        (P1[:2] - P0[:2]) / E(k, T) * e, (vz + flight_model.G / k) * e - flight_model.G / k
-    ]
+    Ek = E(k, T)
+    return np.array(
+        [
+            (P1[0] - P0[0]) / Ek * e,
+            (P1[1] - P0[1]) / Ek * e,
+            (vz + flight_model.G / k) * e - flight_model.G / k,
+        ]
+    )
 
 
 def unpack(x, m):
@@ -144,19 +169,23 @@ def sb_per_ch(tr):
     return np.linalg.norm(d[1] - d[0]) / 0.01
 
 
+def passes_gates(S, C):
+    """Which scan rows (of S, columns C) pass the pre-label limits on error, apex and roll."""
+    e = S[:, C['d_trim']]
+    return (
+        (e <= GATE['err'])
+        & (S[:, C['d_apex']] >= apex_gate())
+        & (S[:, C['r_trim']] >= np.maximum(GATE['roll_ratio'] * e, GATE['roll_min']))
+    )
+
+
 def select_flights(S, C, onpitch):
     """Scan rows (of S, columns C) that pass the pre-label gates, then the heaviest set of
     them that do not overlap in time (weight: tracked frames less half the trimmed error).
     Returns their row indices in time order.
     """
     e = S[:, C['d_trim']]
-    ok = (
-        (e <= GATE['err'])
-        & (S[:, C['d_apex']] >= apex_gate())
-        & (S[:, C['r_trim']] >= np.maximum(GATE['roll_ratio'] * e, GATE['roll_min']))
-        & onpitch
-    )
-    idx = np.where(ok)[0]
+    idx = np.where(passes_gates(S, C) & onpitch)[0]
     a = S[idx, C['a']]
     b = S[idx, C['b']]
     w = S[idx, C['n']] - 0.5 * e[idx]
@@ -175,6 +204,24 @@ def select_flights(S, C, onpitch):
             ch.append(idx[j - 1])
             j = p[j - 1]
     return ch[::-1]
+
+
+def on_pitch(tr, S, C, TH):
+    """Which scan rows take off and land on (or within 10 SB units of) the pitch. Only rows
+    that can pass the other gates are worked out, the rest read False: select_flights
+    drops them whatever they read here, and most rows of a half are such rows.
+    """
+    onp = np.zeros(len(S), bool)
+    idx = np.where(passes_gates(S, C))[0]
+    if not len(idx):
+        return onp
+    ends = []
+    for at in (lambda th: th[4], lambda th: th[4] + th[5]):
+        P = np.array([drag_flight.drag(TH[i], np.array([at(TH[i])]))[0, :2] for i in idx])
+        sb = tr.to_sb(P)
+        ends.append((sb[:, 0] > -10) & (sb[:, 0] < 130) & (sb[:, 1] > -10) & (sb[:, 1] < 90))
+    onp[idx] = ends[0] & ends[1]
+    return onp
 
 
 def bend_px(tr, P, frame):
@@ -281,7 +328,7 @@ class Chain:
                     5 * max(0, ang - BOUNCE_TURN),
                 ]
             )
-        return np.r_[r, np.concatenate([np.ravel(e) for e in extra])]
+        return np.concatenate((r, np.concatenate([np.ravel(e) for e in extra])))
 
     def fit(self, free):
         """Least-squares fit of the chain with the nodes in `free` allowed off the ground (z up
@@ -302,6 +349,7 @@ class Chain:
         ]
         best = None
         starts = [0.0, 0.15, 0.4]
+        tried = []
         for dz in starts:
             nn = self.n_init.copy()
             for q in range(m + 1):
@@ -315,6 +363,11 @@ class Chain:
                 lo + 1e-12,
                 np.maximum(hi - 1e-12, lo + 2e-12),
             )
+            # with every node on the ground the three starts are one start: fitting it again
+            # gives the same result, which could never replace itself as the best
+            if any(np.array_equal(x0, x) for x in tried):
+                continue
+            tried.append(x0)
             try:
                 s = least_squares(
                     lambda x: self.residuals(x, free),
@@ -346,19 +399,21 @@ class Chain:
         ]
 
 
-def fit_chain(tr, flights, vmax):
+def fit_chain(tr, flights, vmax, fits=None):
     """Greedy: all nodes on the ground; lift one node at a time while BIC improves
-    and the lifted node shows RISE_MIN px of height."""
+    and the lifted node shows RISE_MIN px of height. `fits(sets of free nodes)` gives
+    Chain.fit of each, in order (default: here, one after the other).
+    """
     c = Chain(tr, flights, vmax)
+    fits = fits or (lambda frees: [c.fit(f) for f in frees])
     free = np.zeros(c.m + 1, bool)
-    best = c.fit(free)
+    best = fits([free])[0]
     n = 2 * len(c.idx)
     while True:
         cand = None
-        for q in np.where(~free & c.open)[0]:
-            f2 = free.copy()
-            f2[q] = True
-            s = c.fit(f2)
+        nodes = np.where(~free & c.open)[0]
+        lifted = [free | (np.arange(c.m + 1) == q) for q in nodes]
+        for q, s in zip(nodes, fits(lifted)):
             if s is None:
                 continue
             gain = 2 * (best.cost - s.cost)  # soft_l1 "chi-square" drop
@@ -371,6 +426,83 @@ def fit_chain(tr, flights, vmax):
         free[cand[0]] = True
         best = cand[1]
     return c, best, free
+
+
+_WORK = {}  # in a fitting process: the track, the chains and the speed cap (_load)
+
+
+def _load(tr, chains, vmax, r_ch):
+    """A fitting process's start: the camera's units, which Track() set in the parent."""
+    flight_model.set_camera(r_ch)
+    _WORK.update(tr=tr, chains=chains, vmax=vmax)
+
+
+def _fit(i, free):
+    """Chain.fit of chain i with the nodes in `free` off the ground, in a fitting process."""
+    s = Chain(_WORK['tr'], _WORK['chains'][i], _WORK['vmax']).fit(free)
+    return None if s is None else types.SimpleNamespace(x=s.x, cost=s.cost)
+
+
+def processes(want, free_commit=None):
+    """How many fitting processes to start: `want` at most, fewer when the commit free is
+    short, 1 (no pool) when there is not room for two. One line says why.
+    """
+    if want <= 1:
+        return 1
+    from pitchiq.cli import preflight
+
+    n, why = preflight.pool_procs(want, WORKER_GB, base_gb=BASE_GB, free_commit=free_commit)
+    print('flight chain: %d processes (at most %d): %s' % (n, want, why), flush=True)
+    return n
+
+
+def fit_all(tr, chains, vmax, procs):
+    """fit_chain of each of `chains`, in their order, on up to `procs` processes.
+
+    The greedy search of a chain runs in a thread here and sends each fit of a round to the
+    pool; the chains with most frames and flights start first, as the longest one bounds
+    the whole. The first error ends the pool and is raised: a lost worker as
+    watched.WorkerDied's line, never a wait.
+    """
+    if procs <= 1 or not chains:
+        return [fit_chain(tr, cf, vmax) for cf in chains]
+    order = sorted(
+        range(len(chains)),
+        key=lambda i: -(len(chains[i]) ** 2) * (chains[i][-1]['b'] - chains[i][0]['a']),
+    )
+    out = [None] * len(chains)
+    died = 'STOPPED: %s; the next try redoes this step' % watched.DIED
+    old = {k: os.environ.get(k) for k in ONE_BLAS}
+    os.environ.update(ONE_BLAS)  # read by the processes as they load numpy and scipy
+    pool = threads = None
+    try:
+        pool = watched.new(procs, _load, (tr, chains, vmax, flight_model.R_CH), 'spawn')
+        threads = futures.ThreadPoolExecutor(procs)
+
+        def one(i):
+            def fits(frees):
+                return [t.result() for t in [pool.submit(_fit, i, f) for f in frees]]
+
+            return fit_chain(tr, chains[i], vmax, fits)
+
+        tasks = {threads.submit(one, i): i for i in order}
+        for t in futures.as_completed(tasks):
+            out[tasks[t]] = t.result()
+    except BrokenProcessPool:
+        raise SystemExit(died) from None
+    finally:
+        if threads is not None:
+            threads.shutdown(wait=False, cancel_futures=True)
+        if pool is not None:
+            watched.end(pool)  # busy or not: a thread still waiting on it gets an error
+        if threads is not None:
+            threads.shutdown(wait=True)
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return out
 
 
 def main():
@@ -387,21 +519,7 @@ def main():
     S, C = Z['S'], {c: i for i, c in enumerate(Z['cols'].tolist())}
     S = S[np.isfinite(S[:, C['d_rms']])]
     TH = S[:, [C[c] for c in 'u0 v0 vu vv tau Tf k'.split()]]
-    P0 = np.array([drag_flight.drag(th, np.array([th[4]]))[0, :2] for th in TH]).reshape(
-        -1, 2
-    )  # (0, 2): no window fitted
-    P1 = np.array([drag_flight.drag(th, np.array([th[4] + th[5]]))[0, :2] for th in TH]).reshape(
-        -1, 2
-    )
-    sb0, sb1 = tr.to_sb(P0), tr.to_sb(P1)
-    onp = np.all(
-        [
-            (sb[:, 0] > -10) & (sb[:, 0] < 130) & (sb[:, 1] > -10) & (sb[:, 1] < 90)
-            for sb in (sb0, sb1)
-        ],
-        0,
-    )
-    rows = select_flights(S, C, onp)
+    rows = select_flights(S, C, on_pitch(tr, S, C, TH))
     fl = [
         dict(a=int(S[r, C['a']]), b=int(S[r, C['b']]), th=TH[r], err=S[r, C['d_trim']])
         for r in rows
@@ -423,8 +541,9 @@ def main():
         else:
             chains.append([f])
     out = []
-    for cf in chains:
-        c, s, free = fit_chain(tr, cf, vmax)
+    want = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    fitted = fit_all(tr, chains, vmax, processes(min(want, len(chains))))
+    for cf, (c, s, free) in zip(chains, fitted):
         x = s.x
         nodes, ts, ks = unpack(x, c.m)
         e = np.hypot(*(tr.project(c.idx, chain_eval(tr, x, c.m, c.idx)) - c.obs).T)

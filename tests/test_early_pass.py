@@ -264,10 +264,34 @@ def test_a_pass_not_started_early_runs_in_its_usual_place(run, done, monkeypatch
 
     run.launch = launch
     pm.step_pass(run)
-    assert tries == [  # as with --no-early: in turn, and no --after
-        ('pass_zz1', ('pitchiq.balltrack.half', 'zz1', 0, 99)),
-        ('pass_zz2', ('pitchiq.balltrack.half', 'zz2', 100, 199)),
+    assert tries == [  # as with --no-early: in turn, no --after; 8 GB free is short
+        ('pass_zz1', ('pitchiq.balltrack.half', 'zz1', 0, 99, '--workers', 5)),
+        ('pass_zz2', ('pitchiq.balltrack.half', 'zz2', 100, 199, '--workers', 5)),
     ]
+    assert 'pass zz1: 5 detector processes, not 12: 8.0 GB of commit free' in run_log(run)
+
+
+@pytest.mark.parametrize('left', ['room', 'only the shipped chain'])
+def test_a_pass_with_room_or_only_its_chain_left_is_launched_as_before(
+    run, done, monkeypatch, left
+):
+    if left != 'room':
+        monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 8.0)
+        for t in run.tags:
+            (pm.TRACK / 'half' / t).mkdir(parents=True)
+            (pm.TRACK / 'half' / t / 'early.done').touch()
+    tries = []
+
+    def launch(name, args):
+        tries.append(tuple(args))
+        done.add(name[-3:])
+        return 0
+
+    run.launch = launch
+    pm.step_pass(run)
+    assert [a[-1] for a in tries] == [99, 199]
+    log = run.out / 'run.log'
+    assert not log.exists() or 'detector processes, not' not in run_log(run)
 
 
 # ---------------------------------------------------------------- go files
