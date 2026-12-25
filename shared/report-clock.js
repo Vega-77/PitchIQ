@@ -3,8 +3,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num } from './report-format.js?v=190';
-import { reportHalves } from './report-halves.js?v=190';
+import { num } from './report-format.js?v=191';
+import { reportHalves } from './report-halves.js?v=191';
 
 // ------------------------------------------------- who was on, and when
 //

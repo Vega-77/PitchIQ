@@ -185,7 +185,8 @@ class TestAWrappingLabelIsAName:
         assert not [c for c in ALL if 'label-for' in c[4]]
         wrapped = [c for c in ALL if 'label-wrap' in c[4]]
         # Twenty since the calibrate page's six: two radios, two files, two sizes.
-        assert len(wrapped) == 20, len(wrapped)
+        # Twenty-one with the box that asks for the opponent's name before deleting.
+        assert len(wrapped) == 21, len(wrapped)
         assert not [c for c in wrapped if set(c[4]) - {'label-wrap'}]
 
     def test_no_label_on_the_site_is_empty(self):
@@ -291,4 +292,5 @@ class TestTheScanReportsSomething:
         # page got a coach sign-in for pinning a match (2026-11-09). A hundred and
         # sixty with the match viewer's two buttons, and a fourth title on its
         # hidden file input, which its button opens (2026-11-22).
-        assert counted == {'text': 160, 'title': 4, 'label-wrap': 20}, counted
+        # A hundred and sixty-three with deleting a match: its button, Cancel and Delete.
+        assert counted == {'text': 163, 'title': 4, 'label-wrap': 21}, counted

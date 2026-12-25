@@ -405,6 +405,20 @@ class Element {
         return this.dispatchEvent(new FakeEvent('click', { bubbles: true }));
     }
 
+    // `<dialog>`: the open attribute, the `close` event, and focus going back to
+    // what had it. No top layer and no inert background; that is a browser's job.
+    showModal() {
+        this._from = this.ownerDocument.activeElement;
+        this.setAttribute('open', '');
+    }
+
+    close() {
+        if (!this.hasAttribute('open')) return;
+        this.removeAttribute('open');
+        this._from?.focus();
+        this.dispatchEvent(new FakeEvent('close'));
+    }
+
     focus() { this.ownerDocument.activeElement = this; }
 
     blur() {
@@ -646,6 +660,7 @@ function parseSimple(part) {
             }
         } else if (token.startsWith(':')) {
             if (token === ':last-child') test.lastChild = true;
+            else if (token === ':checked') test.checked = true;
             // Any other pseudo-class matches nothing rather than everything: a
             // shim that silently ignored `:hover` would report a selector as
             // matching rows it could never reach in a browser.
@@ -665,6 +680,7 @@ function matchesSimple(el, test) {
         if (value !== null && el.getAttribute(name) !== value) return false;
     }
     if (test.lastChild && el.parentElement?.lastElementChild !== el) return false;
+    if (test.checked && !el.checked && !el.hasAttribute('checked')) return false;
     return true;
 }
 

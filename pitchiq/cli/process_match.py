@@ -111,8 +111,20 @@ from pitchiq import fast_cores
 from pitchiq.map_table import look_join_on, stats_map_path
 from pitchiq.metrics import top_full_window_on
 from pitchiq.people import SWITCH
-from pitchiq.publish_to_firestore import NAMES_REFUSED_RC, NO_REPORT_MARK, UNREAD_MARK
-from pitchiq.run_progress import Progress, pass_fraction, read_requests, step_of
+from pitchiq.publish_to_firestore import (
+    MATCH_DELETED_RC,
+    NAMES_REFUSED_RC,
+    NO_REPORT_MARK,
+    UNREAD_MARK,
+)
+from pitchiq.run_progress import (
+    MatchDeleted,
+    Progress,
+    match_gone,
+    pass_fraction,
+    read_requests,
+    step_of,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 DATA = REPO.parent / 'PitchIQ-data'
@@ -184,6 +196,10 @@ class Stop(Exception):
 
 
 FAILED_TWICE = 'A step failed twice on the processing computer.'
+MATCH_DELETED = (
+    'the match was deleted on the site, so nothing more is sent to it. The results on this PC '
+    'are kept.'
+)
 NAMES_REFUSED = (
     'A coach has already named players on this match, and this report would put those names '
     'on the wrong players, so nothing was published or changed. To go on, ask whoever runs the '
@@ -1203,7 +1219,10 @@ def offer(r: Run, db, tag: str) -> None:
         return
     sent = r.out / f'pano_sent_{tag}.json'
     if not sent.exists():
-        PC.upload_pano(db, r.a.team, r.a.match, int(tag[-1]), tag)
+        try:
+            PC.upload_pano(db, r.a.team, r.a.match, int(tag[-1]), tag)
+        except MatchDeleted:
+            raise Stop(MATCH_DELETED) from None
         sent.write_text(json.dumps({'at': time.ctime()}))
     r.say(f'camera {tag}: the panorama is on the match; the coach pins it at {pin_url(r, tag)}')
 
@@ -1223,6 +1242,8 @@ def wait_for_pins(r: Run, db, tag: str) -> None:
             path.write_text(json.dumps(got, indent=1))
             r.say(f'camera {tag}: {len(got["pins"])} pins from the match (saved {got["at"]})')
             return
+        if db is not None and match_gone(db, r.a.team, r.a.match):  # nobody is left to pin it
+            raise Stop(MATCH_DELETED)
         if r.a.no_wait or db is None:
             where = pin_url(r, tag) if db is not None else str(path)
             raise Stop(f'{tag} has no pins yet ({where}). Run the same command once they are in.')
@@ -2171,7 +2192,7 @@ def step_publish(r: Run) -> None:
         r.a.team,
         '--match',
         r.a.match,
-        no_retry={NAMES_REFUSED_RC: names_card},
+        no_retry={NAMES_REFUSED_RC: names_card, MATCH_DELETED_RC: MATCH_DELETED},
         card=unread_card,
     )
     r.say(f'published {full.name} to match {r.a.match}')
@@ -2208,7 +2229,10 @@ def publish_viewer(r: Run, full: Path) -> None:
             ('pitchiq', 'publish_viewer', view, '--team', r.a.team, '--match', r.a.match),
         ),
     ):
-        if r.py(name, *args, check=False):
+        rc = r.py(name, *args, check=False)
+        if rc == MATCH_DELETED_RC:
+            raise Stop(MATCH_DELETED)
+        if rc:
             text = (
                 f'{name} failed; the stats are published without the match viewer. '
                 f'See {r.logs / (name + ".log")}'

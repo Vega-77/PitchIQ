@@ -228,6 +228,8 @@ class TestLiteralColoursAreVisible:
             # The dark stage the calibrate page's picture sits on: no text,
             # only the picture and the buttons, which bring their own ground.
             ('calibrate/calibrate.css', '.cal-stage', '#10150f'),
+            # The veil behind the delete-a-match dialog, the tagging sheets' own.
+            ('coach/coach.css', '.confirm-dialog::backdrop', 'rgba(11, 13, 18, .72)'),
             ('live-tagging/tagging.css', '.overlay', 'rgba(11, 13, 18, .72)'),
             ('shared/app.css', '.list-item', '#fff'),
             ('shared/app.css', '.video-frame', '#000'),

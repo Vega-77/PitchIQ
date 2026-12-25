@@ -20,11 +20,14 @@ from pathlib import Path
 
 from pitchiq.cli.publish_report import DryRunClient, describe_writes
 from pitchiq.publish_to_firestore import (
+    DELETED_NOTE,
+    MATCH_DELETED_RC,
     NAMES_REFUSED_RC,
     NamesRefused,
     PublishError,
     publish_viewer,
 )
+from pitchiq.run_progress import MatchDeleted
 
 
 def load_view(folder: Path) -> tuple[dict, list[dict]]:
@@ -80,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
         written = publish_viewer(
             index, chunks, team_id=args.team, match_id=args.match, key_path=args.key, client=client
         )
+    except MatchDeleted:
+        print(DELETED_NOTE, file=sys.stderr)
+        return MATCH_DELETED_RC
     except NamesRefused as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return NAMES_REFUSED_RC

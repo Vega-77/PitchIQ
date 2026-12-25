@@ -49,6 +49,7 @@ import numpy as np
 from pitchiq import autocal as A
 from pitchiq import pins as P
 from pitchiq.experiments import autocal_run as AR
+from pitchiq.run_progress import MatchDeleted, match_gone
 
 REPO = Path(__file__).resolve().parents[2]
 WORK = Path(os.environ.get('PIQ_PINCAL', REPO.parent / 'PitchIQ-data' / 'pincal'))
@@ -953,8 +954,17 @@ def upload_pano(client, team: str, match: str, half: int, tag: str, needed: bool
 
     head, parts = pano_parts(tag)
     col = _match_ref(client, team, match).collection('cvPano')
+
+    def still_there():
+        if match_gone(client, team, match):
+            for i in range(len(parts)):  # what this call may have sent
+                col.document(f'h{half}_{i}').delete()
+            raise MatchDeleted('the match was deleted on the site')
+
+    still_there()
     for i, data in enumerate(parts):
         col.document(f'h{half}_{i}').set({'data': data})
+    still_there()
     col.document(f'h{half}').set(
         head | {'half': half, 'needed': needed, 'problem': '', 'at': firestore.SERVER_TIMESTAMP}
     )
@@ -962,9 +972,13 @@ def upload_pano(client, team: str, match: str, half: int, tag: str, needed: bool
 
 def mark_problem(client, team: str, match: str, half: int, text: str) -> None:
     """Tell the pin page what was wrong with the pins it saved."""
-    _match_ref(client, team, match).collection('cvPano').document(f'h{half}').update(
-        {'problem': text}
-    )
+    try:
+        _match_ref(client, team, match).collection('cvPano').document(f'h{half}').update(
+            {'problem': text}
+        )
+    except Exception:
+        if not match_gone(client, team, match):  # a deleted match has no pin page to tell
+            raise
 
 
 def read_pins(client, team: str, match: str, half: int) -> dict | None:

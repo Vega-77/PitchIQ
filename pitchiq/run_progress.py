@@ -77,11 +77,30 @@ def pass_fraction(log: Path) -> float | None:
     return min(0.99, 0.15 * dets + 0.15 * feats + 0.7 * min(1.0, shipped / n))
 
 
+class MatchDeleted(RuntimeError):
+    """The match was deleted on the site: nothing more may be written under it."""
+
+
+def match_gone(client, team: str, match: str) -> bool:
+    """True only when the site answers that the match document is not there.
+
+    This computer's key passes the site's rules, so a write under a deleted match would bring
+    records back that no page can reach: every writer asks this first. A site that cannot be
+    read is not a deleted match; the write then goes on (or fails) as it always did."""
+    try:
+        ref = client.collection('teams').document(team).collection('matches').document(match)
+        return ref.get().exists is False
+    except Exception:
+        return False
+
+
 class Progress:
     """The run's progress on the match, or nothing at all without a site."""
 
     def __init__(self, client, team: str | None, match: str | None, clock=time.time):
         self.ref = None
+        self.site = (client, team, match)
+        self.gone = False  # the match was deleted on the site
         if client is not None and team and match:
             self.ref = (
                 (client.collection('teams').document(team).collection('matches').document(match))
@@ -178,7 +197,13 @@ class Progress:
         }
 
     def write(self, force: bool = False) -> None:
-        if self.ref is None or (not force and self.clock() - self.wrote < WRITE_EVERY_S):
+        if self.ref is None or self.gone:
+            return
+        if not force and self.clock() - self.wrote < WRITE_EVERY_S:
+            return
+        if match_gone(*self.site):
+            self.gone = True
+            print('(the match was deleted on the site: no more progress is written)', flush=True)
             return
         try:
             self.ref.set(self.doc() | {'updatedAt': server_time()})

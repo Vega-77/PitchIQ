@@ -78,6 +78,31 @@ export function acceptWrites() { refusing = null; }
 /** A rejection when the server is refusing, checked before anything lands. */
 const refusal = () => (refusing ? Promise.reject(new Error(refusing)) : null);
 
+let refusingDeletes = null;
+
+/**
+ * Refuse any batch that deletes a path matching `pattern`, whole, with the code
+ * the real server gives a rules refusal. What the live site does to a delete of a
+ * document its rules do not name; a batch lands all or none.
+ */
+export function refuseDeletesOf(pattern, code = 'permission-denied') {
+    refusingDeletes = { pattern, code };
+}
+
+export function acceptDeletes() { refusingDeletes = null; }
+
+let stallingDeletes = null;
+let stalled = [];
+
+/** A batch deleting a path matching `pattern` gets no answer until `answerStalled`. */
+export function stallDeletesOf(pattern) { stallingDeletes = pattern; }
+
+/** The signal comes back: what stalled lands, and its promises resolve, late. */
+export async function answerStalled() {
+    stallingDeletes = null;
+    for (const land of stalled.splice(0)) land();
+}
+
 /** The server's answer to a write, or its silence. */
 const acknowledge = () => (online
     ? Promise.resolve()
@@ -87,8 +112,11 @@ const acknowledge = () => (online
 export function reset() {
     store.clear();
     listeners.clear();
+    stallingDeletes = null;
+    stalled = [];
     online = true;
     refusing = null;
+    refusingDeletes = null;
     unacknowledged.length = 0;
     authState.user = null;
     authState.callbacks.clear();
@@ -298,21 +326,45 @@ export async function getDoc(ref) { return docSnap(ref.path); }
 
 export async function getDocs(ref) { return querySnap(ref); }
 
+/** The real one fails with no signal, where `getDocs` answers from the cache. */
+export async function getDocsFromServer(ref) {
+    if (!online) throw Object.assign(new Error('offline'), { code: 'unavailable' });
+    return querySnap(ref);
+}
+
 export const setLogLevel = () => {};
 
 export function writeBatch() {
     const queued = [];
+    const deleted = [];
     return {
         set(ref, data, options) { queued.push(() => writeDoc(ref, data, options)); return this; },
         update(ref, patch) { queued.push(() => updateDoc(ref, patch)); return this; },
-        delete(ref) { queued.push(() => store.delete(ref.path)); return this; },
+        delete(ref) {
+            deleted.push(ref.path);
+            queued.push(() => store.delete(ref.path));
+            return this;
+        },
         commit() {
+            if (stallingDeletes && deleted.some((path) => stallingDeletes.test(path))) {
+                return new Promise((resolve) => stalled.push(() => {
+                    queued.forEach((apply) => apply());
+                    notify();
+                    resolve();
+                }));
+            }
             // Applied locally in one go and acknowledged as one write, which is
             // what a batch is: it queues offline rather than failing, and that
             // is the reason the tagging tool uses batches and not transactions.
             // Refused, none of it lands - a batch is all or nothing both ways.
             const no = refusal();
             if (no) return no;
+            if (refusingDeletes && deleted.some((p) => refusingDeletes.pattern.test(p))) {
+                return Promise.reject(Object.assign(
+                    new Error('Missing or insufficient permissions.'),
+                    { code: refusingDeletes.code },
+                ));
+            }
             for (const apply of queued) apply();
             notify();
             return acknowledge();
@@ -400,7 +452,8 @@ export const MODULES = {
         'signInWithCredential', 'signOut', 'onAuthStateChanged',
     ],
     'firebase-firestore.js': [
-        'doc', 'collection', 'collectionGroup', 'getDoc', 'getDocs', 'setDoc',
+        'doc', 'collection', 'collectionGroup', 'getDoc', 'getDocs', 'getDocsFromServer',
+        'setDoc',
         'updateDoc', 'deleteDoc', 'onSnapshot', 'query', 'where', 'orderBy',
         'limit', 'writeBatch', 'runTransaction', 'serverTimestamp', 'deleteField',
         'increment', 'arrayUnion', 'initializeFirestore', 'getFirestore',
