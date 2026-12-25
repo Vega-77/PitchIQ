@@ -479,3 +479,75 @@ def test_the_paint_of_the_installed_cameras_is_read_and_logged(tmp_path, monkeyp
     r.say = said.append
     pm.venue(r)
     assert said[-1].startswith('WARNING: paint p90 0.11 m in zz1, 0.43 m in zz2 (3.9x)')
+
+
+# ---- which half a bad pin is laid on (2026-12-24): one bad pin bends the joint fit, so good
+# pins of either half can be over the limit
+
+
+def pinned(work, tag, names, nudge=None, noise=None):
+    pins = clicks(names, nudge=nudge)
+    if noise is not None:
+        pins = {n: [x + noise.normal(0, 5), y + noise.normal(0, 5)] for n, (x, y) in pins.items()}
+    (work / tag / 'pins.json').write_text(json.dumps({'pins': pins}))
+
+
+@pytest.mark.parametrize('bad', ['zz1', 'zz2'])
+@pytest.mark.parametrize('seed', [1, 2, 3])
+def test_one_bad_pin_among_noisy_ones_is_laid_on_its_own_half(work, bad, seed):
+    rng = np.random.default_rng(seed)
+    for tag in ('zz1', 'zz2'):
+        nudge = ('right box far', 150.0) if tag == bad else None
+        pinned(work, tag, SOME, nudge=nudge, noise=rng)
+    got = PC.blame('zz1', 'zz2')
+    assert list(got) == [bad] and 'right box far' in got[bad]
+
+
+def test_four_pins_in_a_half_are_checked_with_the_other(work):
+    pinned(work, 'zz1', SOME)
+    pinned(work, 'zz2', SOME[:4])
+    for tag, other in (('zz1', 'zz2'), ('zz2', 'zz1')):
+        fit = PC.fit_pins(tag, [other], log=lambda s: None)
+        assert max(fit['worst'].values()) < 1.0
+
+
+def test_pins_that_cannot_place_the_camera_say_so(work):
+    line = ['halfway near', 'halfway far', 'centre spot', 'circle near', 'circle far']
+    pinned(work, 'zz1', line)
+    with pytest.raises(PC.BadPins, match='do not fix the camera'):
+        PC.fit_pins('zz1', log=lambda s: None)
+
+
+def removals(monkeypatch, zz1, zz2, fails=True):
+    """blame() with how well the rest fit once each half's most suspect pin is out."""
+
+    def fit(tag, others=(), log=print):
+        if fails:
+            raise PC.BadPins('bad', ('a pin', 90.0))
+
+    left = {'zz1': (zz1, 'pin one', 90.0), 'zz2': (zz2, 'pin two', 80.0)}
+    monkeypatch.setattr(PC, 'fit_pins', fit)
+    monkeypatch.setattr(PC, 'without_each', lambda a, b: left)
+    return PC.blame('zz1', 'zz2')
+
+
+def test_the_half_whose_pin_explains_the_misses_is_named(monkeypatch):
+    assert list(removals(monkeypatch, 0.002, 0.009)) == ['zz1']
+    assert list(removals(monkeypatch, 0.009, 0.002)) == ['zz2']
+    assert removals(monkeypatch, 0.002, 0.009, fails=False) == {}
+
+
+def test_two_equally_good_removals_name_both_halves_and_their_pins(monkeypatch):
+    got = removals(monkeypatch, 0.0090, 0.0100)
+    assert list(got) == ['zz1', 'zz2']
+    assert 'check pin one in the first half and pin two in the second' in got['zz1']
+
+
+def test_when_both_halves_are_named_both_are_set_aside(work, tmp_path, monkeypatch):
+    r = half_two(work, tmp_path, monkeypatch, pins={'pins': clicks(SOME), 'at': 'two'})
+    both = {'zz1': 'check both', 'zz2': 'check both'}
+    with pytest.raises(pm.Stop, match='zz1 and zz2 do not fit: check both'):
+        pm.reject(r, None, 'zz1', both['zz1'], {'zz2': both['zz2']})
+    for tag in both:
+        assert not (work / tag / 'pins.json').exists()
+        assert (work / tag / 'pins_rejected.json').exists()

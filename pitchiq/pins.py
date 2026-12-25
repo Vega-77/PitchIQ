@@ -83,6 +83,8 @@ def init_pose(names, ang, L=12.0, W=7.0):
     p = d @ Rv.T
     p = p[:, :2] / p[:, 2:]
     H, _ = A.cv2.findHomography(g.astype(np.float64), p.astype(np.float64), 0)
+    if H is None:
+        raise ValueError('these pins do not fix the camera')
     h1, h2, h3 = H[:, 0], H[:, 1], H[:, 2]
     s = 2 / (np.linalg.norm(h1) + np.linalg.norm(h2))
     r1, r2, t = h1 * s, h2 * s, h3 * s
@@ -101,6 +103,13 @@ def init_pose(names, ang, L=12.0, W=7.0):
     Xw = np.c_[g, np.zeros(len(g))] - C
     R0 = A._kabsch(Xw / np.linalg.norm(Xw, axis=1, keepdims=True), d)
     return C, R0
+
+
+def _aim(C, L, W, names, ang):
+    """The rotation that best points a camera at C to the clicked landmarks."""
+    lm = landmarks(L, W)
+    X = np.array([[*lm[n], 0.0] for n in names]) - C
+    return A._kabsch(X / np.linalg.norm(X, axis=1, keepdims=True), dirs(ang[:, 0], ang[:, 1]))
 
 
 def solve(names, ang, x0=None, L0=12.0, W0=7.0):
@@ -147,12 +156,22 @@ def solve_joint(sets, L0=None, W0=None, scale=False):
     by 0.9%), which a single half soaks into the pitch size (WW 108.4 vs 110.6 m);
     on WW's 29 pins it took the leave-one-out miss p90 from 19.5 px (halves alone)
     and 24.8 (shared, no scale) to 11.7.
+    A set of under 4 pins (or all in a line) cannot start the solve by itself but still
+    counts in it, as long as one set can.
     Returns C, [R0 per set], L, W, rms (rad), per-set rms, [k per set]."""
-    starts = [solve(n, a) for n, a in sets]
-    C = np.mean([s[0] for s in starts], 0)
-    L0 = L0 or float(np.mean([s[2] for s in starts]))
-    W0 = W0 or float(np.mean([s[3] for s in starts]))
-    Rs = [s[1] for s in starts]
+    starts = []
+    for n, a in sets:
+        try:
+            starts.append(solve(n, a) if len(n) >= 4 else None)
+        except ValueError:
+            starts.append(None)
+    own = [s for s in starts if s is not None]
+    if not own:
+        raise ValueError('these pins do not fix the camera')
+    C = np.mean([s[0] for s in own], 0)
+    L0 = L0 or float(np.mean([s[2] for s in own]))
+    W0 = W0 or float(np.mean([s[3] for s in own]))
+    Rs = [_aim(C, L0, W0, n, a) if s is None else s[1] for s, (n, a) in zip(starts, sets)]
     m = len(sets)
 
     def unpack(x):

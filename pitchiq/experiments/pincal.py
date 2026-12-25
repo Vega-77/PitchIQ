@@ -80,6 +80,8 @@ GATE_SHARE, GATE_P90, GATE_RMS = 0.7, 1.0, 3.0
 # for 1.0113, eb 1.0048 for 1.0029); those pins fix the ratio only to 0.1-0.14% (jackknife),
 # and it drifts 0.15-0.2% along the pan. A ratio within ZOOM_SAME of 1 is taken as 1: the carry
 # is then exactly the unscaled one.
+# The measurement is good to 0.1-0.2%, and a real difference that isn't applied costs as much
+# as a wrong one that is: hence the limit at the low end.
 ZOOM_SAME = 0.001
 ZOOM_PAIRS = 30  # fewer agreeing keyframe pairs than this do not measure a zoom
 ZOOM_AGREE = 0.005  # most the two directions (fit one half's focal, or the other's) may differ
@@ -88,6 +90,9 @@ ZOOM_MAX = 0.03  # a ratio further from 1 than this is not a loop closure's zoom
 MIN_PINS = 4
 # a pin the others miss by more than this is a mis-click (Woodbridge's worst: 21 px)
 BAD_PIN_PX = 40.0
+# blame(): within this factor the halves are not told apart, so that noise does not settle a
+# near tie. In seeded trials it cost at most 5% of right answers against no margin at all.
+BLAME_MARGIN = 1.25
 
 
 def load(p):
@@ -728,7 +733,12 @@ def pin_angles(tag: str, path: Path | None = None):
 
 
 class BadPins(SystemExit):
-    """Too few pins, or one the others disagree with: the coach should look again."""
+    """Too few pins, or one the others disagree with: the coach should look again.
+    `worst` is (name, px) of the pin the others disagree with most, if it is that."""
+
+    def __init__(self, why: str, worst: tuple[str, float] | None = None):
+        super().__init__(why)
+        self.worst = worst
 
 
 def fit_pins(tag: str, others: list[str] = (), log=print) -> dict:
@@ -738,11 +748,18 @@ def fit_pins(tag: str, others: list[str] = (), log=print) -> dict:
     log('%d pins: %s' % (len(names), ', '.join(names)))
     if len(names) < MIN_PINS:
         raise BadPins(f'{tag}: {len(names)} pins; at least {MIN_PINS} are needed')
-    C, R0, L, W, rms = P.solve(names, ang)
+    unfixed = f'{tag}: these pins do not fix the camera; add more, spread over the pitch'
+    try:
+        C, R0, L, W, rms = P.solve(names, ang)
+    except ValueError:
+        raise BadPins(unfixed) from None
     log('1 pins:    %s; rms %.1f px' % (P.describe(C, L, W), rms * F))
     worst = {}
     if len(names) >= 5:
-        loo = P.leave_one_out(names, ang)
+        try:
+            loo = P.leave_one_out(names, ang)
+        except ValueError:
+            raise BadPins(unfixed) from None
         for n, e in sorted(loo.items(), key=lambda kv: -kv[1]):
             log('   leave-one-out %-22s %6.1f px' % (n, e * F))
         worst = {n: e * F for n, e in loo.items()}
@@ -781,9 +798,60 @@ def fit_pins(tag: str, others: list[str] = (), log=print) -> dict:
     off = sorted((n for n, e in worst.items() if e > BAD_PIN_PX), key=lambda n: -worst[n])
     if off:
         raise BadPins(
-            'the other pins disagree with ' + ', '.join('%s (%.0f px)' % (n, worst[n]) for n in off)
+            'the other pins disagree with '
+            + ', '.join('%s (%.0f px)' % (n, worst[n]) for n in off),
+            (off[0], worst[off[0]]),
         )
     return dict(names=names, pose=(C, R0, L, W), k=k, steps=steps, worst=worst)
+
+
+def without_each(h1: str, h2: str) -> dict[str, tuple[float, str, float]]:
+    """For each half, the pin of it whose removal lets all the others (both halves) fit best:
+    {tag: (their rms in rad, the pin, its miss in px)}."""
+    pins = [pin_angles(t) for t in (h1, h2)]
+    out = {}
+    for h, tag in enumerate((h1, h2)):
+        names, ang, F = pins[h]
+        best = (np.inf, '', 0.0)
+        for j, n in enumerate(names):
+            keep = [i for i in range(len(names)) if i != j]
+            sets = [(a, b) for a, b, _ in pins]
+            sets[h] = ([names[i] for i in keep], ang[keep])
+            C, R, L, W, rms, _, k = P.solve_joint(sets, scale=True)
+            if rms < best[0]:
+                p = P.project(C, R[h], L, W, [n])[0] / k[h]
+                miss = np.hypot((p[0] - ang[j, 0]) * np.cos(ang[j, 1]), p[1] - ang[j, 1])
+                best = (rms, n, float(miss * F))
+        out[tag] = best
+    return out
+
+
+def blame(h1: str, h2: str) -> dict[str, str]:
+    """Which half's pins to turn down when the halves' joint check fails: {tag: why}, empty
+    when both pass. One bad pin bends the whole joint fit, so good pins of either half can be
+    over the limit, and fail when fitted alone too: the half blamed is the one with the pin
+    whose removal lets all the others fit best, and both are named when the other half's best
+    removal does nearly as well (within BLAME_MARGIN)."""
+    failed = {}
+    for t, other in ((h1, h2), (h2, h1)):
+        try:
+            fit_pins(t, [other], log=lambda s: None)
+        except BadPins as e:
+            if e.worst is None:
+                return {t: str(e)}  # too few pins: nothing to compare
+            failed[t] = e.worst
+    if not failed:
+        return {}
+    left = without_each(h1, h2)
+    low, high = sorted((h1, h2), key=lambda t: left[t][0])
+    if left[high][0] >= BLAME_MARGIN * left[low][0]:
+        return {low: 'the other pins disagree with %s (%.0f px)' % left[low][1:]}
+    why = (
+        'the pins of the two halves disagree and it cannot be told which is wrong: check '
+        f'{left[h1][1]} in the first half and {left[h2][1]} in the second, then save both '
+        'halves again'
+    )
+    return {h1: why, h2: why}
 
 
 def calibrate(tag: str, others: list[str] = (), out_dir: Path | None = None, log=print) -> dict:

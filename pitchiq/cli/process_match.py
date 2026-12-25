@@ -1310,15 +1310,13 @@ def pins_fit(r: Run, db, moved: bool) -> bool:
         try:
             fit = PC.fit_pins(t, others_of(r, t, moved), log=lambda s: None)
         except PC.BadPins as e:
-            bad = t if t in own else h1  # carried pins are the first half's
-            why = str(e)
-            if bad == h2 and not moved:
-                # a bad pin of the first half bends the joint fit too: is it wrong by itself?
-                try:
-                    PC.fit_pins(h1, log=lambda s: None)
-                except PC.BadPins as first:
-                    bad, why = h1, str(first)
-            reject(r, db, bad, why)
+            if h2 in own and not moved:
+                # a bad pin of either half bends the joint fit: compare the two
+                bad = PC.blame(h1, h2) or {t: str(e)}
+            else:
+                bad = {t if t in own else h1: str(e)}  # carried pins are the first half's
+            first, *rest = bad.items()
+            reject(r, db, *first, dict(rest))
             return False
         worst = max(fit['worst'].items(), key=lambda kv: kv[1], default=('none', 0.0))
         r.say(
@@ -1328,34 +1326,44 @@ def pins_fit(r: Run, db, moved: bool) -> bool:
     return True
 
 
-def reject(r: Run, db, tag: str, why: str) -> None:
-    """Pins the solve cannot trust: set aside and the coach told why. Stops the run
-    when nobody is there to fix them (--no-wait, or no site), and when they were carried
-    from another game (--pins-from): the coach never placed them."""
+def reject(r: Run, db, tag: str, why: str, also: dict[str, str] | None = None) -> None:
+    """Pins the solve cannot trust: set aside and the coach told why, for `tag` and any
+    other half in `also` ({tag: why}). Stops the run when nobody is there to fix them
+    (--no-wait, or no site), and when they were carried from another game (--pins-from):
+    the coach never placed them."""
     from pitchiq.experiments import pincal as PC
 
-    bad = PC.here(tag) / 'pins_rejected.json'
-    (PC.here(tag) / 'pins.json').replace(bad)
-    got = json.loads(bad.read_text())
-    bad.write_text(json.dumps(got | {'why': why}, indent=1))
+    bad = {tag: why, **(also or {})}
+    carried_in = []
+    for t, text in bad.items():
+        path = PC.here(t) / 'pins_rejected.json'
+        (PC.here(t) / 'pins.json').replace(path)
+        got = json.loads(path.read_text())
+        path.write_text(json.dumps(got | {'why': text}, indent=1))
+        if carried_over(got):
+            carried_in.append((t, text))
     for t in r.tags:
         carried = PC.here(t) / 'pins.json'
-        if t != tag and carried.exists() and json.loads(carried.read_text()).get('from') == tag:
+        if carried.exists() and json.loads(carried.read_text()).get('from') in bad:
             carried.unlink()
-    r.say(f'camera {tag}: the pins do not fit ({why}); set aside as pins_rejected.json')
-    if r.a.pins_from and carried_over(got):
+    for t, text in bad.items():
+        r.say(f'camera {t}: the pins do not fit ({text}); set aside as pins_rejected.json')
+    if r.a.pins_from and carried_in:
+        t, text = carried_in[0]
         raise Stop(
-            f'the pins carried from {r.a.pins_from} do not fit {tag}: {why}. '
+            f'the pins carried from {r.a.pins_from} do not fit {t}: {text}. '
             'Leave out --pins-from and pin the field.'
         )
     if db is not None:
-        if tag == r.tags[1]:
-            offer(r, db, tag)  # a half pinned from a file may have no panorama on the match yet
-        PC.mark_problem(db, r.a.team, r.a.match, int(tag[-1]), why)
+        for t, text in bad.items():
+            if t == r.tags[1]:
+                offer(r, db, t)  # pinned from a file, it may have no panorama on the match yet
+            PC.mark_problem(db, r.a.team, r.a.match, int(t[-1]), text)
     if db is None or r.a.no_wait:
-        where = pin_url(r, tag) if db is not None else str(PC.here(tag))
+        where = ', '.join(pin_url(r, t) if db is not None else str(PC.here(t)) for t in bad)
+        texts = '; '.join(dict.fromkeys(bad.values()))
         raise Stop(
-            f'the pins for {tag} do not fit: {why} ({where}). '
+            f'the pins for {" and ".join(bad)} do not fit: {texts} ({where}). '
             'Run the same command once they are saved again.'
         )
 
