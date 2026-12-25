@@ -153,10 +153,10 @@ def _colours(idx, batch, boxes):
     return out
 
 
-def _save_atomic(path: Path, **arrays) -> None:
+def _save_atomic(path: Path, compress: bool = True, **arrays) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.part.npz')
-    np.savez_compressed(tmp, **arrays)
+    (np.savez_compressed if compress else np.savez)(tmp, **arrays)
     os.replace(tmp, path)
 
 
@@ -313,7 +313,9 @@ class Extractor:
             with np.load(path) as z:
                 if np.array_equal(z['rows'], rows):
                     return path
-        _save_atomic(path, rows=rows, feat=self._features_for(det, a, b))
+        # stored, as the merged file is (_store_features): deflating a piece held the players'
+        # thread, which the pass waits for. A deflated piece from an earlier run is reused.
+        _save_atomic(path, compress=False, rows=rows, feat=self._features_for(det, a, b))
         return path
 
     def feat_part_from_dets(self, tag: str, a: int, b: int, first_row: int) -> tuple[Path, int]:

@@ -14,19 +14,16 @@ from pitchiq.experiments import player_lab as pl
 CHUNK = 100  # frames a piece
 
 
-class FakeExtractor:
-    def feat_part(self, tag, a, b, rows, det):
-        path = pl._part(tag, 'feat', a, b)
-        if path.exists():
-            with np.load(path) as z:
-                if np.array_equal(z['rows'], rows):
-                    return path
+class FakeExtractor(pl.Extractor):  # the real feat_part, without the video and the detector
+    def __init__(self):
+        pass
+
+    def _features_for(self, det, a, b):
         feat = np.zeros((len(det), 1024), np.float16)
         for k in range(len(det)):  # a pure function of the row's frame and box
             rng = np.random.default_rng(int(det.frame[k]) * 100003 + int(det.box[k][0]))
             feat[k] = rng.standard_normal(1024).astype(np.float16)
-        pl._save_atomic(path, rows=rows, feat=feat)
-        return path
+        return feat
 
 
 def make_dets(path, frames, per_frame, h=1000):
@@ -103,6 +100,38 @@ def test_same_rows_order_and_values_as_the_old_way(lab, monkeypatch):
         'zz1_feat.npz',
     ]
     assert not any((lab / 'out' / 'parts').iterdir())
+
+
+def _kinds(path):
+    with zipfile.ZipFile(path) as zf:
+        return {i.compress_type for i in zf.infolist()}
+
+
+def test_a_resumed_run_takes_deflated_and_stored_pieces(lab, monkeypatch):
+    """A run stopped under the old code left deflated pieces; the rest are made stored."""
+    make_dets(lab / 'out' / 'zz9_dets.npz', frames=450, per_frame=6)
+    want = old_features('zz9')  # leaves all five pieces, stored
+    parts = sorted((lab / 'out' / 'parts').glob('zz9*'))
+    assert len(parts) == 5 and all(_kinds(p) == {zipfile.ZIP_STORED} for p in parts)
+    for p in parts[:2]:  # as the old code wrote them
+        with np.load(p) as z:
+            np.savez_compressed(p, rows=z['rows'], feat=z['feat'])
+        assert _kinds(p) == {zipfile.ZIP_DEFLATED}
+    for p in parts[3:]:  # not reached before the stop
+        p.unlink()
+    made = []
+    real = FakeExtractor._features_for
+
+    def counted(self, det, a, b):
+        made.append(a)
+        return real(self, det, a, b)
+
+    monkeypatch.setattr(FakeExtractor, '_features_for', counted)
+    pl.features('zz9')
+    assert made == [300, 400]  # the three pieces on disk were reused
+    with np.load(pl._paths('zz9')['feat']) as z:
+        assert z['feat'].dtype == np.float16 and z['feat'].shape == want.shape
+        assert z['feat'].tobytes() == want.tobytes()
 
 
 def test_an_old_format_folder_still_loads(lab):
