@@ -181,7 +181,7 @@ def test_when_other_runs_cannot_be_looked_for_nothing_is_written(run, monkeypatc
     assert site.docs == {}
 
 
-def test_the_people_step_tells_the_card_its_own_minutes(run, monkeypatch):
+def test_the_people_step_has_a_step_of_its_own_on_the_card(run, monkeypatch):
     r, site = run
     seen = []
     r.progress = SimpleNamespace(begin=lambda *a: seen.append(a), at=lambda f: None)
@@ -195,8 +195,4 @@ def test_the_people_step_tells_the_card_its_own_minutes(run, monkeypatch):
     r.follow(started('people_zz1'))
     r.follow(started('people_zz2'))
     r.follow(started('map_zz1'))
-    assert seen == [
-        ('map_h1', pm.PEOPLE_STEP_MIN, pm.PEOPLE_STEP_MIN),
-        ('map_h2', pm.PEOPLE_STEP_MIN, 0.0),
-        ('map_h1',),  # a normal run's call is the one it always made
-    ]
+    assert seen == [('people_h1',), ('people_h2',), ('map_h1',)]

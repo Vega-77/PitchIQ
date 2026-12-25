@@ -72,20 +72,23 @@ def half_kit_lab(m) -> np.ndarray | None:
 
 
 def look_join_on() -> bool:
-    """PIQ_LOOK_JOIN=1: the stats read the people step's cut maps and entries (off by default)."""
-    return os.environ.get('PIQ_LOOK_JOIN', '0') == '1'
+    """Whether the player joiner (the people step) is on: yes, unless PIQ_LOOK_JOIN=0.
+    The one place that decides; everything else asks here."""
+    return os.environ.get('PIQ_LOOK_JOIN', '1') != '0'
 
 
-def stats_map_path(tag: str, map_dir: Path | None = None) -> Path:
-    """The map the stats and the report read for a half: stats/map/<tag>.npz, or with
-    PIQ_LOOK_JOIN=1 the people step's cut map (stats/map_people/<tag>.npz), which must exist."""
-    if not look_join_on():
+def stats_map_path(tag: str, map_dir: Path | None = None, people: bool | None = None) -> Path:
+    """The map the stats and the report read for a half: with the joiner on, the people step's
+    cut map (stats/map_people/<tag>.npz), which must exist; else stats/map/<tag>.npz. `people`
+    overrides the switch, for a reader that follows a report already made."""
+    if not (look_join_on() if people is None else people):
         return Path(map_dir or MAPS) / f'{tag}.npz'
     p = PEOPLE_MAPS / f'{tag}.npz'
     if not p.exists():
         raise SystemExit(
-            f'{tag}: PIQ_LOOK_JOIN=1 but {p} is missing; `python -m pitchiq.people half {tag}` '
-            'makes it (process_match does, as its people step)'
+            f'{tag}: the player joiner is on and {p} is missing; `python -m pitchiq.people '
+            f'step {tag}` makes it (process_match does, as its people step), or set '
+            'PIQ_LOOK_JOIN=0 to read the uncut map'
         )
     return p
 

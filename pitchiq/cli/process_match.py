@@ -49,11 +49,13 @@ this command prints when each one starts and ends.
                 Then the 3D ball checks the camera (`checks.flight_flags`): a half
                 with almost no ball in the air, or flights that miss, stops the run
                 (`--trust-cal` carries on)
-  5. stats     the pipeline report of each half from its map and ball, in
+  5. people    who is who on each map (`pitchiq/people.py`): the look model joins the
+                tracks into one entry per person. `PIQ_LOOK_JOIN=0` switches it off
+  6. stats     the pipeline report of each half from its map and ball, in
                 pitch metres, with no video read (`experiments/cached_report.py
                 half`, `map_table.py`) but for the players' pictures, cut from
                 a few hundred chosen frames (`table_pictures.py`, about 20 s)
-  6. publish    both halves joined, the map's figures put in, and the report
+  7. publish    both halves joined, the map's figures put in, and the report
                 written to the match on the site (`cached_report merge`,
                 `map_report --into`, `publish_report`); then the match viewer's
                 map and moments (`viewer_export`, `publish_viewer`), which only
@@ -108,6 +110,7 @@ from pathlib import Path
 from pitchiq import fast_cores
 from pitchiq.map_table import look_join_on, stats_map_path
 from pitchiq.metrics import top_full_window_on
+from pitchiq.people import SWITCH
 from pitchiq.publish_to_firestore import NAMES_REFUSED_RC, NO_REPORT_MARK, UNREAD_MARK
 from pitchiq.run_progress import Progress, pass_fraction, read_requests, step_of
 
@@ -121,6 +124,7 @@ DETS = TRACK / 'plab' / 'out'
 MAPS = DATA / 'stats' / 'map'
 AUTOCAL = DATA / 'autocal'
 DOWNLOADS = Path(os.environ.get('PIQ_DOWNLOADS', Path.home() / 'Downloads'))
+REL_SWITCH = 'PIQ_MAP_REL_ALIGN'  # as experiments/wholemap.py
 HELD_OUT = {'nb2', 'pi1', 'wh1', 'co1', 'wb2'}  # as experiments/wholemap.py
 
 FPS = 30.0
@@ -148,7 +152,6 @@ PIN_POLL_S = 60  # how often the run looks for the coach's pins
 PIN_REMIND_S = 1800  # and how often it says it is still waiting
 TICK_S = 30  # how often a running step's progress is looked at
 PEAK_S = 2  # how often its process tree's memory is sampled (a spike shorter than this is missed)
-PEOPLE_STEP_MIN = 5.0  # a half's people step (PIQ_LOOK_JOIN): 3.5-6 min, 4-6 in step_people's words
 FAST_S = 2  # how often a step's new processes leave efficiency mode (FAST)
 # a run's processes leave Windows' efficiency mode (pitchiq.fast_cores) unless PIQ_FAST_CORES=0
 FAST = fast_cores.wanted('1')
@@ -162,7 +165,7 @@ STEPS_PEOPLE = (
     'people',
     'stats',
     'publish',
-)  # PIQ_LOOK_JOIN=1
+)  # with the joiner on (the default)
 NOTE_CHARS = 1500  # of a phone note (ntfy takes 4 KB; the full text is in run.log)
 RESUME_WAIT_S = 1800  # a run restarted after a reboot waits this long for the checks to pass
 RESUME_POLL_S = 120
@@ -361,7 +364,9 @@ class Run:
             # reports); every weights file here is read from disk, so it never needs the answer
             YOLO_OFFLINE='1',
         )
-        if look_join_on():  # PIQ_LOOK_JOIN=1: the maps save their pieces, with no second setting
+        # every step gets the parent's answer; with the joiner on the maps save their pieces
+        self.env[SWITCH] = '1' if look_join_on() else '0'
+        if look_join_on():
             self.env['PIQ_MAP_PIECES'] = '1'
         self.progress = Progress(None, None, None)  # main() points it at the match
         self.video_s = None  # the video's length in seconds, from check_video
@@ -468,14 +473,7 @@ class Run:
     def follow(self, s: Started) -> int:
         """Wait for a started step, keeping the coach's progress bar; its exit code."""
         key = None if getattr(self.beside, 'on', False) else step_of(s.name)
-        if key and s.name.startswith('people_'):
-            # PIQ_LOOK_JOIN's people step is shown on the map step, whose table time (15-40 min)
-            # is for a map that runs beside the ball: this one is minutes (step_people), and
-            # the same again for each half after it
-            tag = s.name[len('people_') :]
-            after = len(self.tags) - 1 - self.tags.index(tag) if tag in self.tags else 0
-            self.progress.begin(key, PEOPLE_STEP_MIN, PEOPLE_STEP_MIN * after)
-        elif key:
+        if key:
             self.progress.begin(key)
         while True:
             try:
@@ -676,7 +674,7 @@ def switch_problems(r: Run) -> list[str]:
 
 
 def people_problems(r: Run) -> list[str]:
-    """PIQ_LOOK_JOIN=1: the look model is there (`PIQ_LOOK_MODEL`, default
+    """With the joiner on: the look model is there (`PIQ_LOOK_MODEL`, default
     PitchIQ-data/models/own1.pt), and every map that will be reused (`step_ball_and_maps` skips
     a half whose map exists) carries its pieces: a map made without PIQ_MAP_PIECES=1 is found
     here, not after the ball step (hours). A map still to be made gets the pieces from the run's
@@ -701,7 +699,9 @@ def people_problems(r: Run) -> list[str]:
                 f'({state}: {why}). The run would reuse it and find this only after the ball '
                 f'step. Make the pieces by hand: PIQ_MAP_PIECES=1 python -m '
                 f'pitchiq.experiments.wholemap {t} --dynamic --procs N (docs/full-pipeline.md, '
-                'step 4), or move the map aside to have it made again.'
+                f'step 4; if {t}_feat.npz is gone make it first: python -m '
+                f'pitchiq.experiments.player_lab features --tag {t}), or move the map aside to '
+                f'have it made again. To finish this game without the joiner, set {SWITCH}=0.'
             )
     return found
 
@@ -732,27 +732,43 @@ def names_on_site(db, team: str, match: str) -> list[str]:
 
 
 def check_names(r: Run) -> None:
-    """PIQ_LOOK_JOIN=1 and a site: stop, before anything is published, when a coach has already
-    named figures or reviewed events on this match. Its entries are not today's clusters, so
-    every saved name would sit on another player. Nothing is changed on the site."""
+    """With the joiner on and a site: stop, before anything is published, when a coach has
+    already named figures or reviewed events on this match and the published report was not
+    made with the joiner (or there is none). The joiner's entries are not the old clusters, so
+    every saved name would sit on another player. Names on a report the joiner made are kept:
+    it is the publish's own rule (`check_names_match_mode`). Nothing is changed on the site. A
+    site that cannot be read now is a warning: the check right before publishing remains."""
     if not look_join_on() or r.db is None or r.a.plan or r.a.no_publish:
         return
-    found = names_on_site(r.db, r.a.team, r.a.match)
-    if found:
+    from pitchiq.publish_to_firestore import NamesRefused, check_names_match_mode
+    from pitchiq.report_export import MODE_PEOPLE
+
+    match = r.db.collection('teams').document(r.a.team).collection('matches').document(r.a.match)
+    try:
+        check_names_match_mode(match, MODE_PEOPLE)
+    except NamesRefused:
+        found = names_on_site(r.db, r.a.team, r.a.match)
         raise Stop(
-            f'PIQ_LOOK_JOIN=1 would change which figure is which on match {r.a.match}, and a '
-            f'coach has already worked on it ({"; ".join(found)}). Nothing was published or '
-            'changed. Run without PIQ_LOOK_JOIN (the names stay right), or clear those on the '
-            'site first if the coach agrees to name the new figures again.',
+            f'the player joiner, now on by default, would change which figure is which on match '
+            f'{r.a.match}, and a coach has already worked on it ({"; ".join(found)}) without '
+            'it. Nothing was published or changed. To go on with the old kind of report (the '
+            f'names stay right), set {SWITCH}=0 (PowerShell: $env:{SWITCH} = "0") and run the '
+            'same command again. Or, if the coach agrees to name the new figures again, clear '
+            'those on the site first.',
             coach='This match was named by a coach already; the new player-identity step '
             'would put those names on the wrong players, so nothing was published.',
+        ) from None
+    except Exception as e:  # the publish still protects the names; the hours of work go on
+        r.say(
+            f'WARNING: the names a coach saved could not be checked now ({e}); carrying on, the '
+            'check right before publishing will look again'
         )
 
 
 def check_names_early(r: Run) -> None:
     """A run that is going to publish: ask the site, at the start, the question the publish asks
     right before it writes (`check_names_match_mode`), so a refusal comes before about nine hours
-    of work and not after. With PIQ_LOOK_JOIN=1 `check_names` has already asked, more strictly.
+    of work and not after. With the joiner on `check_names` asks instead.
 
     Read-only; says nothing when the match has no names. A site that cannot be read now is a
     warning only: the check right before publishing still protects the names. Nothing at all with
@@ -1939,7 +1955,7 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
     `pictures`: one from the table made before the players' pictures were cut is made again.
     `team_veto` is there only while PIQ_TEAM_VETO=1, so a half finished with the switch off
     keeps the key it always had, and turning the switch on (or off again) counts it again.
-    `look_join` (PIQ_LOOK_JOIN=1 only; the hash of the halves' people-step keys) does the same:
+    `look_join` (with the joiner only; the hash of the halves' people-step keys) does the same:
     stats made with other entries, other settings or another model are made again.
     `top_full_window` (PIQ_TOP_FULL_WINDOW=1 only) likewise: a half's top speeds were made from
     full-second windows only."""
@@ -1986,8 +2002,8 @@ def half_stats_key(key: dict, path: Path) -> dict:
 
 
 def look_join_key(r: Run) -> dict:
-    """`stats_key`'s extra argument: nothing with PIQ_LOOK_JOIN off (the call is HEAD's), else the
-    hash of both halves' people-step keys as the step recorded them."""
+    """`stats_key`'s extra argument: nothing with the joiner off, else the hash of both halves'
+    people-step keys as the step recorded them."""
     if not look_join_on():
         return {}
     from pitchiq import people
@@ -2013,7 +2029,7 @@ def people_map(t: str) -> Path:
 
 
 def step_people(r: Run) -> None:
-    """PIQ_LOOK_JOIN=1, after the maps and before the stats: the look file, the joined persons,
+    """With the joiner on, after the maps and before the stats: the look file, the joined persons,
     the cut tracks and the entries (`pitchiq/people.py`), one process a half, CPU but for the look
     embedding (GPU, under a minute). Resumes: a half whose key is unchanged is skipped. Any failure
     stops the run; nothing falls back to today's clusters."""
@@ -2044,7 +2060,8 @@ def step_people(r: Run) -> None:
             raise Stop(
                 f'people {t}: the map has no exact dot -> piece link ({state}: {why}). Make the '
                 f'pieces for the mapped half: PIQ_MAP_PIECES=1 python -m pitchiq.experiments.wholemap '
-                f'{t} --dynamic --procs N (docs/full-pipeline.md, step 4), then run again.'
+                f'{t} --dynamic --procs N (docs/full-pipeline.md, step 4), then run again, or '
+                f'set {SWITCH}=0 to go on without the joiner.'
             )
         key = people.step_key(t, model)
         if people_done(r, t, key):
@@ -2058,8 +2075,7 @@ def step_people(r: Run) -> None:
 
 
 def step_functions() -> tuple:
-    """The run's steps in order: HEAD's six, with the people step after the maps when
-    PIQ_LOOK_JOIN=1."""
+    """The run's steps in order, with the people step after the maps unless PIQ_LOOK_JOIN=0."""
     if look_join_on():
         return (
             step_halves,
@@ -2105,7 +2121,7 @@ def step_stats(r: Run) -> None:
 def step_publish(r: Run) -> None:
     pipe, full = r.out / f'pipe_{r.g}.json', r.out / f'{r.g}_report.json'
     if not r.a.no_publish:
-        check_names(r)  # PIQ_LOOK_JOIN=1 only: a coach may have named figures since the run began
+        check_names(r)  # joiner only: a coach may have named figures since the run began
     if r.a.plan:
         if r.a.no_publish:
             r.say('publish: --no-publish, the report file only')
@@ -2406,13 +2422,21 @@ def main(argv: list[str] | None = None) -> int:
     if a.pins_from and (a.no_pins or a.pins_from == a.game):
         p.error('--pins-from takes an earlier game, and not with --no-pins')
     a.video = a.video.resolve()
+    if os.environ.get('PIQ_RESUMED') and SWITCH not in os.environ:
+        # marked by a run that began while the joiner was off by default: finish it that way
+        os.environ[SWITCH] = '0'
+    if os.environ.get('PIQ_RESUMED') and REL_SWITCH not in os.environ:
+        # likewise the night team-name rule: its maps were made without it
+        os.environ[REL_SWITCH] = '0'
     r = Run(a)
     if a.plan:
         return run_steps(r)
     from pitchiq.cli import resume
 
     # a reboot kills the run but leaves this mark, and the logon task (resume.py) starts it again
-    resume.mark(r.out, sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    settings = {SWITCH: r.env[SWITCH], REL_SWITCH: os.environ.get(REL_SWITCH, 'auto')}
+    resume.mark(r.out, argv, settings=settings)
     resume.keep_awake()
     if os.environ.get('PIQ_RESUMED'):
         r.say(
@@ -2487,7 +2511,9 @@ def run_steps(r: Run) -> int:
         r.say(
             f'{"plan for" if a.plan else "processing"} {a.video.name} as {r.g} (ours: {a.ours}, lines: {a.lines})'
         )
-        check_names(r)  # PIQ_LOOK_JOIN=1 only: before any long work
+        state = f'on ({SWITCH}=0 switches it off)' if look_join_on() else f'off ({SWITCH}=0)'
+        r.say(f'player joiner: {state}')
+        check_names(r)  # joiner only: before any long work
         check_names_early(r)  # the other runs that publish: the same question, asked now
         for step in step_functions():
             step(r)

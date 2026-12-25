@@ -56,15 +56,18 @@ Environment it reads:
 - `PIQ_BALL_GB`: the RAM and the commit the maps leave free for the ball step running beside them
   when its own use cannot be read (default 6 GB each; normally its measured peak less what it holds).
 - `PIQ_MAP_PIECES=1`: the map also saves the joiner's fragments (`<tag>_frags.npz`, section 4). Off by default.
-- `PIQ_LOOK_JOIN=1`: the people step (section 4b) and the stats and report built on its entries. Off by
-  default; it also turns `PIQ_MAP_PIECES` on for the run. `PIQ_LOOK_MODEL`: the look model's weights
+- `PIQ_LOOK_JOIN=0`: switches the player joiner off (the people step, section 4b, and the stats and
+  report built on its entries). On by default (the owner's decision, 2026-12-25); on, it also turns
+  `PIQ_MAP_PIECES` on for the run. `PIQ_LOOK_MODEL`: the look model's weights
   (default `PitchIQ-data/models/own1.pt`, not in git, never copied by a run).
+- `PIQ_MAP_REL_ALIGN`: how the map's 3-minute windows agree on which team is which (section 4).
+  Unset, automatic: dark halves use lightness against the grass; `1` every half, `0` none.
 - `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats
   step; `metrics.track_movement`), an entry with none shows no top speed (`null`, never 0), and one
   still above 36 km/h is withheld with `top_speed_flag`, the same rule the joiner's entries have.
   Sprints, distance and everything else are unchanged. Off by default; on, the stats key gains
   `top_full_window` and each half's report `top_full_window: true`, so a finished game's stats run
-  again (about 70 min) only when the switch is turned on. Works the same with `PIQ_LOOK_JOIN` on or off.
+  again (about 70 min) only when the switch is turned on. Works the same with the joiner on or off.
 - `PIQ_MAP_DYNAMIC=1`: one pool of map processes for both halves that follows free commit
   (section 4). Off by default.
 - `PIQ_BALL_PEAK_GB`: the ball step's peak commit the dynamic pool keeps free while it runs
@@ -116,6 +119,7 @@ command again.
 | pass | `half/<tag>/log.txt` says `HALF DONE`, and `pitch_registration/<tag>_camera.npz` (or, for a half passed before 2026-11-21, `h3d_hyb90/<tag>_smooth2.npz`) and `plab/out/<tag>_dets.npz` exist. Inside a half, every stage of every piece leaves `half/<tag>/<ptag>.<stage>.done`. A pass started early and cut off resumes from those marks; each run first deletes the go files `stats/<g>/run/ship_<tag>` and `half/<tag>/early.done`, so only its own camera and passes let a shipped chain start. |
 | ball | `ball17.version(tag) == 'v17'` (its `p2d/v17` and `h3d_v17` files exist) |
 | map | `PitchIQ-data/stats/map/<tag>.npz` exists |
+| people (unless `PIQ_LOOK_JOIN=0`) | `stats/<g>/run/people_<tag>.key.json` matches the map, pieces, model and settings, and the cut map exists |
 | stats | `pipe_<tag>.json` exists and `pipe_<tag>.key.json` matches this run's ours, attacking end and tag log, and says `source: table` and `pictures: true` (a report from the old video path, or from the table before it had pictures, is counted again) |
 | publish | never skipped: the merge, map report and publish rerun every time |
 
@@ -361,6 +365,16 @@ ones in `balltrack/`.
 The map links players in back-to-back 3-minute windows and puts them on the pitch. It lines
 teams up across windows by shirt colour, and keeps which side each team stands on.
 
+**Dark halves (the owner's decision, 2026-12-25).** At night or under a low sun a white kit and a
+dark one can both read near-white, and whole windows got each other's team names. A half is dark
+when, over 32 frames spread through it, the median share of the picture with HSV value under 50
+is 9% or more; its windows are then named by which team's shirts are lighter than the grass
+beside them, and the map has `kit_rel`. Dev halves: dark wb1 19%, co2 13%, pi2 47% (windows that
+change: co2 12; pi2 4, 5, 6; wb1 none); day ww, eb, nb1 1-5%. wh2 (6%, floodlit and bright)
+reads as not dark; the rule changes none of its windows. A video that cannot be read keeps the
+colour rule. A finished map is kept as it was made; a run resumed from before this change keeps
+the rule off.
+
 Each map process used to unpack the whole half's features (4.7 GB) for itself, and 8 of them
 ran this PC out of memory on wb1. Now the map unpacks them once to `plab/out/<tag>_feat.npy`
 and every process reads that one copy through the OS cache (`player_lab.feature_cache`);
@@ -452,11 +466,16 @@ while the ball step runs (`step_ball_and_maps`, `map_one`):
 
 **Writes:** `PitchIQ-data/stats/map/<tag>.npz` (about 12 MB). It holds every dot on every frame: x and y in metres, track, team, role (player, keeper, referee, other) and formation slot, plus per-window kit colour and side.
 
-## 4b. People (`pitchiq.people step <tag>`, only with `PIQ_LOOK_JOIN=1`, about 4-6 min a half)
+## 4b. People (`pitchiq.people step <tag>`, unless `PIQ_LOOK_JOIN=0`, about 4-6 min a half)
 
-Not part of a normal run. With the switch on, `process_match` adds a step after the maps and before the stats
-(`STEPS_PEOPLE`; the run stops first if the look model is missing, or if a coach has already named figures or
-reviewed events on the match, and checks that again before it publishes). Per half it makes the look file
+Part of every normal run: `process_match` runs it after the maps and before the stats (`STEPS_PEOPLE`), and
+`PIQ_LOOK_JOIN=0` runs without it (the old `"clusters"` report). One function decides
+(`map_table.look_join_on`), and every step's process gets the parent's answer. The run stops at the start if
+the look model is missing, or if a reused map has no pieces, and says how to run without the joiner. It also
+stops when a coach has already named figures or reviewed events on a report made without the joiner, and
+checks that again before it publishes; names saved on a report the joiner made are kept. A run cut off while
+the joiner was off by default is resumed with it off (its mark has no `PIQ_LOOK_JOIN`); one run again by hand
+is made with the joiner, both halves' stats counted again. Per half the step makes the look file
 (crops from the video, one embedding each, GPU for under a minute), joins the map's pieces into persons
 (`idlink.Half`, LOOK at 1.25, no shirt numbers), cuts each map track where the person changes, applies rule R-g
 to give every stretch an entry, **refuses** any stretch that would put its entry in two places at once or join
@@ -470,12 +489,13 @@ clusters: `minutes_tracked` is seen time (the span is `span_s`), each cut piece 
 across a join), a top speed comes only from pieces of a second or more and is withheld above 36 km/h, residual
 and un-personed entries are rows only when seen a minute, and the half's distance is printed beside what the uncut
 tracks would have shown (a warning past a 25% fall). A failing look step stops the run; nothing falls back.
-The publish and the viewer read the cut map too. Not run on real video yet; the proof is in
+The publish reads the cut map too, and the viewer reads the map that matches the report's
+`identity_mode`. Whole matches run with it are in `PitchIQ-data/s4-3/fullmatch/RESULT.md`; the first proof is in
 `PitchIQ-data/s4-3/build2/CONNECT2.md`.
 
 **Names and the identity mode.** A report made from entries says `identity_mode: "people"` (the half's report,
 the merged one, the identity document and the viewer index); every other report carries no mark and counts as
-`"clusters"`, so with the switch off a report is exactly what it was. `merge` refuses halves of two modes, and halves made with and without `PIQ_TOP_FULL_WINDOW=1` (a report with no `top_full_window` mark counts as off). A step's card judges only the text its latest try wrote to the (appended) step log.
+`"clusters"`, so with the joiner off a report is exactly what it was. `merge` refuses halves of two modes, and halves made with and without `PIQ_TOP_FULL_WINDOW=1` (a report with no `top_full_window` mark counts as off). A step's card judges only the text its latest try wrote to the (appended) step log.
 `publish_to_firestore.publish` and `publish_viewer` (so `process_match`, `publish_report`, `publish_viewer` by
 hand) call `check_names_match_mode` right before their first write: when a coach has named figures
 (`cvMapping/players.byCluster`) or reviewed events (`cvReview/decisions`) and the published identity document's
@@ -487,7 +507,7 @@ nothing on the site changed, the choices: the same kind as before first, clearin
 and `publish_viewer` exit 3 for it (other refusals 1); `process_match` stops at once on that code, without the
 second try, and its card says a coach has already named players and nothing was published or changed. Every other
 failed step is still tried twice. A read that fails refuses too (retried as any failure). With no names, or the same mode,
-the publish is as it was. `process_match`'s own `check_names` still stops a joiner run early. Every other run
+the publish is as it was. With the joiner on, `process_match`'s own `check_names` asks this at the start. With it off, a run
 that is going to publish (not `--plan`, not `--no-publish`, which touch no site) asks the same question at the
 start (`check_names_early`, before the first step), so a refusal comes before the hours of work and not after;
 a site that cannot be read then is a warning in `run.log` only, and the check right before publishing stays.
@@ -496,7 +516,8 @@ wrong players (unknown, not wrong), and a publish that failed twice because the 
 they could not be checked (found by the words in the step's log; exit codes are unchanged). The check for the pieces
 (`PIQ_MAP_PIECES`) of a finished map is in `check_inputs`, before anything long. The stats print `listing:`: seen
 minutes and distance in the entries shown (seen a minute) and in the ones left out. The progress card shows
-`people_<tag>` on the map step of its half. Fixes after the review: `PitchIQ-data/s4-3/connectfix/FIX.md`.
+`people_<tag>` as its own step, "Telling the players apart" (`shared/run-steps.json`, 4-6 min a half; not
+counted in the time left with `PIQ_LOOK_JOIN=0`). Fixes after the review: `PitchIQ-data/s4-3/connectfix/FIX.md`.
 
 ## 5. Stats (`pitchiq.experiments.cached_report half <tag>`, 2-5 min a half)
 

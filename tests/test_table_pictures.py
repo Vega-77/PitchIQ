@@ -137,6 +137,7 @@ def test_pictures_that_fail_leave_the_report_whole(tmp_path, monkeypatch, capsys
         timings=SimpleNamespace(stage=lambda name: contextlib.nullcontext()),
         to_json=lambda window: {'clusters': [{'thumb': figure.thumb}]},
     )  # fmt: skip
+    monkeypatch.setenv('PIQ_LOOK_JOIN', '0')  # the uncut map's table
     half = SimpleNamespace(frames=np.arange(30), fps=30.0)
     monkeypatch.setattr(cr.HalfTable, 'load', staticmethod(lambda tag: half))
     monkeypatch.setattr(cr, 'analyse_table', lambda h, context: report)

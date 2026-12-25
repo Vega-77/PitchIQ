@@ -54,7 +54,7 @@ def a_run(site, **kw):
 
 @pytest.fixture(autouse=True)
 def joiner_off(monkeypatch):
-    monkeypatch.delenv('PIQ_LOOK_JOIN', raising=False)
+    monkeypatch.setenv('PIQ_LOOK_JOIN', '0')
 
 
 class TestEarlyCheck:
@@ -110,7 +110,7 @@ class TestEarlyCheck:
         r, _ = a_run(site)
         pm.check_names_early(r)
         assert site.calls == []
-        with pytest.raises(pm.Stop, match='PIQ_LOOK_JOIN=1 would change'):
+        with pytest.raises(pm.Stop, match='now on by default'):
             pm.check_names(r)
 
     def test_the_joiner_check_too_leaves_a_no_publish_run_alone(self, monkeypatch):

@@ -23,12 +23,13 @@ Each window is linked alone, so team_a / team_b can trade names between
 windows: `swap` lines them up by shirt colour, and the side each team stands
 on is kept (side_x) so a disagreement shows up rather than passing silently.
 
-PIQ_MAP_REL_ALIGN=1 lines the windows' team names up by how much lighter one team's shirts
-are than the grass beside them (`align`, `REL_GAP_MIN`), not by the Lab distance to the earlier
-windows' kits. Under floodlights a white kit and a dark one are both near-white in Lab, so the
-distance flipped whole windows (pi2: 3 of 16, every crop in them the wrong team). The switch
-adds `kit_rel` (W, 2) to the table and is off by default: off, the table is byte-for-byte what
-it was.
+On a dark half (night or a low sun: `dark_share`, `DARK_MIN`) the windows' team names are lined
+up by how much lighter one team's shirts are than the grass beside them (`align`,
+`REL_GAP_MIN`), not by the Lab distance to the earlier windows' kits: there a white kit and a
+dark one can both read near-white in Lab, so the distance flipped whole windows (pi2: 3 of 16,
+every crop in them the wrong team). Such a table also has `kit_rel` (W, 2). Any other half,
+and one whose video cannot be read, keeps the colour rule, and its table is byte-for-byte what
+it was. PIQ_MAP_REL_ALIGN=1 forces the rule on every half, =0 off on every half.
 
 PIQ_MAP_PIECES=1 also saves what the player joiner (`experiments/idlink.py frags`) needs, so it need not link
 the half again: each window's linker pieces (`fragpieces.window_pieces`, taken from the result the map
@@ -73,9 +74,56 @@ ROLE_CODE = {'player': 0, 'keeper': 1, 'referee': 2}
 REL_GAP_MIN = 8.0
 
 
+# A half is dark when, over frames spread through it, the median share of the picture with HSV
+# value under DARK_V is DARK_MIN or more (dev halves 2026-12-25: wb1 0.19 floodlit, co2 0.13 and
+# pi2 0.47 low sun; ww, eb, nb1 by day 0.06 or less, and wh2 0.06, floodlit but lit bright: the
+# rule changed none of its windows).
+DARK_V = 50
+DARK_MIN = 0.09
+DARK_FRAMES = 32
+REL_SWITCH = 'PIQ_MAP_REL_ALIGN'
+
+
+def rel_setting() -> str:
+    """'1' (on everywhere) or '0' (off everywhere) from PIQ_MAP_REL_ALIGN, else 'auto'."""
+    v = os.environ.get(REL_SWITCH)
+    return v if v in ('0', '1') else 'auto'
+
+
 def rel_align() -> bool:
-    """True when PIQ_MAP_REL_ALIGN=1 (off, as it always was, otherwise)."""
-    return os.environ.get('PIQ_MAP_REL_ALIGN', '0') == '1'
+    """Whether the windows measure their shirts against the grass: unless the rule is off."""
+    return rel_setting() != '0'
+
+
+def dark_share(video: str | None, f0: int, f1: int) -> float | None:
+    """The median share of dark pixels over frames spread through f0..f1; None when fewer than
+    half of them can be read."""
+    import cv2
+
+    if not video:
+        return None
+    cap = cv2.VideoCapture(video)
+    shares = []
+    for f in np.linspace(f0, f1, DARK_FRAMES + 2)[1:-1].astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(f))
+        ok, img = cap.read()
+        if ok:
+            v = cv2.cvtColor(cv2.resize(img, (320, 180)), cv2.COLOR_BGR2HSV)[..., 2]
+            shares.append((v < DARK_V).mean())
+    cap.release()
+    return float(np.median(shares)) if len(shares) >= DARK_FRAMES // 2 else None
+
+
+def use_rel(tag: str, f0: int, f1: int) -> bool:
+    """Whether this half's windows are named by lightness against the grass; in 'auto' only a
+    half seen to be dark (unsure keeps the colour rule)."""
+    if rel_setting() != 'auto':
+        return rel_setting() == '1'
+    share = dark_share(video_of(tag), f0, f1)
+    on = share is not None and share >= DARK_MIN
+    seen = 'video not read' if share is None else f'{share:.0%} of the picture dark'
+    print(f'{tag}: team names by {"lightness against the grass" if on else "kit colour"} ({seen})')
+    return on
 
 
 def pieces_on() -> bool:
@@ -242,7 +290,7 @@ def align(
     windows' running consensus; and whether the side each team stands on agrees.
 
     kit (W, 2, 3) Lab per raw team; side_x (W, 2) mean x of seen players.
-    rel (W, 2), given under PIQ_MAP_REL_ALIGN: each raw team's median shirt lightness against
+    rel (W, 2), given on a half named by the grass rule (`use_rel`): each raw team's median shirt lightness against
     the grass. A window whose two teams are `REL_GAP_MIN` or more apart there is swapped by
     which team is the lighter one, kept in the same order as the first such window (whose
     own order the colour rule sets); the other windows keep the colour rule.
@@ -335,14 +383,16 @@ def run(
     return _write(tag, parts, f0, f1, fps, lo, hi, t0, out)
 
 
-def _join(parts):
+def _join(parts, on: bool | None = None):
     """The half's dots and kits from its windows' results (in window order): (cols, kit, side_x,
-    rel, swap, side_ok), the windows' track numbers made unique and their teams lined up."""
+    rel, swap, side_ok), the windows' track numbers made unique and their teams lined up. `on`:
+    name them by lightness against the grass (None: only when the rule is forced on)."""
+    on = rel_setting() == '1' if on is None else on
     kit = np.stack([p[3] for p in parts])
     side_x = np.stack([p[4] for p in parts])
     rel = (
         np.stack([p[7] for p in parts])
-        if rel_align() and all(len(p) > 7 and not isinstance(p[7], dict) for p in parts)
+        if on and all(len(p) > 7 and not isinstance(p[7], dict) for p in parts)
         else None
     )
     swap, side_ok = align(kit, side_x, rel)
@@ -398,11 +448,15 @@ def _write_pieces(tag, parts, cols, kit, side_x, swap, side_ok, fps, rel, path, 
 
 def _write_pieces_only(tag, parts, f0, f1, fps, lo, hi, t0, out=None):
     """The pieces of a half whose map is already complete: made from its windows' results,
-    saved only if they give back that map's own arrays; the map file is not touched."""
-    cols, kit, side_x, rel, swap, side_ok = _join(parts)
+    saved only if they give back that map's own arrays; the map file is not touched. The teams
+    are named by the rule that map was made with (it has `kit_rel` or not), whatever the
+    setting is now."""
     out = Path(out) if out else OUT
     name = tag if (lo, hi) == (f0, f1) else f'{tag}_{lo}_{hi}'
     path = out / f'{name}.npz'
+    with np.load(path) as z:
+        on = 'kit_rel' in z.files
+    cols, kit, side_x, rel, swap, side_ok = _join(parts, on)
     saved = _write_pieces(tag, parts, cols, kit, side_x, swap, side_ok, fps, rel, path, check=path)
     if saved:
         print('%s: pieces only, %.0f s -> %s' % (tag, time.time() - t0, saved), flush=True)
@@ -414,7 +468,7 @@ def _write(tag, parts, f0, f1, fps, lo, hi, t0, out=None, atomic=False):
     dynamic pool): written to `<name>.part.npz` and renamed, so a stop, a full disk or a restart
     mid-write leaves no half-written `<name>.npz` for a later run to take as finished, and a
     file already there (a broken one: a whole one is skipped before the map) is replaced."""
-    cols, kit, side_x, rel, swap, side_ok = _join(parts)
+    cols, kit, side_x, rel, swap, side_ok = _join(parts, use_rel(tag, f0, f1))
     out = Path(out) if out else OUT
     out.mkdir(parents=True, exist_ok=True)
     name = tag if (lo, hi) == (f0, f1) else f'{tag}_{lo}_{hi}'

@@ -444,6 +444,7 @@ class TestMissingPiecesFoundEarly:
         return types.SimpleNamespace(tags=tags, a=types.SimpleNamespace(plan=False))
 
     def test_switch_off_nothing(self, monkeypatch, tmp_path):
+        monkeypatch.setenv('PIQ_LOOK_JOIN', '0')
         monkeypatch.setattr(pm, 'MAPS', tmp_path)
         (tmp_path / 'zz1.npz').write_bytes(b'x')
         monkeypatch.setattr(fragpieces, 'dot_pieces', lambda p: pytest.fail('read with switch off'))
@@ -520,9 +521,9 @@ class TestListingSplit:
 
 
 class TestProgressCard:
-    def test_the_people_step_sits_on_the_maps_step_of_its_half(self):
+    def test_the_people_step_has_its_own_step_for_each_half(self):
         keys = {s['key'] for s in run_progress.load_steps()}
-        for name, key in (('people_wb1', 'map_h1'), ('people_wb2', 'map_h2')):
+        for name, key in (('people_wb1', 'people_h1'), ('people_wb2', 'people_h2')):
             assert run_progress.step_of(name) == key and key in keys
 
     def test_the_other_names_are_unchanged(self):

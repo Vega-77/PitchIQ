@@ -18,6 +18,7 @@ from pathlib import Path
 from pitchiq import viewer_data
 from pitchiq.balltrack.pitch_registration.merge_air_and_ground import camera_height_m
 from pitchiq.map_table import MAPS, TRACK, VER, stats_map_path
+from pitchiq.report_export import MODE_PEOPLE, identity_mode_of
 
 STATS = MAPS.parent
 
@@ -42,14 +43,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def inputs(game: str, run_dir: Path) -> list[viewer_data.HalfInputs]:
+def inputs(game: str, run_dir: Path, people: bool = False) -> list[viewer_data.HalfInputs]:
+    """The halves' files. `people`: the report was made with the joiner, so its track ids are
+    the cut maps'. The report says which, not the switch: the two must not be mixed."""
     out = []
     for tag in (f'{game}1', f'{game}2'):
         venue = TRACK / 'pitch_registration' / f'{tag}_venue.npz'
         out.append(
             viewer_data.HalfInputs(
                 tag=tag,
-                map_path=stats_map_path(tag, MAPS),  # the cut map under PIQ_LOOK_JOIN=1
+                map_path=stats_map_path(tag, MAPS, people),
                 ball_path=TRACK / f'h3d_{VER}' / f'{tag}_ball3dd.npz',
                 holds_path=run_dir / f'pipe_{tag}.holds.npz',
                 camera_height_m=camera_height_m(str(venue)),
@@ -61,7 +64,8 @@ def inputs(game: str, run_dir: Path) -> list[viewer_data.HalfInputs]:
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
     run_dir = a.run_dir or STATS / a.game / 'run'
-    halves = inputs(a.game, run_dir)
+    report = json.loads(a.report.read_text(encoding='utf-8'))
+    halves = inputs(a.game, run_dir, identity_mode_of(report) == MODE_PEOPLE)
     for h in halves:
         for p in (h.map_path, h.ball_path):
             if not p.exists():
@@ -69,7 +73,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         if not h.holds_path.exists():
             print(f'{h.tag}: no {h.holds_path.name}; no possession for this half')
-    report = json.loads(a.report.read_text(encoding='utf-8'))
     try:
         index, chunks = viewer_data.build(a.game, halves, report, a.ours)
     except ValueError as e:

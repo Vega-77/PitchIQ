@@ -6,6 +6,8 @@ import types
 
 import numpy as np
 
+import pytest
+
 from pitchiq.balltrack import ball17
 
 
@@ -81,3 +83,31 @@ def test_the_files_are_dropped_and_nothing_else(tmp_path):
         open(os.path.join(g.W, n), 'w').close()
     g.drop_fit_rows()
     assert sorted(os.listdir(g.W)) == ['keep.npz', 'log.txt']
+
+
+def test_a_failed_round_leaves_no_rows_behind(tmp_path, monkeypatch):
+    g = ball17.Game('zz', ['zz1'], str(tmp_path), work=str(tmp_path / 'w'))
+    rows = os.path.join(g.W, ball17.FIT_ROWS % 'click_rows')
+
+    def fail(r):
+        open(rows, 'w').close()
+        raise RuntimeError('fit failed')
+
+    monkeypatch.setattr(g, 'caches', lambda: None)
+    monkeypatch.setattr(g, 'round', fail)
+    with pytest.raises(RuntimeError, match='fit failed'):
+        g.go()
+    assert not os.path.exists(rows)
+
+
+def test_a_file_that_cannot_be_removed(tmp_path, monkeypatch):
+    g = ball17.Game('zz', ['zz1'], str(tmp_path), work=str(tmp_path / 'w'))
+    open(os.path.join(g.W, ball17.FIT_ROWS % 'base_data'), 'w').close()
+
+    def held(p):
+        raise PermissionError('in use')
+
+    monkeypatch.setattr(ball17.os, 'remove', held)
+    with pytest.raises(PermissionError):
+        g.drop_fit_rows()  # before the rounds: an old file must never be read
+    g.drop_fit_rows(must=False)  # after them: only said

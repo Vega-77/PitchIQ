@@ -830,7 +830,8 @@ def _names_refusal(found: list[str], published: str | None, new_mode: str) -> st
         what + f'The report on the site is the {other} kind and this new one is the {new} kind, '
         'which number the figures differently, so every saved name would end up on a different '
         'player. Nothing was changed on the site. Choices: (1) make the same kind of report as '
-        f'before (the {other} kind; "newer" is the one switched on with PIQ_LOOK_JOIN=1) and '
+        f'before (the {other} kind; "newer" is what a run makes by default, and '
+        'PIQ_LOOK_JOIN=0 makes the older one) and '
         'publish that; (2) if the coach agrees to name the players again, they can clear the '
         'names and judgements on the site, and then this report can be published.'
     )
@@ -841,8 +842,8 @@ def check_names_match_mode(match_ref, new_mode: str) -> None:
     or review decisions a coach made on the other (the one place every publish goes through).
 
     The two kinds of figure ('clusters': today's; 'people': the people step's entries,
-    PIQ_LOOK_JOIN=1) number their figures differently, so a name saved on figure 7 of one kind
-    would sit on another player under the other. A report with no mark is 'clusters'.
+    the default unless PIQ_LOOK_JOIN=0) number their figures differently, so a name saved
+    on figure 7 of one kind would sit on another player under the other. A report with no mark is 'clusters'.
 
     - no names and no decisions on the match: nothing to protect, publish.
     - names, and the published identity document has the same mode as the new report: publish.

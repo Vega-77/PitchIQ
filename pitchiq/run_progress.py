@@ -18,6 +18,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from pitchiq.map_table import look_join_on
+
 REPO = Path(__file__).resolve().parents[1]
 STEPS_FILE = REPO / 'shared' / 'run-steps.json'
 WRITE_EVERY_S = 60  # progress within a step is written at most this often
@@ -36,9 +38,7 @@ def step_of(name: str) -> str | None:
         return 'ball'
     m = re.fullmatch(r'(pano|pass|map|stats|people)_[a-z]+([12])', name)
     if m:
-        # PIQ_LOOK_JOIN's people step (`people_<tag>`) cuts the half's map: the page shows it
-        # on the map step (it has no step of its own in shared/run-steps.json).
-        return {'pano': 'panorama', 'people': 'map'}.get(m[1], m[1]) + f'_h{m[2]}'
+        return {'pano': 'panorama'}.get(m[1], m[1]) + f'_h{m[2]}'
     if re.match(r'(transfer|pincal|cal_health|camera)_', name):
         return 'calibrate'
     if name in ('merge', 'map_report', 'publish'):
@@ -99,32 +99,16 @@ class Progress:
         self.done: list[str] = []
         self.message = ''
         self.pin_halves: list[str] = []
-        self.own_s: float | None = None  # this step's own time, when the table's is not (`begin`)
-        self.then_s = 0.0
         self.wrote = 0.0
 
     # ------------------------------------------------------------ what the run says
 
-    def begin(self, key: str, minutes: float | None = None, then_minutes: float = 0.0) -> None:
-        """A step starts: every step before it is done (or was done before this run).
-
-        `minutes` and `then_minutes` are for a command shown on another step of the table whose
-        time is not that step's (PIQ_LOOK_JOIN's people step, shown on the map step: minutes
-        where the table has the map's 15-40, on a step that runs beside the ball): its own time,
-        and the time of what is left of its kind after it. Both end with the step."""
+    def begin(self, key: str) -> None:
+        """A step starts: every step before it is done (or was done before this run)."""
         if key == self.step and self.state == 'running':
-            if minutes is None or 60.0 * minutes == self.own_s:
-                return
-            # the step is already on the bar (the map's side thread put it there after a resume),
-            # and now a command with its own time starts on it: take that time, not the table's
-            self.own_s, self.then_s = 60.0 * minutes, 60.0 * then_minutes
-            self.step_t0, self.fraction = self.clock(), 0.0
-            self.write(force=True)
             return
         i = self.keys.index(key)
         self.done = self.keys[:i]
-        self.own_s = None if minutes is None else 60.0 * minutes
-        self.then_s = 60.0 * then_minutes
         self.step, self.step_t0, self.fraction = key, self.clock(), 0.0
         self.state, self.message, self.pin_halves = 'running', '', []
         self.write(force=True)
@@ -136,7 +120,6 @@ class Progress:
     def waiting_for_pins(self, halves: list[str], why: str = '') -> None:
         if self.state != 'pins' or self.message != why:
             self.done = self.keys[: self.keys.index('pins')]
-            self.own_s, self.then_s = None, 0.0
             self.step, self.step_t0, self.fraction = 'pins', self.clock(), 0.0
             self.state, self.message, self.pin_halves = 'pins', why, halves
             self.write(force=True)
@@ -152,22 +135,23 @@ class Progress:
     # ------------------------------------------------------------ the time left
 
     def expected(self, key: str) -> float:
-        if key == self.step and self.own_s is not None:
-            return self.own_s
         lo, hi = next(s['min'] for s in self.steps if s['key'] == key)
         return 60.0 * (lo + hi) / 2
 
     def adds(self, key: str) -> float:
-        """Seconds a step adds to the run: none when it runs beside another (`beside`)."""
+        """Seconds a step adds to the run: none when it runs beside another (`beside`), or for
+        the people step when the joiner is off."""
         step = next(s for s in self.steps if s['key'] == key)
-        return 0.0 if step.get('beside') else self.expected(key)
+        if step.get('beside') or (key.startswith('people_') and not look_join_on()):
+            return 0.0
+        return self.expected(key)
 
     def left_s(self) -> float:
         """Seconds of work left, the coach's own pinning not counted."""
         if self.state == 'done':
             return 0.0
         i = self.keys.index(self.step)
-        later = sum(self.adds(k) for k in self.keys[i + 1 :]) + self.then_s
+        later = sum(self.adds(k) for k in self.keys[i + 1 :])
         took = self.clock() - self.step_t0
         if self.fraction >= TRUSTED:
             now = took * (1 - self.fraction) / self.fraction
