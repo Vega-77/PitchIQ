@@ -551,14 +551,48 @@ class Game:
         self.say('BALL17 DONE %s' % self.game)
 
 
+FAR = 1e6  # px: the frames a cut backward track never ran (NaN would pass the `>` tests)
+
+
+def _track(step, length, forwards=(), agr=0.0):
+    """(xy [length x 2], steps run) of one TAPNext track; step(s) is its position s frames in.
+
+    forwards: for a backward track, the forward track of every gap that uses it (each as long as its gap
+    plus both ends).  A gap is rejected for good at the first inner frame where the two are more than agr
+    px apart, so the track stops once every gap using it is rejected or has all its frames; the frames not
+    run are FAR, which fails the landing and the agreement test.  A gap that is accepted has all its
+    frames, bit for bit.  Without forwards the track runs its whole length.
+    """
+    live = list(forwards)
+    xy = None
+    for s in range(length):
+        p = step(s)
+        if xy is None:
+            xy = np.full((length, 2), FAR, p.dtype)
+        xy[s] = p
+        if forwards:
+            # f[len(f) - 1 - s] is the forward track's place in this frame; the two ends are not inner
+            live = [
+                f
+                for f in live
+                if s < len(f) - 1 and not (s and np.hypot(*(p - f[len(f) - 1 - s])) > agr)
+            ]
+            if not live:
+                return xy, s + 1
+    return xy, length
+
+
 def _bridge(tag, spec):
     """tnclick.py run for several runs of one half at once, each track computed once.
 
     TAPNext steps one frame at a time, so a track is fixed by its first frame and seed: two runs' gaps that start
     (forward) or end (backward) on the same frame at the same pick share their track, and a shorter gap's track is
     the start of a longer one's (checked bit for bit, 2026-11-18).  So each (frame, seed) is tracked once, as far as
-    the longest gap needs it, and every run gets exactly what tnclick.py run would have saved: per gap the forward
-    track, then the backward one only when the forward lands within ANC px of the far pick.
+    the longest gap needs it, and every run gets what tnclick.py run would have saved: per gap the forward
+    track, then the backward one only when the forward lands within ANC px of the far pick.  A backward track
+    stops as soon as every gap using it is rejected (_track), so a rejected gap's saved one may end in FAR; the
+    accepted ones and tnclick.py score's rings are the same (its count of rejections by cause may shift from
+    'agree' to 'land').  With PARTIAL set, which reads rejected tracks, they run to the end.
     spec: run=replay_cache_dir,...  (env as for tnclick.py run: TN_SET, TN_TAGS, MAXGAP, ALLGAPS, TN_ROOT).
     A second thread decodes the next tracks' frames while the card works (read_ahead.py, ~0.4 GB);
     PIQ_BRIDGE_READ_AHEAD=0 turns that off.  The frames and the network's calls are the same.
@@ -601,20 +635,25 @@ def _bridge(tag, spec):
     def read(a, b):
         return E.read_range(cap, a, b, set(range(a, b + 1)))
 
-    def track(first, last, seed, fr):
+    n_run = 0
+
+    def track(first, last, seed, fr, forwards):
+        nonlocal n_run
         order = range(first, last + 1) if last >= first else range(first, last - 1, -1)
         G = E.Group(net, [seed])
         with torch.amp.autocast('cuda', dtype=torch.float16):
-            return np.array([G.step([fr[f]])[0][0] for f in order])
+            xy, steps = _track(lambda s: G.step([fr[order[s]]])[0][0], len(order), forwards, T.AGR)
+        n_run += steps
+        return xy
 
-    def longest(need):
-        """{(frame, x, y): furthest frame} -> {key: track}"""
+    def longest(need, users=None):
+        """{(frame, x, y): furthest frame} -> {key: track}; users: {key: forward tracks} (_track)."""
         todo = sorted(need.items())
         spans = [(min(k[0], v), max(k[0], v)) for k, v in todo]
         out = {}
         with contextlib.closing(read_ahead(spans, read, on=ahead)) as frames:
             for (k, v), fr in zip(todo, frames):
-                out[k] = track(k[0], v, (k[1], k[2]), fr)
+                out[k] = track(k[0], v, (k[1], k[2]), fr, users[k] if users else ())
         return out
 
     fneed, n_all = {}, 0
@@ -625,16 +664,16 @@ def _bridge(tag, spec):
             n_all += j - i + 1
     t0 = time.time()
     F = longest(fneed)
-    bneed = {}
+    bneed, users = {}, {}
     for _, lo, X, Y, g in jobs:
         for i, j in g:
             f = F[(lo + i, X[i], Y[i])][: j - i + 1]
             if np.hypot(*(f[-1] - (X[j], Y[j]))) <= T.ANC:
                 k = (lo + j, X[j], Y[j])
                 bneed[k] = min(bneed.get(k, lo + i), lo + i)
+                users.setdefault(k, []).append(f)
                 n_all += j - i + 1
-    Bk = longest(bneed)
-    n_run = sum(abs(v - k[0]) + 1 for need in (fneed, bneed) for k, v in need.items())
+    Bk = longest(bneed, None if T.PARTIAL else users)
     for op, lo, X, Y, g in jobs:
         res = []
         for i, j in g:
