@@ -91,6 +91,18 @@ export function refuseDeletesOf(pattern, code = 'permission-denied') {
 
 export function acceptDeletes() { refusingDeletes = null; }
 
+let stallingDeletes = null;
+let stalled = [];
+
+/** A batch deleting a path matching `pattern` gets no answer until `answerStalled`. */
+export function stallDeletesOf(pattern) { stallingDeletes = pattern; }
+
+/** The signal comes back: what stalled lands, and its promises resolve, late. */
+export async function answerStalled() {
+    stallingDeletes = null;
+    for (const land of stalled.splice(0)) land();
+}
+
 /** The server's answer to a write, or its silence. */
 const acknowledge = () => (online
     ? Promise.resolve()
@@ -100,6 +112,8 @@ const acknowledge = () => (online
 export function reset() {
     store.clear();
     listeners.clear();
+    stallingDeletes = null;
+    stalled = [];
     online = true;
     refusing = null;
     refusingDeletes = null;
@@ -332,6 +346,13 @@ export function writeBatch() {
             return this;
         },
         commit() {
+            if (stallingDeletes && deleted.some((path) => stallingDeletes.test(path))) {
+                return new Promise((resolve) => stalled.push(() => {
+                    queued.forEach((apply) => apply());
+                    notify();
+                    resolve();
+                }));
+            }
             // Applied locally in one go and acknowledged as one write, which is
             // what a batch is: it queues offline rather than failing, and that
             // is the reason the tagging tool uses batches and not transactions.

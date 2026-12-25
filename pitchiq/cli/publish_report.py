@@ -56,7 +56,15 @@ import json
 import sys
 from pathlib import Path
 
-from pitchiq.publish_to_firestore import NAMES_REFUSED_RC, NamesRefused, PublishError, publish
+from pitchiq.publish_to_firestore import (
+    DELETED_NOTE,
+    MATCH_DELETED_RC,
+    NAMES_REFUSED_RC,
+    NamesRefused,
+    PublishError,
+    publish,
+)
+from pitchiq.run_progress import MatchDeleted
 
 # What a dry run assumes about every mapped player, and the reason the count it
 # prints is an upper bound rather than a prediction.
@@ -239,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
             key_path=args.key,
             client=client,
         )
+    except MatchDeleted:
+        print(DELETED_NOTE, file=sys.stderr)
+        return MATCH_DELETED_RC
     except NamesRefused as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return NAMES_REFUSED_RC

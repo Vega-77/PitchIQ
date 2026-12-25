@@ -72,7 +72,8 @@ class FakeCollection:
 
 class FakeClient:
     def __init__(self):
-        self.store: dict[str, dict] = {}
+        # the match itself: publishing asks that it is still there
+        self.store: dict[str, dict] = {'teams/T/matches/M': {}}
         self.log: list[tuple[str, str]] = []
 
     def collection(self, name):
@@ -135,7 +136,7 @@ def test_a_document_over_a_megabyte_is_refused_before_anything_is_written():
 def test_a_rerun_removes_the_chunks_it_no_longer_has():
     client = FakeClient()
     publish_viewer(*an_export(), 'T', 'M', client=client)
-    assert sorted(client.store) == sorted(
+    assert sorted(p for p in client.store if p.startswith(BASE)) == sorted(
         f'{BASE}/{d}' for d in ('xy1_00', 'xy1_01', 'xy2_00', 'moments', 'index')
     )
     client.log.clear()

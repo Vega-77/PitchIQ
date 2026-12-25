@@ -397,6 +397,23 @@ const LARGE = ['cvStats', 'cvViewer', 'cvPano'];
  * Read from the server, never the tablet's cache: a cached list can be short,
  * and what it left out would stay behind for good.
  */
+/** How long one read or write may go unanswered before a delete gives up. */
+const STALL_MS = 20000;
+
+/**
+ * `promise`, or an error after STALL_MS: with no signal a write is only queued,
+ * and its promise does not settle. A late answer is ignored; the write may still
+ * land, which a second go finds already done.
+ */
+function answered(promise) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(
+            () => reject(Object.assign(new Error('No answer.'), { code: 'stalled' })), STALL_MS
+        );
+        promise.then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+}
+
 async function matchRecords(teamId, matchId) {
     const names = [
         'cvStats', 'cvViewer', 'cvPano', 'cvRun', 'playerReports',
@@ -404,9 +421,9 @@ async function matchRecords(teamId, matchId) {
     ];
     const groups = await Promise.all(names.map(async (name) => ({
         name,
-        ids: (await getDocsFromServer(
+        ids: (await answered(getDocsFromServer(
             collection(db, 'teams', teamId, 'matches', matchId, name)
-        )).docs.map((d) => d.id),
+        ))).docs.map((d) => d.id),
     })));
     return groups.filter((g) => g.ids.length);
 }
@@ -429,6 +446,7 @@ async function matchRecords(teamId, matchId) {
 export async function deleteMatch(teamId, matchId) {
     const base = ['teams', teamId, 'matches', matchId];
     let removed = 0;
+    let sent = false;
 
     const remove = async (groups) => {
         for (const { name, ids } of groups) {
@@ -437,7 +455,8 @@ export async function deleteMatch(teamId, matchId) {
                 const batch = writeBatch(db);
                 const some = ids.slice(at, at + size);
                 for (const id of some) batch.delete(doc(db, ...base, name, id));
-                await batch.commit();
+                sent = true;
+                await answered(batch.commit());
                 removed += some.length;
             }
         }
@@ -453,7 +472,8 @@ export async function deleteMatch(teamId, matchId) {
                 { code: 'left-behind' },
             );
         }
-        await deleteDoc(doc(db, ...base));
+        sent = true;
+        await answered(deleteDoc(doc(db, ...base)));
     } catch (err) {
         let message = 'Check the connection and try again.';
         if (err?.code === 'permission-denied') {
@@ -462,7 +482,9 @@ export async function deleteMatch(teamId, matchId) {
         } else if (err?.code === 'left-behind') {
             message = `${err.message} Try again.`;
         }
-        throw Object.assign(new Error(message), { partial: removed > 0 });
+        // A write that was sent and never answered may or may not have landed.
+        const partial = removed > 0 || (err?.code === 'stalled' && sent);
+        throw Object.assign(new Error(message), { partial });
     }
 
     // A tablet's tap can land between the read-back and the match going. The

@@ -37,6 +37,7 @@ from .report_export import (
     identity_mode_of,
     ours_team_of,
 )
+from .run_progress import MatchDeleted, match_gone
 from .stat_bar import barred_fields, stat_bar
 
 if TYPE_CHECKING:
@@ -109,6 +110,12 @@ class NamesRefused(PublishError):
 # `publish_report` and `publish_viewer` exit with this when they raise NamesRefused (other
 # refusals exit 1), so `process_match` can stop at once instead of retrying.
 NAMES_REFUSED_RC = 3
+# and with this when the match was deleted on the site (run_progress.MatchDeleted)
+MATCH_DELETED_RC = 4
+DELETED_NOTE = (
+    'the match was deleted on the site (or there is no match with this id), so it was not '
+    'published. The results on this computer are kept.'
+)
 
 
 def _check_key(path: str | None) -> Path:
@@ -1035,6 +1042,18 @@ def _land_with_answer(db, match_ref, held: dict, new_clusters, linked: bool) -> 
     return _run_in_transaction(db, body)
 
 
+def _stop_if_deleted(client, team: str, match: str, collection, written) -> None:
+    """Raise MatchDeleted when the match is gone, taking back what this publish had written."""
+    if not match_gone(client, team, match):
+        return
+    for did in written:
+        try:
+            collection.document(did).delete()
+        except Exception:  # the stop is what matters
+            pass
+    raise MatchDeleted('the match was deleted on the site')
+
+
 def publish(
     report_json: dict,
     team_id: str,
@@ -1056,6 +1075,7 @@ def publish(
 
     match_ref = db.collection('teams').document(team_id).collection('matches').document(match_id)
     stats = match_ref.collection(CV_STATS_COLLECTION)
+    _stop_if_deleted(db, team_id, match_id, stats, ())
     check_names_match_mode(match_ref, identity_mode_of(report_json))  # right before any write
 
     written = {
@@ -1099,12 +1119,18 @@ def publish(
     # them lying about, and someone who re-runs the pipeline has asked for them
     # back. It is also why the control says the pipeline can produce them again.
     held = {}
+    sent = []
+    last = list(docs)[-1]
     for did, data in docs.items():
         if atomic and did in (IDENTITY_DOC, SUMMARY_DOC):
             held[did] = data
             continue
+        if did == last:  # again before the last write: it may have been deleted meanwhile
+            _stop_if_deleted(db, team_id, match_id, stats, sent)
         stats.document(did).set(data)
+        sent.append(did)
     if held:
+        _stop_if_deleted(db, team_id, match_id, stats, sent)
         written['warnings'] = _land_with_answer(
             db, match_ref, held, report_json.get('clusters'), linked
         )
@@ -1251,9 +1277,14 @@ def publish_viewer(
     match_ref = db.collection('teams').document(team_id).collection('matches').document(match_id)
     check_names_match_mode(match_ref, identity_mode_of(index))  # right before any write
     viewer = match_ref.collection(VIEWER_COLLECTION)
+    _stop_if_deleted(db, team_id, match_id, viewer, ())
     before = [d.id for d in viewer.list_documents()]
+    sent = []
     for did, data in docs.items():
+        if did == VIEWER_INDEX_DOC:  # the last write
+            _stop_if_deleted(db, team_id, match_id, viewer, sent)
         viewer.document(did).set(data)
+        sent.append(did)
     stale = sorted(d for d in before if d not in docs)
     for did in stale:
         viewer.document(did).delete()

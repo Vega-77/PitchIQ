@@ -88,7 +88,8 @@ class Col:
 
 class Site:
     def __init__(self, docs=None, fail_reads=()):
-        self.docs = dict(docs or {})
+        # the match itself: publishing asks that it is still there
+        self.docs = {'teams/T/matches/M': {}, **(docs or {})}
         self.reads, self.writes = [], []
         self.fail_reads = fail_reads
 
