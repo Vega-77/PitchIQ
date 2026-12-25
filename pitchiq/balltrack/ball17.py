@@ -38,6 +38,7 @@ old gate reads cls_C and would blank stretches the new classifier is sure of.
 """
 
 import argparse
+import contextlib
 import glob
 import os
 import shutil
@@ -559,6 +560,8 @@ def _bridge(tag, spec):
     the longest gap needs it, and every run gets exactly what tnclick.py run would have saved: per gap the forward
     track, then the backward one only when the forward lands within ANC px of the far pick.
     spec: run=replay_cache_dir,...  (env as for tnclick.py run: TN_SET, TN_TAGS, MAXGAP, ALLGAPS, TN_ROOT).
+    A second thread decodes the next tracks' frames while the card works (read_ahead.py, ~0.4 GB);
+    PIQ_BRIDGE_READ_AHEAD=0 turns that off.  The frames and the network's calls are the same.
     """
     import cv2
     import torch
@@ -572,6 +575,7 @@ def _bridge(tag, spec):
     from pitchiq import extras
 
     extras.tapnext_missing = lambda: []
+    from pitchiq.balltrack.read_ahead import read_ahead
     from pitchiq.balltrack.tapnext_bridge import tn_engine as E
 
     jobs = []
@@ -592,10 +596,12 @@ def _bridge(tag, spec):
         input_resolution=E.S,
     )._model
     cap = cv2.VideoCapture(T.VID[tag][0])
+    ahead = os.environ.get('PIQ_BRIDGE_READ_AHEAD', '1') != '0'
 
-    def track(first, last, seed):
-        a, b = min(first, last), max(first, last)
-        fr = E.read_range(cap, a, b, set(range(a, b + 1)))
+    def read(a, b):
+        return E.read_range(cap, a, b, set(range(a, b + 1)))
+
+    def track(first, last, seed, fr):
         order = range(first, last + 1) if last >= first else range(first, last - 1, -1)
         G = E.Group(net, [seed])
         with torch.amp.autocast('cuda', dtype=torch.float16):
@@ -603,7 +609,13 @@ def _bridge(tag, spec):
 
     def longest(need):
         """{(frame, x, y): furthest frame} -> {key: track}"""
-        return {k: track(k[0], v, (k[1], k[2])) for k, v in sorted(need.items())}
+        todo = sorted(need.items())
+        spans = [(min(k[0], v), max(k[0], v)) for k, v in todo]
+        out = {}
+        with contextlib.closing(read_ahead(spans, read, on=ahead)) as frames:
+            for (k, v), fr in zip(todo, frames):
+                out[k] = track(k[0], v, (k[1], k[2]), fr)
+        return out
 
     fneed, n_all = {}, 0
     for _, lo, X, Y, g in jobs:
