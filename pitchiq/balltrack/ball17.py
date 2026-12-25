@@ -38,8 +38,11 @@ old gate reads cls_C and would blank stretches the new classifier is sure of.
 """
 
 import argparse
+import contextlib
 import glob
+import hashlib
 import os
+import pickle
 import shutil
 import subprocess
 import sys
@@ -101,10 +104,11 @@ FS_ENV = dict(OPENBLAS_NUM_THREADS='1')
 # Commit the 3D chain asks for (private bytes of its process tree, measured on eb1 2026-12-23, BLAS on one
 # thread, PitchIQ-data/s4-3/balltest): 2.6 GB with 16 flight-search workers = 0.15 GB each + 0.3 GB for
 # mk3d and the search's parent. The other half's TAPNext bridges run beside it (7.8-7.9 GB of private
-# bytes for the whole of 15 minutes on eb2, 2026-12-24; 8.05 GB traced in a clicked-gaps eb run), so a 3D that starts before them keeps that much free.
+# bytes for the whole of 15 minutes on eb2, 2026-12-24; 8.05 GB traced in a clicked-gaps eb run; the frames read ahead add 0.4 GB, 2026-12-25), so a 3D that
+# starts before them keeps 8.4 GB free.
 FS_WORKER_GB = 0.15
 FS_BASE_GB = 0.3
-BRIDGE_BESIDE_GB = 8.0
+BRIDGE_BESIDE_GB = 8.4
 # Overlap or wait (2026-12-23). One half's 3D can run beside the next half's bridges (overlap) or after
 # them (wait). The bridges take B, the 3D T(n) with n processes; overlapped the pair takes max(B, T(n)) (the
 # bridges are the longer: 3D / bridges = 0.25 to 0.9 in the logs of 8 real halves), waiting B + T(want).
@@ -337,6 +341,12 @@ class Game:
             )
         self.say('round %d scores -> %s (a %.4f b %.4f)' % (r, out, aa, bb))
 
+    def drop_fit_rows(self):
+        """Remove the shared rows the fits keep between rounds (~2.3 GB).  Also at the start of a run, so
+        a file left by a stopped one, perhaps cut from other inputs, is never read."""
+        for p in glob.glob(os.path.join(self.W, FIT_ROWS % '*') + '*'):
+            os.remove(p)
+
     # 3
     RUNS = (1, 3)  # run A: round-1 scores, run B: round-3 scores
 
@@ -505,8 +515,10 @@ class Game:
             )
         )
         self.caches()
+        self.drop_fit_rows()
         for r in (1, 2, 3):
             self.round(r)
+        self.drop_fit_rows()
         for r in self.RUNS:
             self.replay(r)
         prev, err = None, []
@@ -550,15 +562,51 @@ class Game:
         self.say('BALL17 DONE %s' % self.game)
 
 
+FAR = 1e6  # px: the frames a cut backward track never ran (NaN would pass the `>` tests)
+
+
+def _track(step, length, forwards=(), agr=0.0):
+    """(xy [length x 2], steps run) of one TAPNext track; step(s) is its position s frames in.
+
+    forwards: for a backward track, the forward track of every gap that uses it (each as long as its gap
+    plus both ends).  A gap is rejected for good at the first inner frame where the two are more than agr
+    px apart, so the track stops once every gap using it is rejected or has all its frames; the frames not
+    run are FAR, which fails the landing and the agreement test.  A gap that is accepted has all its
+    frames, bit for bit.  Without forwards the track runs its whole length.
+    """
+    live = list(forwards)
+    xy = None
+    for s in range(length):
+        p = step(s)
+        if xy is None:
+            xy = np.full((length, 2), FAR, p.dtype)
+        xy[s] = p
+        if forwards:
+            # f[len(f) - 1 - s] is the forward track's place in this frame; the two ends are not inner
+            live = [
+                f
+                for f in live
+                if s < len(f) - 1 and not (s and np.hypot(*(p - f[len(f) - 1 - s])) > agr)
+            ]
+            if not live:
+                return xy, s + 1
+    return xy, length
+
+
 def _bridge(tag, spec):
     """tnclick.py run for several runs of one half at once, each track computed once.
 
     TAPNext steps one frame at a time, so a track is fixed by its first frame and seed: two runs' gaps that start
     (forward) or end (backward) on the same frame at the same pick share their track, and a shorter gap's track is
     the start of a longer one's (checked bit for bit, 2026-11-18).  So each (frame, seed) is tracked once, as far as
-    the longest gap needs it, and every run gets exactly what tnclick.py run would have saved: per gap the forward
-    track, then the backward one only when the forward lands within ANC px of the far pick.
+    the longest gap needs it, and every run gets what tnclick.py run would have saved: per gap the forward
+    track, then the backward one only when the forward lands within ANC px of the far pick.  A backward track
+    stops as soon as every gap using it is rejected (_track), so a rejected gap's saved one may end in FAR; the
+    accepted ones and tnclick.py score's rings are the same (its count of rejections by cause may shift from
+    'agree' to 'land').  With PARTIAL set, which reads rejected tracks, they run to the end.
     spec: run=replay_cache_dir,...  (env as for tnclick.py run: TN_SET, TN_TAGS, MAXGAP, ALLGAPS, TN_ROOT).
+    A second thread decodes the next tracks' frames while the card works (read_ahead.py, ~0.4 GB);
+    PIQ_BRIDGE_READ_AHEAD=0 turns that off.  The frames and the network's calls are the same.
     """
     import cv2
     import torch
@@ -572,6 +620,7 @@ def _bridge(tag, spec):
     from pitchiq import extras
 
     extras.tapnext_missing = lambda: []
+    from pitchiq.balltrack.read_ahead import read_ahead
     from pitchiq.balltrack.tapnext_bridge import tn_engine as E
 
     jobs = []
@@ -592,18 +641,31 @@ def _bridge(tag, spec):
         input_resolution=E.S,
     )._model
     cap = cv2.VideoCapture(T.VID[tag][0])
+    ahead = os.environ.get('PIQ_BRIDGE_READ_AHEAD', '1') != '0'
 
-    def track(first, last, seed):
-        a, b = min(first, last), max(first, last)
-        fr = E.read_range(cap, a, b, set(range(a, b + 1)))
+    def read(a, b):
+        return E.read_range(cap, a, b, set(range(a, b + 1)))
+
+    n_run = 0
+
+    def track(first, last, seed, fr, forwards):
+        nonlocal n_run
         order = range(first, last + 1) if last >= first else range(first, last - 1, -1)
         G = E.Group(net, [seed])
         with torch.amp.autocast('cuda', dtype=torch.float16):
-            return np.array([G.step([fr[f]])[0][0] for f in order])
+            xy, steps = _track(lambda s: G.step([fr[order[s]]])[0][0], len(order), forwards, T.AGR)
+        n_run += steps
+        return xy
 
-    def longest(need):
-        """{(frame, x, y): furthest frame} -> {key: track}"""
-        return {k: track(k[0], v, (k[1], k[2])) for k, v in sorted(need.items())}
+    def longest(need, users=None):
+        """{(frame, x, y): furthest frame} -> {key: track}; users: {key: forward tracks} (_track)."""
+        todo = sorted(need.items())
+        spans = [(min(k[0], v), max(k[0], v)) for k, v in todo]
+        out = {}
+        with contextlib.closing(read_ahead(spans, read, on=ahead)) as frames:
+            for (k, v), fr in zip(todo, frames):
+                out[k] = track(k[0], v, (k[1], k[2]), fr, users[k] if users else ())
+        return out
 
     fneed, n_all = {}, 0
     for _, lo, X, Y, g in jobs:
@@ -613,16 +675,16 @@ def _bridge(tag, spec):
             n_all += j - i + 1
     t0 = time.time()
     F = longest(fneed)
-    bneed = {}
+    bneed, users = {}, {}
     for _, lo, X, Y, g in jobs:
         for i, j in g:
             f = F[(lo + i, X[i], Y[i])][: j - i + 1]
             if np.hypot(*(f[-1] - (X[j], Y[j]))) <= T.ANC:
                 k = (lo + j, X[j], Y[j])
                 bneed[k] = min(bneed.get(k, lo + i), lo + i)
+                users.setdefault(k, []).append(f)
                 n_all += j - i + 1
-    Bk = longest(bneed)
-    n_run = sum(abs(v - k[0]) + 1 for need in (fneed, bneed) for k, v in need.items())
+    Bk = longest(bneed, None if T.PARTIAL else users)
     for op, lo, X, Y, g in jobs:
         res = []
         for i, j in g:
@@ -641,16 +703,46 @@ def _bridge(tag, spec):
     print('BRIDGE DONE', flush=True)
 
 
+FIT_ROWS = 'fit_rows_%s.pkl'  # in the game's work folder, only while go() runs the rounds
+
+
+def _saved(load, path):
+    """load, its result kept in a file for the next process: read back when the file is there, one file
+    per set of arguments (`path` with their hash).  A write that fails (disk full) is reported and the run
+    goes on without the file."""
+    stem, ext = os.path.splitext(path)
+
+    def read(*args):
+        path = '%s_%s%s' % (stem, hashlib.md5(repr(args).encode()).hexdigest()[:8], ext)
+        if os.path.exists(path):
+            with open(path, 'rb') as fh:
+                return pickle.load(fh)
+        out = load(*args)
+        try:
+            with open(path + '.tmp', 'wb') as fh:
+                pickle.dump(out, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(path + '.tmp', path)
+        except OSError as e:
+            print('shared rows not kept for the next round: %s' % e, flush=True)
+            if os.path.exists(path + '.tmp'):
+                os.remove(path + '.tmp')
+        return out
+
+    return read
+
+
 def _fit(game, tags, bt, W, runs, seeds):
     """Seeds of one round: held.fit for this game with W as its folder (run with no ST_/BP_ env).  runs and seeds
-    are comma lists; the shared dev rows are read once for all of them (same rows, so the same models)."""
+    are comma lists.  The shared dev rows are read once for all of them and kept in W (_saved) for the next
+    rounds' fits (same arrays, so the same models; reading them draws no random numbers)."""
     import functools
 
     sys.path.insert(0, SELF)
     import held
 
     for mod, fn in ((held.T1, 'base_data'), (held.T2, 'click_rows'), (held.T2, 'pseudo_rows')):
-        setattr(mod, fn, functools.lru_cache(maxsize=None)(getattr(mod, fn)))
+        load = _saved(getattr(mod, fn), os.path.join(W, FIT_ROWS % fn))
+        setattr(mod, fn, functools.lru_cache(maxsize=None)(load))
     held.HO = W
     held.hpieces = lambda g: [
         os.path.basename(p)[:-4]
