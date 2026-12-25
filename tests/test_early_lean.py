@@ -1,4 +1,4 @@
-"""The lean start (on unless PIQ_EARLY_LEAN=0): the first pass may start beside the panoramas.
+"""The lean start (on unless PIQ_EARLY_LEAN=0): the first pass starts beside the panoramas.
 
 It starts with fewer detector processes and no classifier until the panoramas are made. On
 by default; switched off it starts exactly what it did before there was one."""
