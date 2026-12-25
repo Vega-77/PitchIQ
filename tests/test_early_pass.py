@@ -217,6 +217,7 @@ def test_a_pass_started_after_its_go_file_runs_at_normal_priority(run):
 def test_the_first_pass_starts_early_only_with_commit_for_both(
     run, monkeypatch, free, panos_done, starts_early
 ):
+    monkeypatch.setenv('PIQ_EARLY_LEAN', '0')  # the whole pass's rule; lean: test_early_lean
     starts = fake_start(run)
     monkeypatch.setattr(pm, 'start_second', lambda r, frames: None)
     monkeypatch.setattr(preflight, 'free_commit_gb', lambda: free)
@@ -227,6 +228,7 @@ def test_the_first_pass_starts_early_only_with_commit_for_both(
 
 
 def test_a_pass_not_started_early_says_so_with_the_figures(run, monkeypatch):
+    monkeypatch.setenv('PIQ_EARLY_LEAN', '0')  # the whole pass's figures
     fake_start(run)
     monkeypatch.setattr(preflight, 'free_commit_gb', lambda: 20.0)
     pm.start_early(run, FRAMES)

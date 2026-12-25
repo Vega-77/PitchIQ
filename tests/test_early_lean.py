@@ -1,7 +1,7 @@
-"""PIQ_EARLY_LEAN=1: the first half's pass may start beside the panoramas in less memory.
+"""The lean start (on unless PIQ_EARLY_LEAN=0): the first half's pass may start beside the panoramas in less memory.
 
-It starts with fewer detector processes and no classifier until the panoramas are made. Off
-by default, and off it starts exactly what it did."""
+It starts with fewer detector processes and no classifier until the panoramas are made. On
+by default; switched off it starts exactly what it did before there was one."""
 
 import os
 import threading
@@ -80,16 +80,20 @@ def said(r):
     return log.read_text(encoding='utf-8') if log.exists() else ''
 
 
-def test_off_by_default_a_pass_with_no_room_waits(run, monkeypatch):
+@pytest.mark.parametrize('value', ['0', '', 'no'])  # as PIQ_FAST_CORES: only '1' and unset are on
+def test_switched_off_a_pass_with_no_room_waits(run, monkeypatch, value):
     commit(monkeypatch, 25.0)
+    monkeypatch.setenv('PIQ_EARLY_LEAN', value)
     pm.start_early(run, FRAMES)
     assert run.starts == [] and not run.lean
     assert 'it runs in its usual place: 25.0 GB of commit free, 29.5 GB needed' in said(run)
 
 
-def test_on_it_starts_lean(run, monkeypatch):
+@pytest.mark.parametrize('value', [None, '1'])
+def test_on_it_starts_lean(run, monkeypatch, value):
     commit(monkeypatch, 25.0)
-    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
+    if value:
+        monkeypatch.setenv('PIQ_EARLY_LEAN', value)
     pm.panos_file(run).touch()  # an older run's
     pm.start_early(run, FRAMES)
     ship = run.out / 'ship_zz1'
@@ -101,17 +105,41 @@ def test_on_it_starts_lean(run, monkeypatch):
     assert '9 detector processes and no classifier' in said(run)
 
 
-def test_on_with_room_for_a_whole_pass_nothing_changes(run, monkeypatch):
-    commit(monkeypatch, 40.0)
-    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
+@pytest.mark.parametrize('free', [29.5, 40.0])
+def test_with_room_for_a_whole_pass_it_is_not_lean(run, monkeypatch, free):
+    commit(monkeypatch, free)
     pm.start_early(run, FRAMES)
     assert run.starts == [('pitchiq.balltrack.half', 'zz1', 0, 99, '--after', run.out / 'ship_zz1')]
     assert not run.lean
+    assert f'started early and whole, beside the panoramas: {free:.1f} GB' in said(run)
+
+
+@pytest.mark.parametrize('free', [25.0, 40.0])
+def test_no_early_switches_the_early_start_off_altogether(run, monkeypatch, free):
+    commit(monkeypatch, free)
+    run.a.no_early = True
+    pm.start_early(run, FRAMES)
+    assert run.starts == [] and not run.lean and run.early_watch is None
+    assert 'not started early (--no-early)' in said(run)
+
+
+@pytest.mark.parametrize('free', [21.0, 23.0, 25.0])
+def test_a_resume_with_the_panoramas_made_goes_as_without_the_switch(run, monkeypatch, free):
+    commit(monkeypatch, free)
+    monkeypatch.setattr(pincal, 'prepped', lambda t: True)
+    log = pm.TRACK / 'half' / 'zz1' / 'log.txt'  # the first half has started already
+    log.parent.mkdir(parents=True)
+    log.write_text('[  1.0 min] players  0..99 detected', encoding='utf-8')
+    monkeypatch.setenv('PIQ_EARLY_LEAN', '0')
+    pm.start_early(run, FRAMES)
+    off, run.starts = run.starts, []
+    monkeypatch.delenv('PIQ_EARLY_LEAN')
+    pm.start_early(run, FRAMES)
+    assert run.starts == off and not run.lean
 
 
 def test_on_with_too_little_it_waits_and_says_so_once(run, monkeypatch):
     commit(monkeypatch, 21.1)
-    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
     pm.start_early(run, FRAMES)
     assert run.starts == []
     assert said(run).count('pass zz1:') == 1 and '21.2 GB needed' in said(run)
@@ -119,7 +147,6 @@ def test_on_with_too_little_it_waits_and_says_so_once(run, monkeypatch):
 
 def test_on_with_the_panoramas_made_there_is_no_lean_start(run, monkeypatch):
     commit(monkeypatch, 21.0)  # 22.5 is what a whole pass without a panorama asks
-    monkeypatch.setenv('PIQ_EARLY_LEAN', '1')
     monkeypatch.setattr(pincal, 'prepped', lambda t: True)
     pm.start_early(run, FRAMES)
     assert run.starts == [] and '22.5 GB needed' in said(run)

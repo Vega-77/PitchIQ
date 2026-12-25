@@ -37,6 +37,9 @@ this command prints when each one starts and ends.
                 shipped chain (the one stage that reads the camera) waits for the
                 calibration. Once it has done everything else, the second half's
                 starts too, its shipped chain after the first half's pass.
+                Where memory is short for a whole pass beside the panoramas,
+                the first starts lean (fewer processes until they are made);
+                `PIQ_EARLY_LEAN=0` switches that off.
                 `--no-early` passes each half after the calibration instead, as
                 before 2026-11-23
   4. ball, map  at the same time: the look #17 ball over both halves
@@ -1418,10 +1421,13 @@ def ship_file(r: Run, t: str) -> Path:
 def start_early(r: Run, halves) -> None:
     """The first half's pass, started while the coach pins; the second's follows it."""
     h1 = r.tags[0]
-    if r.a.no_early or passed(h1):
+    if passed(h1):
+        return
+    if r.a.no_early:
+        r.say(f'pass {h1}: not started early (--no-early), it runs in its usual place')
         return
     lean = None
-    if os.environ.get('PIQ_EARLY_LEAN') == '1':
+    if os.environ.get('PIQ_EARLY_LEAN', '1') == '1':  # on unless switched off
         room, lean = early_room_lean(r, h1)
         if not room:
             return
@@ -1445,7 +1451,7 @@ def panos_file(r: Run) -> Path:
 
 
 def early_room_lean(r: Run, t: str) -> tuple[bool, tuple[int, int] | None]:
-    """early_room with PIQ_EARLY_LEAN=1: (whether half t's pass may start early, the two
+    """early_room with the lean start on (unless PIQ_EARLY_LEAN=0): (whether half t's pass may start early, the two
     detector counts of a lean one or None for a whole one). Lean only where a whole one has
     no room and a panorama is still to be made; one line says which of the three it is."""
     from pitchiq.balltrack import config
@@ -1455,14 +1461,17 @@ def early_room_lean(r: Run, t: str) -> tuple[bool, tuple[int, int] | None]:
     pano = any(not PC.prepped(u) for u in r.tags)
     ok, why = preflight.early_pass_room(pano)
     if ok:
+        beside = 'beside the panoramas' if pano else 'the panoramas being made already'
+        r.say(f'pass {t}: started early and whole, {beside}: {why}')
         return True, None
     lean, more = preflight.early_lean(config.HALF_WORKERS) if pano else (None, why)
     if lean is None:
         r.say(f'pass {t}: not started early, it runs in its usual place: {more}')
         return False, None
     r.say(
-        f'pass {t}: started early and lean: {lean[0]} detector processes and no classifier '
-        f'until the panoramas are made, then {lean[1]} processes: {more}'
+        f'pass {t}: started early and lean, as a whole one has no room beside a panorama: '
+        f'{lean[0]} detector processes and no classifier until the panoramas are made, then '
+        f'{lean[1]} processes: {more}'
     )
     return True, lean
 
