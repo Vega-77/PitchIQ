@@ -1025,7 +1025,16 @@ def pins_saved(tag: str) -> bool:
     """The pins for this half are already on this PC (nothing to send or fetch for it)."""
     from pitchiq.experiments import pincal as PC
 
-    return (PC.here(tag) / 'pins.json').exists()
+    path = PC.here(tag) / 'pins.json'
+    return path.exists() and (registered(tag) or not carried_over(json.loads(path.read_text())))
+
+
+def carried_over(doc) -> bool:
+    """Whether a pins file was carried over by a run, not set by a person. Marked `carried`;
+    files from before the mark name the half they came from in `from` (one word, a tag)."""
+    if not isinstance(doc, dict):
+        return False
+    return bool(doc.get('carried')) or re.fullmatch(r'\w+', str(doc.get('from', ''))) is not None
 
 
 def pin_url(r: Run, tag: str) -> str:
@@ -1078,20 +1087,26 @@ def step_pins(r: Run, halves) -> None:
             offer(r, db, h1)
     if r.lean:
         panos_file(r).touch()  # the panoramas' commit is free: the early pass goes up
-    moved = not transfer(r, h1, h2)['ok']
-    if moved:
-        r.say(f'camera: it moved between the halves, so {h2} needs pins of its own')
+    t = transfer(r, h1, h2)
+    moved = not t['ok']
+    if moved or needs_zoom_pins(t, h2):
+        why = (
+            'it moved between the halves'
+            if moved
+            else f'the zoom of {h2} could not be measured ({t.get("zoom_why", "")})'
+        )
+        r.say(f'camera: {why}, so {h2} needs pins of its own')
+        drop_carried(h1, h2)
         if src:
             pins_from_game(r, h2)
         offer(r, db, h2)
     else:
-        r.say(f"camera: it stayed put, so {h1}'s pins will carry to {h2}")
+        r.say(f"camera: it stayed put, so {h1}'s pins will carry to {h2}, unless it has its own")
 
-    need = [h1, h2] if moved else [h1]
     while not pins_fit(r, db, moved):
         pass  # the pins were turned down and the coach told why: wait for new ones
     if db is not None:
-        for t in need:
+        for t in r.tags:
             if (PC.here(t) / 'pins_rejected.json').exists():
                 PC.mark_problem(db, r.a.team, r.a.match, int(t[-1]), '')
     for t in r.tags:
@@ -1110,6 +1125,10 @@ def transfer(r: Run, src: str, dst: str) -> dict:
     from pitchiq.experiments import pincal as PC
 
     path = PC.here(dst) / f'transfer_from_{src}.json'
+    if path.exists() and not keeps_pins(dst):
+        old = json.loads(path.read_text())
+        if old.get('ok') and 'zoom' not in old:
+            path.unlink()  # written before the zoom was measured, and pins are still to carry
     if not path.exists():
         r.py(f'transfer_{dst}', 'pitchiq.experiments.pincal', 'transfer', src, dst, check=False)
     if not path.exists():
@@ -1142,6 +1161,12 @@ def pins_from_game(r: Run, tag: str) -> None:
         raise Stop(
             f"--pins-from {r.a.pins_from}: {src}'s camera stood somewhere else ({t.get('why')}), "
             f'so its pins cannot carry to {tag}. Leave out --pins-from and pin the field.'
+        )
+    if not t.get('zoom'):
+        raise Stop(
+            f"--pins-from {r.a.pins_from}: {tag}'s zoom against {src}'s could not be measured "
+            f'({t.get("zoom_why", "")}), so its pins cannot carry. Leave out --pins-from and pin '
+            'the field.'
         )
     got = PC.carry_pins(src, tag)
     (PC.here(tag) / 'pins.json').write_text(json.dumps(got, indent=1))
@@ -1198,24 +1223,103 @@ def wait_for_pins(r: Run, db, tag: str) -> None:
         time.sleep(PIN_POLL_S)
 
 
+def keeps_pins(tag: str) -> bool:
+    """Already calibrated from pins that are still here: nothing is carried onto it again."""
+    from pitchiq.experiments import pincal as PC
+
+    return registered(tag) and (PC.here(tag) / 'pins.json').exists()
+
+
+def needs_zoom_pins(t: dict, h2: str) -> bool:
+    """The camera stayed put, but the second half's zoom could not be told, so the first
+    half's pins cannot be carried to it (not asked of a half already calibrated)."""
+    return bool(t['ok']) and not t.get('zoom') and not keeps_pins(h2)
+
+
+def drop_carried(h1: str, h2: str) -> None:
+    """Remove second-half pins that were only carried from the first."""
+    from pitchiq.experiments import pincal as PC
+
+    path = PC.here(h2) / 'pins.json'
+    if path.exists() and json.loads(path.read_text()).get('from') == h1:
+        path.unlink()
+
+
+def page_pins(r: Run, db, tag: str) -> None:
+    """Pins the coach saved on the match for a half that is still to calibrate, taken where
+    this PC has none of a person's: they win over carried ones."""
+    from pitchiq.experiments import pincal as PC
+
+    path = PC.here(tag) / 'pins.json'
+    if db is None or registered(tag):
+        return
+    if path.exists() and not carried_over(json.loads(path.read_text())):
+        return
+    got = PC.read_pins(db, r.a.team, r.a.match, int(tag[-1]))
+    if not got or not got['pins']:
+        return
+    rejected = PC.here(tag) / 'pins_rejected.json'
+    if rejected.exists() and json.loads(rejected.read_text()).get('at') == got['at']:
+        return
+    path.write_text(json.dumps(got, indent=1))
+    r.say(f'camera {tag}: {len(got["pins"])} pins from the match (saved {got["at"]})')
+
+
+def own_pins(r: Run) -> bool:
+    """Whether the second half has pins of its own, which always win over carried ones:
+    set by a person (on this PC or, through page_pins, on the match), or turned down before
+    (then new ones are waited for, not replaced by carried ones)."""
+    from pitchiq.experiments import pincal as PC
+
+    h2 = r.tags[1]
+    path = PC.here(h2) / 'pins.json'
+    if path.exists() and not carried_over(json.loads(path.read_text())):
+        return True
+    return (PC.here(h2) / 'pins_rejected.json').exists()
+
+
 def pins_fit(r: Run, db, moved: bool) -> bool:
-    """Wait for the pins each half needs, carry the first half's over if the camera
-    stayed put, and check every pin against the rest (seconds, before the 5-minute
-    calibration). False when a set was turned down: it is set aside and the pin page
-    names the pin, and the caller waits for new ones."""
+    """Wait for the pins each half needs, carry the first half's over to a second half that
+    has none of its own if the camera stayed put, and check every pin against the rest
+    (seconds, before the 5-minute calibration). False when a set was turned down: it is set
+    aside and the pin page names the pin, and the caller waits for new ones."""
     from pitchiq.experiments import pincal as PC
 
     h1, h2 = r.tags
-    for t in [h1, h2] if moved else [h1]:
-        wait_for_pins(r, db, t)
+    own = [h1, h2] if moved else [h1]
     if not moved:
-        carried = PC.carry_pins(h1, h2)
-        (PC.here(h2) / 'pins.json').write_text(json.dumps(carried, indent=1))
+        if needs_zoom_pins(transfer(r, h1, h2), h2):
+            drop_carried(h1, h2)
+            own.append(h2)
     for t in r.tags:
+        page_pins(r, db, t)
+    for t in own:
+        wait_for_pins(r, db, t)
+    if h2 not in own:
+        if own_pins(r):
+            own.append(h2)
+            if (PC.here(h2) / 'pins.json').exists():
+                r.say(f"camera {h2}: it has pins of its own, used instead of {h1}'s")
+            else:
+                wait_for_pins(r, db, h2)
+        elif not keeps_pins(h2):
+            carried = PC.carry_pins(h1, h2)
+            (PC.here(h2) / 'pins.json').write_text(json.dumps(carried, indent=1))
+            r.say(
+                f"camera {h2}: {h1}'s pins carried over, zoom x {transfer(r, h1, h2)['zoom']:.4f}"
+            )
+    # the second half's own pins first: a mis-click there must not be laid on the first's
+    for t in [h2, h1] if h2 in own and not moved else r.tags:
         try:
             fit = PC.fit_pins(t, others_of(r, t, moved), log=lambda s: None)
         except PC.BadPins as e:
-            reject(r, db, t if moved else h1, str(e))  # carried pins are the first half's
+            if h2 in own and not moved:
+                # a bad pin of either half bends the joint fit: compare the two
+                bad = PC.blame(h1, h2) or {t: str(e)}
+            else:
+                bad = {t if t in own else h1: str(e)}  # carried pins are the first half's
+            first, *rest = bad.items()
+            reject(r, db, *first, dict(rest))
             return False
         worst = max(fit['worst'].items(), key=lambda kv: kv[1], default=('none', 0.0))
         r.say(
@@ -1225,31 +1329,44 @@ def pins_fit(r: Run, db, moved: bool) -> bool:
     return True
 
 
-def reject(r: Run, db, tag: str, why: str) -> None:
-    """Pins the solve cannot trust: set aside and the coach told why. Stops the run
-    when nobody is there to fix them (--no-wait, or no site), and when they were carried
-    from another game (--pins-from): the coach never placed them."""
+def reject(r: Run, db, tag: str, why: str, also: dict[str, str] | None = None) -> None:
+    """Pins the solve cannot trust: set aside and the coach told why, for `tag` and any
+    other half in `also` ({tag: why}). Stops the run when nobody is there to fix them
+    (--no-wait, or no site), and when they were carried from another game (--pins-from):
+    the coach never placed them."""
     from pitchiq.experiments import pincal as PC
 
-    bad = PC.here(tag) / 'pins_rejected.json'
-    (PC.here(tag) / 'pins.json').replace(bad)
-    bad.write_text(json.dumps(json.loads(bad.read_text()) | {'why': why}, indent=1))
+    bad = {tag: why, **(also or {})}
+    carried_in = []
+    for t, text in bad.items():
+        path = PC.here(t) / 'pins_rejected.json'
+        (PC.here(t) / 'pins.json').replace(path)
+        got = json.loads(path.read_text())
+        path.write_text(json.dumps(got | {'why': text}, indent=1))
+        if carried_over(got):
+            carried_in.append((t, text))
     for t in r.tags:
         carried = PC.here(t) / 'pins.json'
-        if t != tag and carried.exists() and json.loads(carried.read_text()).get('from') == tag:
+        if carried.exists() and json.loads(carried.read_text()).get('from') in bad:
             carried.unlink()
-    r.say(f'camera {tag}: the pins do not fit ({why}); set aside as pins_rejected.json')
-    if r.a.pins_from:
+    for t, text in bad.items():
+        r.say(f'camera {t}: the pins do not fit ({text}); set aside as pins_rejected.json')
+    if r.a.pins_from and carried_in:
+        t, text = carried_in[0]
         raise Stop(
-            f'the pins carried from {r.a.pins_from} do not fit {tag}: {why}. '
+            f'the pins carried from {r.a.pins_from} do not fit {t}: {text}. '
             'Leave out --pins-from and pin the field.'
         )
     if db is not None:
-        PC.mark_problem(db, r.a.team, r.a.match, int(tag[-1]), why)
+        for t, text in bad.items():
+            if t == r.tags[1]:
+                offer(r, db, t)  # pinned from a file, it may have no panorama on the match yet
+            PC.mark_problem(db, r.a.team, r.a.match, int(t[-1]), text)
     if db is None or r.a.no_wait:
-        where = pin_url(r, tag) if db is not None else str(PC.here(tag))
+        where = ', '.join(pin_url(r, t) if db is not None else str(PC.here(t)) for t in bad)
+        texts = '; '.join(dict.fromkeys(bad.values()))
         raise Stop(
-            f'the pins for {tag} do not fit: {why} ({where}). '
+            f'the pins for {" and ".join(bad)} do not fit: {texts} ({where}). '
             'Run the same command once they are saved again.'
         )
 
@@ -1337,6 +1454,20 @@ def venue(r: Run) -> None:
              '--out', r.out, check=False)  # fmt: skip
     c = run_checks.camera(venue_docs(r))
     r.say(f'camera against earlier games: {c.text}')
+    p = run_checks.paint(paint_errors(r.tags))
+    if p.ok is False:
+        r.say(f'WARNING: {p.text}')
+
+
+def paint_errors(tags: list[str]) -> dict[str, float | None]:
+    """Each half's paint p90 in metres, from its installed venue file."""
+    import numpy as np
+
+    out = {}
+    for t in tags:
+        path = HOMOG / f'{t}_venue.npz'
+        out[t] = float(np.load(path)['err_p90']) if path.exists() else None
+    return out
 
 
 # ---------------------------------------------------------------- 3. pass, 4. map
@@ -2096,7 +2227,9 @@ def self_check(r: Run, full: Path) -> None:
         path = TRACK / f'h3d_{ball17.version(t)}' / f'{t}_ball3d2.npz'
         air[t] = run_checks.air_share(np.load(path)['state']) if path.exists() else None
     score, source = score_of(r)
-    checks = run_checks.self_checks(report, halves, score, air, source, venue_docs(r))
+    checks = run_checks.self_checks(
+        report, halves, score, air, source, venue_docs(r), paint_errors(r.tags)
+    )
     flags = run_checks.flags(checks)
     report['self_checks'] = run_checks.as_json(checks)
     report['warnings'] = flags + [w for w in report.get('warnings') or [] if w not in flags]

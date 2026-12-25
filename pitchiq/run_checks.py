@@ -13,6 +13,7 @@ shows, and in run.log and notify.log.
 - `air`: the 3D ball's share of frames in the air, in the range football has.
 - `camera`: where the calibration puts the camera, against earlier games filmed from the same
   spot (`experiments/venue_check.py` measures; the run does it right after calibrating).
+- `paint`: the second half's camera fits the painted lines about as well as the first's.
 
 The ranges are wide on purpose: they are for a run that went wrong, not for a game that was
 odd. Where each comes from is written beside it.
@@ -42,6 +43,11 @@ MIN_MINUTES = 10.0  # a shorter half says nothing about rates
 # Metres between two calibrations of a camera that stood on the same spot (the user's 5 m,
 # 2026-11-22). The home field's four games put theirs within 0.3 m of each other.
 CAMERA_M = 5.0
+# The second half's paint p90 (metres from the painted lines) over the first's. THIN BASIS
+# (2026-12-24): only two matches had both halves to compare. Good pairs 0.86 (ww) and 1.08 (eb);
+# 3.9 on ww when the second half got the first's pins and zoom, 1.47 on eb, slightly wrong and
+# under this limit. No absolute limit: p90 is 0.1 m on one field and 1.2 m on another.
+PAINT_X = 2.0
 
 
 @dataclass(frozen=True)
@@ -191,6 +197,20 @@ def camera(docs: list[dict] | None) -> Check:
                  f'{worst:.1f} m')  # fmt: skip
 
 
+def paint(p90: dict[str, float | None]) -> Check:
+    """The second half's camera lies on the paint about as well as the first's (`err_p90` of
+    each half's venue file, halves in order)."""
+    got = list(p90.items())
+    if len(got) != 2 or not all(v for _, v in got):
+        return Check('paint', None, 'the paint fit of both halves is not there to compare')
+    (h1, a), (h2, b) = got
+    text = f'paint p90 {a:.2f} m in {h1}, {b:.2f} m in {h2} ({b / a:.1f}x)'
+    if b / a > PAINT_X:
+        return Check('paint', False, f'{text}: the second half’s camera sits much worse on the '
+                     'pitch lines than the first’s, its positions may be off')  # fmt: skip
+    return Check('paint', True, text)
+
+
 def self_checks(
     report: dict,
     half_reports: list[dict],
@@ -198,6 +218,7 @@ def self_checks(
     air_by_half: dict[str, float | None],
     score_source: str = 'the coach’s log',
     venues: list[dict] | None = None,
+    paint_p90: dict[str, float | None] | None = None,
 ) -> list[Check]:
     out = [goals(report, score, score_source)]
     if len(half_reports) == 2:
@@ -205,6 +226,8 @@ def self_checks(
         pair = tuple(air_by_half.get(t) for t in tags[:2]) if len(tags) == 2 else (None, None)
         out += halves(*half_reports, air=pair)
     out += [possession(report), air(air_by_half), camera(venues)]
+    if paint_p90 and all(paint_p90.values()):
+        out.append(paint(paint_p90))
     return out
 
 
