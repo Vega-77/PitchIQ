@@ -124,6 +124,7 @@ DETS = TRACK / 'plab' / 'out'
 MAPS = DATA / 'stats' / 'map'
 AUTOCAL = DATA / 'autocal'
 DOWNLOADS = Path(os.environ.get('PIQ_DOWNLOADS', Path.home() / 'Downloads'))
+REL_SWITCH = 'PIQ_MAP_REL_ALIGN'  # as experiments/wholemap.py
 HELD_OUT = {'nb2', 'pi1', 'wh1', 'co1', 'wb2'}  # as experiments/wholemap.py
 
 FPS = 30.0
@@ -2424,6 +2425,9 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get('PIQ_RESUMED') and SWITCH not in os.environ:
         # marked by a run that began while the joiner was off by default: finish it that way
         os.environ[SWITCH] = '0'
+    if os.environ.get('PIQ_RESUMED') and REL_SWITCH not in os.environ:
+        # likewise the night team-name rule: its maps were made without it
+        os.environ[REL_SWITCH] = '0'
     r = Run(a)
     if a.plan:
         return run_steps(r)
@@ -2431,7 +2435,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # a reboot kills the run but leaves this mark, and the logon task (resume.py) starts it again
     argv = sys.argv[1:] if argv is None else argv
-    resume.mark(r.out, argv, settings={SWITCH: r.env[SWITCH]})
+    settings = {SWITCH: r.env[SWITCH], REL_SWITCH: os.environ.get(REL_SWITCH, 'auto')}
+    resume.mark(r.out, argv, settings=settings)
     resume.keep_awake()
     if os.environ.get('PIQ_RESUMED'):
         r.say(

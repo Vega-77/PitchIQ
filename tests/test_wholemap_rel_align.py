@@ -1,4 +1,5 @@
-"""PIQ_MAP_REL_ALIGN: the map names the windows' teams by lightness against the grass."""
+"""On a dark half the map names the windows' teams by lightness against the grass
+(PIQ_MAP_REL_ALIGN forces it on or off)."""
 
 import numpy as np
 import pytest
@@ -28,12 +29,14 @@ SIDE = np.full((8, 2), np.nan)
 DARK_A = [False, False, False, True, False, True, True, False]
 
 
-def test_the_switch_is_on_only_for_one(monkeypatch):
-    for value, want in (('1', True), ('0', False), ('', False), ('true', False), ('2', False)):
+def test_the_switch_forces_on_or_off_and_is_otherwise_automatic(monkeypatch):
+    for value, want in (('1', '1'), ('0', '0'), ('', 'auto'), ('auto', 'auto')):
         monkeypatch.setenv('PIQ_MAP_REL_ALIGN', value)
-        assert wholemap.rel_align() is want
+        assert wholemap.rel_setting() == want
     monkeypatch.delenv('PIQ_MAP_REL_ALIGN')
-    assert wholemap.rel_align() is False
+    assert wholemap.rel_setting() == 'auto' and wholemap.rel_align()
+    monkeypatch.setenv('PIQ_MAP_REL_ALIGN', '0')
+    assert not wholemap.rel_align()
 
 
 def test_the_colour_distance_alone_flips_a_window_whose_two_kits_both_read_white():
@@ -108,7 +111,7 @@ def _write(monkeypatch, tmp_path, name, extra):
 
 
 def test_off_the_table_is_the_same_file_whatever_the_windows_carry(monkeypatch, tmp_path):
-    monkeypatch.delenv('PIQ_MAP_REL_ALIGN', raising=False)
+    monkeypatch.setenv('PIQ_MAP_REL_ALIGN', '0')
     a = _write(monkeypatch, tmp_path, 'a', extra=False)
     b = _write(monkeypatch, tmp_path, 'b', extra=True)
     with np.load(a) as za, np.load(b) as zb:
@@ -131,3 +134,50 @@ def test_a_window_result_stays_a_seven_tuple_unless_the_switch_is_on(on):
     # does not know it
     r = (0, 10, {}, KIT[0], SIDE[0], np.array([1, 1]), (1.0, 2.0)) + ((REL[0],) if on else ())
     wholemap._show(r, 0.0)
+
+
+def _eight(monkeypatch, tmp_path, name, share):
+    """The eight pi2 windows written with a half seen to be `share` dark."""
+    monkeypatch.setattr(wholemap, '_pitch_size', lambda tag: (105.0, 68.0))
+    monkeypatch.setattr(wholemap, 'video_of', lambda tag: 'v.mp4')
+    monkeypatch.setattr(wholemap, 'dark_share', lambda v, f0, f1: share)
+    parts = []
+    for w in range(8):
+        p = _parts(False)[0]
+        parts.append((10 * w, 10 * w + 10, p[2], KIT[w], SIDE[w], p[5], p[6], REL[w]))
+    path = wholemap._write('zz1', parts, 0, 80, 30.0, 0, 80, 0.0, out=tmp_path / name, atomic=True)
+    with np.load(path) as z:
+        return z['swap'].tolist(), 'kit_rel' in z.files
+
+
+OLD = wholemap.align(KIT, SIDE)[0].tolist()
+
+
+@pytest.mark.parametrize(
+    'setting, share, on',
+    [
+        (None, 0.47, True),  # night or low sun
+        (None, 0.06, False),  # day
+        (None, None, False),  # video not read: unsure keeps the old names
+        ('1', 0.01, True),
+        ('0', 0.47, False),
+    ],
+)
+def test_which_halves_are_named_by_the_grass(monkeypatch, tmp_path, setting, share, on):
+    monkeypatch.delenv('PIQ_MAP_REL_ALIGN', raising=False)
+    if setting:
+        monkeypatch.setenv('PIQ_MAP_REL_ALIGN', setting)
+    assert _eight(monkeypatch, tmp_path, 'm', share) == (DARK_A if on else OLD, on)
+
+
+@pytest.mark.parametrize('value, dark', [(20, True), (150, False)])
+def test_the_share_of_dark_pixels_is_read_from_the_video(tmp_path, value, dark):
+    import cv2
+
+    path = str(tmp_path / 'v.avi')
+    out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'MJPG'), 30, (64, 36))
+    for _ in range(60):
+        out.write(np.full((36, 64, 3), value, np.uint8))
+    out.release()
+    assert (wholemap.dark_share(path, 0, 60) >= wholemap.DARK_MIN) is dark
+    assert wholemap.dark_share(str(tmp_path / 'none.avi'), 0, 60) is None

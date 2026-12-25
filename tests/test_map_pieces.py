@@ -243,7 +243,7 @@ def parts_of(spans=SPANS, **kw):
 def wm(monkeypatch):
     monkeypatch.setattr(wholemap, '_pitch_size', lambda tag: (105.0, 68.0))
     monkeypatch.delenv('PIQ_MAP_PIECES', raising=False)
-    monkeypatch.delenv('PIQ_MAP_REL_ALIGN', raising=False)
+    monkeypatch.setenv('PIQ_MAP_REL_ALIGN', '0')
     return wholemap
 
 

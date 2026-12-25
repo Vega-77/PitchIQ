@@ -18,7 +18,13 @@ IDENTITY = 'teams/T/matches/M/cvStats/identity'
 
 @pytest.fixture(autouse=True)
 def nothing_set(monkeypatch):
-    for k in ('PIQ_LOOK_JOIN', 'PIQ_LOOK_MODEL', 'PIQ_MAP_PIECES', 'PIQ_RESUMED'):
+    for k in (
+        'PIQ_LOOK_JOIN',
+        'PIQ_LOOK_MODEL',
+        'PIQ_MAP_PIECES',
+        'PIQ_RESUMED',
+        'PIQ_MAP_REL_ALIGN',
+    ):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -161,3 +167,14 @@ def test_the_viewer_reads_the_map_the_report_was_made_from(mode, people, tmp_pat
             ['xy', '--ours', 'lighter', '--report', str(rep), '--out', str(tmp_path)]
         )
     assert asked == [people]
+
+
+def test_the_night_team_rule_is_kept_by_the_mark_and_off_for_an_older_run(data, monkeypatch):
+    assert run_main(data, monkeypatch)['mark']['env']['PIQ_MAP_REL_ALIGN'] == 'auto'
+    monkeypatch.setenv('PIQ_RESUMED', '1')  # a mark from before the rule was automatic
+    monkeypatch.setenv('PIQ_LOOK_JOIN', '1')
+    monkeypatch.setenv('PIQ_MAP_REL_ALIGN', 'x')  # so that monkeypatch removes what main() sets
+    monkeypatch.delenv('PIQ_MAP_REL_ALIGN')
+    seen = run_main(data, monkeypatch)
+    assert seen['env']['PIQ_MAP_REL_ALIGN'] == '0'
+    assert seen['mark']['env']['PIQ_MAP_REL_ALIGN'] == '0'

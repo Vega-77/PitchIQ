@@ -115,6 +115,7 @@ def test_the_stats_key_with_the_veto_on_says_so(monkeypatch):
 
 
 def test_a_half_done_with_the_veto_off_is_counted_again_with_it_on_and_back(monkeypatch, tmp_path):
+    monkeypatch.setenv('PIQ_LOOK_JOIN', '0')  # no people step here
     counted = []
 
     class FakeRun:
@@ -174,6 +175,7 @@ def test_only_a_half_whose_team_a_changed_with_the_kit_rule_is_counted_again(mon
     """Halves finished before ec67a3f: eb2 and ww2 (most windows swapped) are made again, once;
     every other half keeps the key it has and is not."""
     monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
+    monkeypatch.setenv('PIQ_LOOK_JOIN', '0')  # no people step here
     monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
     maps = tmp_path / 'maps'
     maps.mkdir()

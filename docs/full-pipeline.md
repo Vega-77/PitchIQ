@@ -60,6 +60,8 @@ Environment it reads:
   report built on its entries). On by default (the owner's decision, 2026-12-25); on, it also turns
   `PIQ_MAP_PIECES` on for the run. `PIQ_LOOK_MODEL`: the look model's weights
   (default `PitchIQ-data/models/own1.pt`, not in git, never copied by a run).
+- `PIQ_MAP_REL_ALIGN`: how the map's 3-minute windows agree on which team is which (section 4).
+  Unset, automatic: dark halves use lightness against the grass; `1` every half, `0` none.
 - `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats
   step; `metrics.track_movement`), an entry with none shows no top speed (`null`, never 0), and one
   still above 36 km/h is withheld with `top_speed_flag`, the same rule the joiner's entries have.
@@ -362,6 +364,16 @@ ones in `balltrack/`.
 
 The map links players in back-to-back 3-minute windows and puts them on the pitch. It lines
 teams up across windows by shirt colour, and keeps which side each team stands on.
+
+**Dark halves (the owner's decision, 2026-12-25).** At night or under a low sun a white kit and a
+dark one can both read near-white, and whole windows got each other's team names. A half is dark
+when, over 32 frames spread through it, the median share of the picture with HSV value under 50
+is 9% or more; its windows are then named by which team's shirts are lighter than the grass
+beside them, and the map has `kit_rel`. Dev halves: dark wb1 19%, co2 13%, pi2 47% (windows that
+change: co2 12; pi2 4, 5, 6; wb1 none); day ww, eb, nb1 1-5%. wh2 (6%, floodlit and bright)
+reads as not dark; the rule changes none of its windows. A video that cannot be read keeps the
+colour rule. A finished map is kept as it was made; a run resumed from before this change keeps
+the rule off.
 
 Each map process used to unpack the whole half's features (4.7 GB) for itself, and 8 of them
 ran this PC out of memory on wb1. Now the map unpacks them once to `plab/out/<tag>_feat.npy`
