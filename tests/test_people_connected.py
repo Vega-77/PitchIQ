@@ -71,17 +71,13 @@ class FakeSite:
         return types.SimpleNamespace(exists=data is not None, to_dict=lambda: data)
 
 
-# ------------------------------------------------------------------ the switch off is HEAD
+# ------------------------------------------------------------------ the switch off is as before
 
 
 class TestSwitchOff:
-    def test_the_switch_is_off_unless_it_is_one(self, monkeypatch):
-        assert not map_table.look_join_on()
-        for v in ('0', '', 'yes', 'true'):
-            monkeypatch.setenv('PIQ_LOOK_JOIN', v)
-            assert not map_table.look_join_on()
-        monkeypatch.setenv('PIQ_LOOK_JOIN', '1')
-        assert map_table.look_join_on()
+    @pytest.fixture(autouse=True)
+    def _off(self, monkeypatch):
+        monkeypatch.setenv('PIQ_LOOK_JOIN', '0')
 
     def test_the_steps_are_heads_six(self):
         assert pm.step_functions() == (
@@ -289,10 +285,11 @@ class TestNames:
         with pytest.raises(pm.Stop):
             pm.check_names(types.SimpleNamespace(db=site, a=run_args()))
         assert {c[0] for c in site.calls} <= {'collection', 'document', 'get'}
-        assert [c[1] for c in site.calls if c[0] == 'get'] == [
+        assert {c[1] for c in site.calls if c[0] == 'get'} == {
             'teams/T/matches/M/cvMapping/players',
             'teams/T/matches/M/cvReview/decisions',
-        ]
+            'teams/T/matches/M/cvStats/identity',  # which kind of figure the names are for
+        }
 
     def test_no_site_no_check(self, monkeypatch):
         monkeypatch.setenv('PIQ_LOOK_JOIN', '1')

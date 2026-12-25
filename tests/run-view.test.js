@@ -53,7 +53,7 @@ test('halfway through the first pass: the bar, the step and the time left', () =
     };
     const v = runView({ steps, request: { ours: 'lighter' }, progress, now: NOW });
     assert.equal(v.phase, 'running');
-    assert.deepEqual(v.step, { n: 6, of: 13, label: 'Following the ball and the players, first half' });
+    assert.deepEqual(v.step, { n: 6, of: 15, label: 'Following the ball and the players, first half' });
     assert.equal(v.leftText, '4 h 50 min');
     assert.ok(v.percent > 12 && v.percent < 30, v.percent);
     assert.equal(v.stale, false);

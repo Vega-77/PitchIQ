@@ -37,8 +37,9 @@ DELAY = 'PT2M'  # after logon: the GPU driver and the network are up by then
 KEPT_ENV = ('PIQ_', 'PITCHIQ_')  # settings the run reads; PITCHIQ_SA_KEY is a path
 
 
-def mark(out: Path, argv: list[str]) -> None:
-    """Mark the run whose files go to `out` active (process_match, at its start)."""
+def mark(out: Path, argv: list[str], settings: dict[str, str] | None = None) -> None:
+    """Mark the run whose files go to `out` active (process_match, at its start). `settings`:
+    answers the run took by default, kept so a resume under other defaults gets the same."""
     import psutil
 
     me = psutil.Process()
@@ -46,7 +47,8 @@ def mark(out: Path, argv: list[str]) -> None:
     info = dict(
         argv=list(map(str, argv)),
         cwd=os.getcwd(),
-        env={k: v for k, v in os.environ.items() if k.startswith(KEPT_ENV) and k != 'PIQ_RESUMED'},
+        env={k: v for k, v in os.environ.items() if k.startswith(KEPT_ENV) and k != 'PIQ_RESUMED'}
+        | (settings or {}),
         pid=me.pid,
         created=me.create_time(),
         started=time.strftime('%Y-%m-%d %H:%M'),

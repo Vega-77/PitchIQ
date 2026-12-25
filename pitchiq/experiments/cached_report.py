@@ -450,8 +450,8 @@ def merge(
     modes = {identity_mode_of(h) for h in halves}
     if len(modes) > 1:
         raise ValueError(
-            f'the halves are not the same kind of figure ({sorted(modes)}): made with and without '
-            'PIQ_LOOK_JOIN=1; make every half the same way'
+            f'the halves are not the same kind of figure ({sorted(modes)}): made with the player '
+            'joiner and with PIQ_LOOK_JOIN=0; make every half the same way'
         )
     tops = {bool(h.get('top_full_window')) for h in halves}
     if len(tops) > 1:

@@ -188,7 +188,7 @@ def test_long_halves_split_into_chunks(game, monkeypatch):
 
 
 def test_the_command_writes_index_and_chunks(game, tmp_path, monkeypatch):
-    monkeypatch.setattr(viewer_export, 'inputs', lambda g, run_dir: game)
+    monkeypatch.setattr(viewer_export, 'inputs', lambda g, run_dir, people: game)
     rep = tmp_path / 'r.json'
     rep.write_text(json.dumps({'events': [moment(312, 3)]}))
     out = tmp_path / 'view'

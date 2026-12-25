@@ -1,6 +1,6 @@
-"""The people step: who each map dot is, from the look-led joiner (PIQ_LOOK_JOIN).
+"""The people step: who each map dot is, from the look-led joiner.
 
-Nothing calls this module yet. A half's map has tracks (`trk`), each a chain of the linker's
+process_match runs it on every match unless PIQ_LOOK_JOIN=0 (`map_table.look_join_on`). A half's map has tracks (`trk`), each a chain of the linker's
 identities, and the stats sum per cluster of tracks. LOOK (`idlink.Half.group` with the re-ID look,
 no shirt numbers) joins the linker's pieces into persons; a track can hold two persons, so the
 track is cut where the person changes, and rule R-g (NEXT.md) then gives each stretch of track one
@@ -19,7 +19,7 @@ entry id. The four stages:
     python -m pitchiq.people half <tag> [--model PATH | --look PATH] [--final] [--force]
     python -m pitchiq.people step <tag> [--model PATH | --look PATH] [--final] [--force]
 
-`step` is the connected part (process_match's people step, PIQ_LOOK_JOIN=1): `half`, then today's
+`step` is the connected part (process_match's people step): `half`, then today's
 clusters (for rule R-g's fill-in), the refusals (a frame in two places, a join nobody could have
 run), the cuts, and the cut map `stats/map_people/<tag>.npz` with its entries; see `build_entries`.
 
@@ -62,7 +62,7 @@ JOIN = {
 MIN_RUN_S = 2.0  # a person that holds a stretch of track for less than this is not a change (identity.MAX_BRIDGE_S)
 BLINK_S = 1.0  # a dot with no person takes the nearest dot's person on its track within this (the map's blink_s)
 RULE = 'R-g'
-SWITCH = 'PIQ_LOOK_JOIN'  # on: process_match runs the people step and the stats use its entries
+SWITCH = 'PIQ_LOOK_JOIN'  # =0 switches the step off (`map_table.look_join_on` decides)
 MODEL_ENV = 'PIQ_LOOK_MODEL'  # the look model's weights; DEFAULT_MODEL when unset
 DEFAULT_MODEL = idlink.DATA / 'models' / 'own1.pt'  # not in git (98.6 MB), not copied by any run
 ENTRIES_VERSION = 2  # of the entries' layout and rules (refusals, cuts); part of the entries stamp
@@ -788,9 +788,9 @@ def model_problem(path=None) -> str | None:
     p = Path(path) if path else model_path()
     if not p.is_file():
         return (
-            f'PIQ_LOOK_JOIN=1 needs the look model, and {p} is not a file. Put the weights '
-            f'(own1.pt) at {DEFAULT_MODEL}, or set {MODEL_ENV} to their path, or turn '
-            f'{SWITCH} off. Nothing was started.'
+            f'the player joiner (on by default) needs the look model, and {p} is not a file. '
+            f'Put the weights (own1.pt) at {DEFAULT_MODEL}, or set {MODEL_ENV} to their path, '
+            f'or run without the joiner: set {SWITCH}=0. Nothing was started.'
         )
     return None
 
@@ -971,7 +971,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument('--work', help='folder for crops, look file and the result')
     h.add_argument('--final', action='store_true', help='allow a held-out half')
     h.add_argument('--force', action='store_true', help='redo a result whose stamp matches')
-    s = sub.add_parser('step', help='the connected step: persons, entries, cut map (PIQ_LOOK_JOIN)')
+    s = sub.add_parser('step', help='the connected step: persons, entries, cut map')
     s.add_argument('tag')
     s.add_argument('--model', help=f'the look model (default ${MODEL_ENV} or {DEFAULT_MODEL})')
     s.add_argument('--look', help='an existing look file to use as is')

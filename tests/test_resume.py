@@ -14,6 +14,8 @@ from pitchiq.cli import resume
 def data(tmp_path, monkeypatch):
     monkeypatch.setattr(resume, 'DATA', tmp_path)
     monkeypatch.setattr(pm, 'DATA', tmp_path)
+    # these tests are not about the player joiner, and no machine need have its model
+    monkeypatch.setenv('PIQ_LOOK_JOIN', '0')
     return tmp_path
 
 
