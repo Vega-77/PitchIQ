@@ -4,6 +4,7 @@ A stand-in extractor (no GPU, no video) makes each piece's rows from the box alo
 way (one big array, np.savez_compressed) and the new one can be compared row for row."""
 
 import tracemalloc
+import zipfile
 
 import numpy as np
 import pytest
@@ -13,19 +14,16 @@ from pitchiq.experiments import player_lab as pl
 CHUNK = 100  # frames a piece
 
 
-class FakeExtractor:
-    def feat_part(self, tag, a, b, rows, det):
-        path = pl._part(tag, 'feat', a, b)
-        if path.exists():
-            with np.load(path) as z:
-                if np.array_equal(z['rows'], rows):
-                    return path
+class FakeExtractor(pl.Extractor):  # the real feat_part, without the video and the detector
+    def __init__(self):
+        pass
+
+    def _features_for(self, det, a, b):
         feat = np.zeros((len(det), 1024), np.float16)
         for k in range(len(det)):  # a pure function of the row's frame and box
             rng = np.random.default_rng(int(det.frame[k]) * 100003 + int(det.box[k][0]))
             feat[k] = rng.standard_normal(1024).astype(np.float16)
-        pl._save_atomic(path, rows=rows, feat=feat)
-        return path
+        return feat
 
 
 def make_dets(path, frames, per_frame, h=1000):
@@ -94,12 +92,46 @@ def test_same_rows_order_and_values_as_the_old_way(lab, monkeypatch):
         assert z['feat'].dtype == np.float16 and z['feat'].shape == want.shape
         assert z['feat'].tobytes() == want.tobytes()
         assert int(z['layer']) == pl.FEATURE_LAYER
+    with zipfile.ZipFile(path) as zf:  # deflating cost minutes a half and saved a tenth
+        assert {i.compress_type for i in zf.infolist()} == {zipfile.ZIP_STORED}
     # nothing else is left beside the file: no raw copy, no temporary name, no pieces
     assert sorted(p.name for p in (lab / 'out').iterdir() if p.is_file()) == [
         'zz1_dets.npz',
         'zz1_feat.npz',
     ]
     assert not any((lab / 'out' / 'parts').iterdir())
+
+
+def _kinds(path):
+    with zipfile.ZipFile(path) as zf:
+        return {i.compress_type for i in zf.infolist()}
+
+
+def test_a_resumed_run_takes_deflated_and_stored_pieces(lab, monkeypatch):
+    """A run stopped under the old code left deflated pieces; the rest are made stored."""
+    make_dets(lab / 'out' / 'zz9_dets.npz', frames=450, per_frame=6)
+    want = old_features('zz9')  # leaves all five pieces, stored
+    parts = sorted((lab / 'out' / 'parts').glob('zz9*'))
+    assert len(parts) == 5 and all(_kinds(p) == {zipfile.ZIP_STORED} for p in parts)
+    for p in parts[:2]:  # as the old code wrote them
+        with np.load(p) as z:
+            np.savez_compressed(p, rows=z['rows'], feat=z['feat'])
+        assert _kinds(p) == {zipfile.ZIP_DEFLATED}
+    for p in parts[3:]:  # not reached before the stop
+        p.unlink()
+    made = []
+    real = FakeExtractor._features_for
+
+    def counted(self, det, a, b):
+        made.append(a)
+        return real(self, det, a, b)
+
+    monkeypatch.setattr(FakeExtractor, '_features_for', counted)
+    pl.features('zz9')
+    assert made == [300, 400]  # the three pieces on disk were reused
+    with np.load(pl._paths('zz9')['feat']) as z:
+        assert z['feat'].dtype == np.float16 and z['feat'].shape == want.shape
+        assert z['feat'].tobytes() == want.tobytes()
 
 
 def test_an_old_format_folder_still_loads(lab):
@@ -111,7 +143,7 @@ def test_an_old_format_folder_still_loads(lab):
     assert raw == pl.feature_map_path('zz2')
     assert np.load(raw, mmap_mode='r').tobytes() == arr.tobytes()
     # and one written the new way gives the same through the same reader
-    pl._deflate_features(raw, lab / 'out' / 'again.npz', pl.FEATURE_LAYER)
+    pl._store_features(raw, lab / 'out' / 'again.npz', pl.FEATURE_LAYER)
     with np.load(lab / 'out' / 'again.npz') as z:
         assert z['feat'].tobytes() == arr.tobytes()
 
@@ -139,9 +171,9 @@ def test_an_interrupted_write_is_not_finished(lab, monkeypatch):
     assert not path.exists() and not list((lab / 'out').glob('*.part*'))
     monkeypatch.setattr(FakeExtractor, 'feat_part', real)
 
-    # stopped while the file is being deflated
+    # stopped while the file is being written
     monkeypatch.setattr(
-        pl, '_deflate_features', lambda raw, dest, layer: (dest.write_bytes(b'PK half'), die())
+        pl, '_store_features', lambda raw, dest, layer: (dest.write_bytes(b'PK half'), die())
     )
     with pytest.raises(RuntimeError):
         pl.features('zz3')
@@ -183,7 +215,7 @@ def test_unpack_gives_the_bytes_np_save_would_for_old_and_new_files(lab):
     new = lab / 'out' / 'new.npz'
     raw = lab / 'out' / 'raw.npy'
     np.save(raw, arr)
-    pl._deflate_features(raw, new, pl.FEATURE_LAYER)  # one written by features()
+    pl._store_features(raw, new, pl.FEATURE_LAYER)  # one written by features()
     for k, npz in enumerate((old, new)):
         want = lab / 'out' / f'want{k}.npy'
         _old_unpack(npz, want)
@@ -195,10 +227,15 @@ def test_unpack_gives_the_bytes_np_save_would_for_old_and_new_files(lab):
     assert not list((lab / 'out').glob('*.part*'))
 
 
-def test_a_damaged_npz_leaves_no_npy(lab):
+@pytest.mark.parametrize('stored', [True, False])
+def test_a_damaged_npz_leaves_no_npy(lab, stored):
     arr = np.random.default_rng(3).standard_normal((3000, 1024)).astype(np.float16)
     good = lab / 'out' / 'good.npz'
-    np.savez_compressed(good, feat=arr, layer=pl.FEATURE_LAYER)
+    if stored:  # as features() writes it; else as older runs did
+        np.save(lab / 'out' / 'src.npy', arr)
+        pl._store_features(lab / 'out' / 'src.npy', good, pl.FEATURE_LAYER)
+    else:
+        np.savez_compressed(good, feat=arr, layer=pl.FEATURE_LAYER)
     data = good.read_bytes()
     path, raw = pl._paths('zz7')['feat'], pl.feature_map_path('zz7')
     cut = data[: len(data) // 2]  # cut off: no directory at the end

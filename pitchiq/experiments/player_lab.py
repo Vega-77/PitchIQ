@@ -153,10 +153,10 @@ def _colours(idx, batch, boxes):
     return out
 
 
-def _save_atomic(path: Path, **arrays) -> None:
+def _save_atomic(path: Path, compress: bool = True, **arrays) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.part.npz')
-    np.savez_compressed(tmp, **arrays)
+    (np.savez_compressed if compress else np.savez)(tmp, **arrays)
     os.replace(tmp, path)
 
 
@@ -313,7 +313,9 @@ class Extractor:
             with np.load(path) as z:
                 if np.array_equal(z['rows'], rows):
                     return path
-        _save_atomic(path, rows=rows, feat=self._features_for(det, a, b))
+        # stored, as the merged file is (_store_features): deflating a piece held the players'
+        # thread, which the pass waits for. A deflated piece from an earlier run is reused.
+        _save_atomic(path, compress=False, rows=rows, feat=self._features_for(det, a, b))
         return path
 
     def feat_part_from_dets(self, tag: str, a: int, b: int, first_row: int) -> tuple[Path, int]:
@@ -428,8 +430,8 @@ def features(tag: str) -> None:
     path = _paths(tag)['feat']
     path.parent.mkdir(parents=True, exist_ok=True)
     # Each 5-minute piece goes into a file-backed array (not committed memory), then that file is
-    # deflated into the .npz a piece of rows at a time: nothing holds the whole half (9 GB at
-    # 4.5 M rows, which ran this PC out of commit on ww1 in 2026-12). Same file contents as before.
+    # copied into the .npz a piece of rows at a time: nothing holds the whole half (9 GB at
+    # 4.5 M rows, which ran this PC out of commit on ww1 in 2026-12). Same arrays as before.
     raw = path.with_name(path.name + '.raw.part.npy')
     tmp = path.with_name(path.name + '.part.npz')
     shape = (len(det), 128 * 8)
@@ -453,7 +455,7 @@ def features(tag: str) -> None:
             out.flush()
             print(f'{a}..{b}', '%.0fs' % (time.time() - t0), flush=True)
         out = None  # closes the map (Windows will not delete a mapped file)
-        _deflate_features(raw, tmp, FEATURE_LAYER)
+        _store_features(raw, tmp, FEATURE_LAYER)
         os.replace(tmp, path)  # only a whole file ever has the real name
     finally:
         out = None
@@ -467,14 +469,18 @@ def features(tag: str) -> None:
 FEATURE_ROWS_PER_WRITE = 8192  # 16 MB of float16 at a time
 
 
-def _deflate_features(raw: Path, dest: Path, layer: int) -> None:
-    """`np.savez_compressed(dest, feat=<raw .npy>, layer=layer)` written FEATURE_ROWS_PER_WRITE
-    rows at a time, so the array is read through a memory map and never held whole."""
+def _store_features(raw: Path, dest: Path, layer: int) -> None:
+    """`np.savez(dest, feat=<raw .npy>, layer=layer)` written FEATURE_ROWS_PER_WRITE rows at a
+    time, so the array is read through a memory map and never held whole.
+
+    Stored, not deflated: float16 features only shrink to 0.90, and deflating them took one core
+    about 4 minutes a half while the next step waited (ww, 2026-12-24). Older deflated files
+    load the same way."""
     import zipfile
 
     feat = np.load(raw, mmap_mode='r')
     try:
-        with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+        with zipfile.ZipFile(dest, 'w', zipfile.ZIP_STORED, allowZip64=True) as zf:
             with zf.open('feat.npy', 'w', force_zip64=True) as fh:
                 np.lib.format.write_array_header_1_0(
                     fh,
