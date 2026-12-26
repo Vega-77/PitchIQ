@@ -950,8 +950,6 @@ def _match_ref(client, team: str, match: str):
 def upload_pano(client, team: str, match: str, half: int, tag: str, needed: bool = True) -> None:
     """Put a half's panorama on the match for the coach to pin (cvPano/h<half>, parts
     h<half>_<i>). `needed` False marks a half whose pins are carried from the first."""
-    from google.cloud import firestore
-
     head, parts = pano_parts(tag)
     col = _match_ref(client, team, match).collection('cvPano')
 
@@ -965,6 +963,8 @@ def upload_pano(client, team: str, match: str, half: int, tag: str, needed: bool
     for i, data in enumerate(parts):
         col.document(f'h{half}_{i}').set({'data': data})
     still_there()
+    from google.cloud import firestore
+
     col.document(f'h{half}').set(
         head | {'half': half, 'needed': needed, 'problem': '', 'at': firestore.SERVER_TIMESTAMP}
     )

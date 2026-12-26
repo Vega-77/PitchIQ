@@ -37,11 +37,36 @@ def results(todo, **kw):
     return list(detect_candidates.detector_results(todo, 2, kw.pop('pool_args', {}), **kw))
 
 
+_before = set()  # the children this test began with, left by others
+
+
+@pytest.fixture(autouse=True)
+def children_before():
+    _before.clear()
+    _before.update(psutil.Process().children())
+
+
+def left():
+    """The living children this test started. On Linux, Python keeps one helper of its own for
+    the rest of the run (multiprocessing's resource tracker), and an ended child stays listed
+    until it is waited for."""
+    out = []
+    for p in set(psutil.Process().children()) - _before:
+        try:
+            if p.status() != psutil.STATUS_ZOMBIE and 'resource_tracker' not in ' '.join(
+                p.cmdline()
+            ):
+                out.append(p)
+        except psutil.NoSuchProcess:
+            pass
+    return out
+
+
 def no_child_left():
     deadline = time.time() + 20
-    while psutil.Process().children() and time.time() < deadline:
+    while left() and time.time() < deadline:
         time.sleep(0.1)
-    return not psutil.Process().children()
+    return not left()
 
 
 def test_every_task_is_done_once():
