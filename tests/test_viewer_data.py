@@ -11,6 +11,7 @@ import pytest
 
 from pitchiq import viewer_data as vd
 from pitchiq.cli import viewer_export
+from pitchiq.experiments.cached_report import id_shifts
 
 FPS = 30.0
 L, W = 100.0, 60.0
@@ -199,3 +200,38 @@ def test_the_command_writes_index_and_chunks(game, tmp_path, monkeypatch):
     index = json.loads((out / 'index.json').read_text())
     assert len(index['moments']) == 1
     assert sorted(p.name for p in out.iterdir()) == ['index.json', 'xy1_00.json', 'xy2_00.json']
+
+
+def merged_run(game, tmp_path, monkeypatch, run_dir):
+    """A two-half report as the merge writes it, its second half's ids shifted by 10 (1 mod 3)."""
+    half = {'clusters': [{'cluster_id': 0, 'track_ids': [3, 7, 9]}]}
+    for tag in ('xy1', 'xy2'):
+        (tmp_path / f'pipe_{tag}.json').write_text(json.dumps(half))
+    assert [t for _, t in id_shifts([half, half])] == [0, 10]
+    events = [moment(330, 3), moment(3030, 3 + 10)]
+    rep = tmp_path / 'rep.json'
+    rep.write_text(json.dumps({'source': 'a+b', 'events': events}))
+    monkeypatch.setattr(viewer_export, 'inputs', lambda g, d, people: game)
+    out = tmp_path / 'view'
+    args = ['xy', '--ours', 'lighter', '--report', str(rep), '--run-dir', str(run_dir)]
+    return viewer_export.main([*args, '--out', str(out)]), out
+
+
+def test_second_half_ids_are_the_merged_reports(game, tmp_path, monkeypatch):
+    rc, out = merged_run(game, tmp_path, monkeypatch, tmp_path)
+    assert rc == 0
+    index = json.loads((out / 'index.json').read_text())
+    assert index['team_mismatch'] == 0
+    first, second = index['moments']
+    assert (first['id'], second['id']) == (3, 13)
+    assert 'd' in first['why'] and second['why']['d'] == first['why']['d']
+    assert second['why']['near'] == first['why']['near'] + 10
+    a, b = (json.loads((out / f'{tag}_00.json').read_text()) for tag in ('xy1', 'xy2'))
+    assert (arr(b, 'id32', np.uint32) == arr(a, 'id32', np.uint32) + 10).all()
+    assert arr(a, 'hid', np.uint32)[0] == 3 and arr(b, 'hid', np.uint32)[0] == 13
+    assert arr(b, 'hid', np.uint32)[-1] == vd.NO_ID
+
+
+def test_a_merged_report_without_its_halves_is_refused(game, tmp_path, monkeypatch):
+    rc, out = merged_run(game, tmp_path, monkeypatch, tmp_path / 'elsewhere')
+    assert rc == 1 and not out.exists()

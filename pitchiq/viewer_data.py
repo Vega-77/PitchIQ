@@ -101,6 +101,9 @@ class HalfInputs:
     ball_path: Path  # h3d_v17/<tag>_ball3dd.npz
     holds_path: Path | None  # stats/<g>/run/pipe_<tag>.holds.npz
     camera_height_m: float  # the ball's z is in camera heights
+    # What the merged report added to this half's track ids (`cached_report.id_shifts`), so
+    # dots, holders and moments use the report's ids, the ones its names are saved against.
+    id_shift: int = 0
 
 
 @dataclass
@@ -131,6 +134,7 @@ class Half:
     hold_frame: np.ndarray | None
     hold_team: np.ndarray | None
     hold_id: np.ndarray | None
+    id_shift: int = 0  # already added to trk_id and hold_id
 
     @property
     def samples(self) -> np.ndarray:
@@ -202,12 +206,13 @@ def load_half(inp: HalfInputs, period: int, ours_kit: str) -> Half:
         with np.load(inp.holds_path) as h:
             order = np.argsort(h['frame'], kind='stable')
             hf, ht, hid = h['frame'][order], h['team'][order], h['holder'][order]
+        hid = np.where(hid >= 0, hid.astype(np.int64) + inp.id_shift, -1)
 
     step = max(1, round(fps / HZ))
     return Half(
         inp.tag, period, fps, int(f[0]), int(f[-1]), step, ours, L, W, kits,
-        f, trk * TEAMS_PER_TRACK + mteam, x, y, role, team, code,
-        int(bf[0]), bx, by, bh, state, hf, ht, hid,
+        f, trk * TEAMS_PER_TRACK + mteam + inp.id_shift, x, y, role, team, code,
+        int(bf[0]), bx, by, bh, state, hf, ht, hid, inp.id_shift,
     )  # fmt: skip
 
 
@@ -305,7 +310,7 @@ def moments(halves: list[Half], events: list[dict]) -> tuple[list[dict], int]:
             continue
         tid = e.get('track_id')
         if tid is not None and e.get('team') in ('team_a', 'team_b'):
-            mteam = tid % TEAMS_PER_TRACK
+            mteam = (tid - h.id_shift) % TEAMS_PER_TRACK
             mapped = 2 if mteam == 2 else (0 if mteam == h.ours else 1)
             bad += mapped != HOLD_CODES[e['team']]
         m = {

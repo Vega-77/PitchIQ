@@ -17,6 +17,7 @@ from pathlib import Path
 
 from pitchiq import viewer_data
 from pitchiq.balltrack.pitch_registration.merge_air_and_ground import camera_height_m
+from pitchiq.experiments.cached_report import id_shifts
 from pitchiq.map_table import MAPS, TRACK, VER, stats_map_path
 from pitchiq.report_export import MODE_PEOPLE, identity_mode_of
 
@@ -61,11 +62,33 @@ def inputs(game: str, run_dir: Path, people: bool = False) -> list[viewer_data.H
     return out
 
 
+def track_shifts(run_dir: Path, tags: list[str], report: dict) -> list[int]:
+    """What the merge added to each half's track ids: `id_shifts` of the half reports it
+    joined. A report that was never merged has its ids as they are."""
+    paths = [run_dir / f'pipe_{t}.json' for t in tags]
+    if all(p.exists() for p in paths):
+        halves = [json.loads(p.read_text(encoding='utf-8')) for p in paths]
+        return [shift_t for _, shift_t in id_shifts(halves)]
+    if report.get('halves') or '+' in str(report.get('source') or ''):
+        missing = ', '.join(p.name for p in paths if not p.exists())
+        raise FileNotFoundError(
+            f'{run_dir}: no {missing}, so the ids of this merged report cannot be matched'
+        )
+    return [0] * len(tags)
+
+
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
     run_dir = a.run_dir or STATS / a.game / 'run'
     report = json.loads(a.report.read_text(encoding='utf-8'))
     halves = inputs(a.game, run_dir, identity_mode_of(report) == MODE_PEOPLE)
+    try:
+        shifts = track_shifts(run_dir, [h.tag for h in halves], report)
+    except FileNotFoundError as e:
+        print(e, file=sys.stderr)
+        return 1
+    for h, shift in zip(halves, shifts):
+        h.id_shift = shift
     for h in halves:
         for p in (h.map_path, h.ball_path):
             if not p.exists():
