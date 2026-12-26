@@ -402,6 +402,7 @@ def test_the_detector_ends_when_its_pass_is_killed(tmp_path):
         for p in [*psutil.Process(parent.pid).children(), psutil.Process(parent.pid)]:
             if p.pid != detector.pid:
                 p.kill()
+        parent.wait(30)  # Linux lists an ended process until its starter has done this
     gone_or_killed(real[0], kids)
 
 
