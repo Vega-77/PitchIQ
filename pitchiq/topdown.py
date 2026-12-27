@@ -312,6 +312,68 @@ def _inside(poly, p, margin: float) -> bool:
     )
 
 
+def _steps_inside(polys, first, count, step, p0, p1, gap, margin, chunk=1 << 16) -> np.ndarray:
+    """How many of each path's samples are `_inside`, as asking one sample at a time would say.
+
+    Path i goes straight from p0[i] to p1[i] in gap[i, 1] frames. It has count[i] samples,
+    `step` frames apart, the first one gap[i, 0] frames after it leaves p0[i] and on picture
+    first[i] (an index into `polys`, the four corners of each frame's picture or None).
+    The samples are tested `chunk` at a time in numpy. One so near the margin that cv2's
+    rounding could matter is put to `_inside` itself, so the answers are exactly its.
+    """
+    quad = np.zeros((len(polys), 4, 2))
+    has = np.zeros(len(polys), bool)
+    for f, poly in enumerate(polys):
+        if poly is not None:
+            quad[f], has[f] = poly.astype(np.float32), True
+    # far wider than cv2's float32 rounding; grows with the size of the picture's corners
+    tol = 1e-3 + 1e-5 * np.abs(quad).max(axis=(1, 2), initial=0.0)
+    edge = quad - np.roll(quad, 1, axis=1)
+    len2 = (edge**2).sum(-1)
+    len2[len2 == 0] = 1.0
+    # per edge and frame: the corner it starts at, the edge, its end's y, its length squared
+    side = [np.roll(quad, 1, axis=1), edge, quad[..., 1:], len2[..., None]]
+    side = np.concatenate(side, -1).transpose(1, 2, 0)
+    # a point inside by `margin` is inside the corners' box by it too: most samples are not
+    deep = margin - tol
+    box = np.concatenate([(quad.min(1) + deep[:, None]).T, (quad.max(1) - deep[:, None]).T])
+    box[:, ~np.isfinite(quad).all(axis=(1, 2))] = [[-np.inf], [-np.inf], [np.inf], [np.inf]]
+    box[:, ~has] = np.inf
+    out = np.zeros(len(count), np.int64)
+    ends = np.cumsum(count)
+    total = int(ends[-1]) if len(ends) else 0
+    for lo in range(0, total, chunk):
+        hi = min(lo + chunk, total)
+        a, b = np.searchsorted(ends, [lo, hi - 1], side='right')  # the chunk's first and last path
+        here = np.minimum(ends[a : b + 1], hi) - np.maximum(ends[a : b + 1] - count[a : b + 1], lo)
+        i = np.repeat(np.arange(a, b + 1), here)  # the path each sample is on
+        ahead = (np.arange(lo, hi) - (ends[i] - count[i])) * step
+        f = first[i] + ahead
+        w = (gap[i, 0] + ahead) / gap[i, 1]
+        px = p0[i, 0] * (1 - w) + p1[i, 0] * w
+        py = p0[i, 1] * (1 - w) + p1[i, 1] * w
+        keep = ~((px < box[0].take(f)) | (py < box[1].take(f)))
+        keep &= ~((px > box[2].take(f)) | (py > box[3].take(f)))
+        i, f, px, py = i[keep], f[keep], px[keep], py[keep]
+        near = np.full(len(f), np.inf)  # squared distance to the outline
+        odd = np.zeros(len(f), bool)  # an odd number of edges to the right: inside
+        for edges in side:
+            x0, y0, dx, dy, y1, l2 = (column.take(f) for column in edges)
+            rx, ry = px - x0, py - y0
+            t = np.clip((rx * dx + ry * dy) / l2, 0.0, 1.0)
+            np.minimum(near, (rx - t * dx) ** 2 + (ry - t * dy) ** 2, out=near)
+            odd ^= ((py >= y0) != (py >= y1)) & ((ry * dx > rx * dy) == (dy >= 0))
+        dist = np.sqrt(near)
+        inside = np.where(odd, dist, -dist) > margin
+        # not clearly to one side of the margin or of the outline, or not a number
+        band = tol.take(f)
+        sure = (np.abs(dist - abs(margin)) > band) & (dist > band)
+        for m in np.flatnonzero(~sure):
+            inside[m] = _inside(polys[f[m]], (px[m], py[m]), margin)
+        out += np.bincount(i[inside], minlength=len(count))
+    return out
+
+
 # ---- slots ---------------------------------------------------------------------------
 
 
@@ -383,26 +445,39 @@ def chain(
             ('o', n), 'T', capacity=1, weight=sc(0.0 if hi - 1 - v.last <= edge else s.start_cost)
         )
         G.add_edge(('i', n), ('o', n), capacity=1, weight=-sc(s.value + s.value_per_s * v.seen_s))
+    links = []  # (n, m, weight, or None for a bridge still to be priced), in the order added
+    paths = []  # per bridge out of the picture: its samples, for `_steps_inside`
+    step = max(1, int(s.fps / 3))
     for n, a in enumerate(visits):
         for m, b in enumerate(visits):
             if b.first <= a.last:
                 continue
             if b.pid == a.pid and b.k == a.k + 1:
-                G.add_edge(('o', n), ('i', m), capacity=1, weight=0)
+                links.append((n, m, 0))
                 continue
             if _bridge(a, b, s, 0.0) is None:
-                G.add_edge(('o', n), ('i', m), capacity=1, weight=sc(s.jump_cost))
+                links.append((n, m, sc(s.jump_cost)))
                 continue
-            seen_s = 0.0
+            links.append((n, m, None))
+            count = 0
+            start = int(a.last + grace)
             if b.first - a.last > 2 * grace:
-                step = max(1, int(s.fps / 3))
-                for f in range(int(a.last + grace), int(b.first - grace), step):
-                    w = (f - a.last) / (b.first - a.last)
-                    if _inside(
-                        polys[f - lo], a.end[:2] * (1 - w) + b.start[:2] * w, s.view_margin_m
-                    ):
-                        seen_s += step / s.fps
-            G.add_edge(('o', n), ('i', m), capacity=1, weight=sc(_bridge(a, b, s, seen_s)))
+                count = len(range(start, int(b.first - grace), step))
+            paths.append(
+                (start - lo, count, a.end[:2], b.start[:2], start - a.last, b.first - a.last)
+            )
+    if paths:
+        first, count, p0, p1, ahead, gap = map(np.array, zip(*paths))
+        inside = _steps_inside(
+            polys, first, count, step, p0, p1, np.stack([ahead, gap], 1), s.view_margin_m
+        )
+        # seen_s[c]: step / fps added c times over, one at a time
+        seen_s = np.cumsum(np.r_[0.0, np.full(int(inside.max()), step / s.fps)])
+        seen = iter(seen_s[inside].tolist())
+    for n, m, weight in links:
+        if weight is None:
+            weight = sc(_bridge(visits[n], visits[m], s, next(seen)))
+        G.add_edge(('o', n), ('i', m), capacity=1, weight=weight)
     flow = nx.min_cost_flow(G)
     slots, used = [], set()
     for n in range(len(visits)):
