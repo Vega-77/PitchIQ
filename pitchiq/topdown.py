@@ -468,6 +468,7 @@ def chain(
             )
     if paths:
         first, count, p0, p1, ahead, gap = map(np.array, zip(*paths))
+        del paths  # up to a million of them, and the graph below needs the memory
         inside = _steps_inside(
             polys, first, count, step, p0, p1, np.stack([ahead, gap], 1), s.view_margin_m
         )
