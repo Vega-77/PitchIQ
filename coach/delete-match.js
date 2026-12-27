@@ -3,15 +3,15 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { deleteMatch } from '../shared/db.js?v=191';
-import { byId, setText, toast } from '../shared/ui.js?v=191';
-import { show, state } from './shell.js?v=191';
-import { leaveReview } from './review.js?v=191';
-import { leaveMatchVideo } from './footage.js?v=191';
-import { openMatch, onMatchGone } from './match.js?v=191';
-import { loadTeamData } from './team.js?v=191';
-import { leaveRun } from './run.js?v=191';
-import { leaveViewer } from './viewer.js?v=191';
+import { deleteMatch } from '../shared/db.js?v=192';
+import { byId, setText, toast } from '../shared/ui.js?v=192';
+import { show, state } from './shell.js?v=192';
+import { leaveReview } from './review.js?v=192';
+import { leaveMatchVideo } from './footage.js?v=192';
+import { openMatch, onMatchGone } from './match.js?v=192';
+import { loadTeamData } from './team.js?v=192';
+import { leaveRun } from './run.js?v=192';
+import { leaveViewer } from './viewer.js?v=192';
 
 /** The match the open dialog is about, fixed when it opened. */
 let target = null;

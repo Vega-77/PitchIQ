@@ -3,25 +3,25 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { updateMatch, pushVideoToReports } from '../shared/db.js?v=191';
-import { nowIndex } from '../shared/timeline.js?v=191';
-import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=191';
+import { updateMatch, pushVideoToReports } from '../shared/db.js?v=192';
+import { nowIndex } from '../shared/timeline.js?v=192';
+import { renderMatchVideo, teamMarks } from '../shared/match-video.js?v=192';
 import {
     clockMapNote, clockFromMatch, videoHalvesOf, impossibleSecondKickoff, kickoffFaultReason,
     HALF_TIME, SECOND_HALF,
-} from '../shared/report.js?v=191';
-import { describeEvent, timelineTone } from '../shared/events.js?v=191';
-import { videoKind } from '../shared/video.js?v=191';
-import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=191';
-import { state, teamLabels } from './shell.js?v=191';
-import { clockAt, clockMap, renderReview } from './review.js?v=191';
-import { redrawRun } from './run.js?v=191';
-import { renderClusterMapping } from './mapping.js?v=191';
+} from '../shared/report.js?v=192';
+import { describeEvent, timelineTone } from '../shared/events.js?v=192';
+import { videoKind } from '../shared/video.js?v=192';
+import { byId, toast, clockText, plural, timelineRow } from '../shared/ui.js?v=192';
+import { state, teamLabels } from './shell.js?v=192';
+import { clockAt, clockMap, renderReview } from './review.js?v=192';
+import { redrawRun } from './run.js?v=192';
+import { renderClusterMapping } from './mapping.js?v=192';
 import {
     renderShape, renderTeamMap, renderPositions, renderPressing, renderSubs,
-} from './match-play.js?v=191';
-import { renderTeamShape } from './match-shape.js?v=191';
-import { renderExcluded } from './excluded.js?v=191';
+} from './match-play.js?v=192';
+import { renderTeamShape } from './match-shape.js?v=192';
+import { renderExcluded } from './excluded.js?v=192';
 
 // The shot views read the kick-offs too, but match-shots.js imports `seekMatchVideo` from
 // here, so importing its redraw back would close a cycle. coach.js hands it over instead.

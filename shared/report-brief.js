@@ -2,7 +2,7 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { COUNT } from './report-teams.js?v=191';
+import { COUNT } from './report-teams.js?v=192';
 
 // ------------------------------------------------------------- the match in brief
 
