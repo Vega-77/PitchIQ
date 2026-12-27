@@ -96,10 +96,14 @@ describe('where the halves come from', () => {
             { clock: report.clockFromMatch(EB) },
         );
         assert.equal(trend.blocks[0].when, '2nd half, 6–11 min in');
+        assert.equal(trend.blocks[0].label, null);
+        assert.equal(trend.inVideo, false);
         const old = report.pressingTrend(
             [{ start_s: 6000, end_s: 6300, allowed: 5, actions: 2, ppda: 2.5 }], {},
         );
         assert.equal(old.blocks[0].when, '100–105 min into the video');
+        assert.equal(old.blocks[0].label, '100–105 min');
+        assert.equal(old.inVideo, true);
     });
 
     test('with no halves and no half-time tap the pressing rows do not claim match minutes', () => {

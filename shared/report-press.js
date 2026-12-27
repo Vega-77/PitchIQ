@@ -61,6 +61,9 @@ export function pressingTrend(segments, options = {}) {
         when: seg.start_s == null || seg.end_s == null ? null
             : placed ? clock.minuteRange(seg.start_s, seg.end_s)
                 : `${videoMinute(seg.start_s)}–${videoMinute(seg.end_s)} min into the video`,
+        // The short form for a chart row, where `inVideo` below has the page say whose minutes.
+        label: seg.start_s == null || seg.end_s == null || placed ? null
+            : `${videoMinute(seg.start_s)}–${videoMinute(seg.end_s)} min`,
         // Two different silences, and the note tells them apart.
         unchallenged: (seg.ppda ?? null) == null && !(seg.actions ?? 0),
         thin: (seg.ppda ?? null) == null && (seg.actions ?? 0) > 0,
@@ -74,6 +77,7 @@ export function pressingTrend(segments, options = {}) {
 
     return {
         blocks,
+        inVideo: !placed,
         scored: scored.length,
         thin: blocks.filter((b) => b.thin).length,
         unchallenged: blocks.filter((b) => b.unchallenged).length,
