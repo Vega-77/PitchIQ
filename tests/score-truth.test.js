@@ -197,7 +197,8 @@ test('a kick-off saved as 0 is not believed where the halves start minutes later
     // Nothing to check it against: left as it is.
     assert.equal(report.clockFromMatch({ videoOffsetS: 0 }).offsetKnown, true);
     const one = { halves: [{ start_s: 3905, end_s: 6810 }] };
-    assert.equal(report.clockFromMatch(saved(one, 0, null)).offsetKnown, true);
+    // One half that starts late is something to check it against too.
+    assert.equal(report.clockFromMatch(saved(one, 0, null)).offsetKnown, false);
     // A player's copy carries the halves, so it is caught there too.
     assert.equal(report.clockFromMatch({ videoOffsetS: 0, videoHalves: WW.halves }).offsetKnown, false);
 });
