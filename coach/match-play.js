@@ -621,7 +621,7 @@ function pressRow(block) {
     row.className = 'press-row';
     if (block.unchallenged) row.classList.add('is-unchallenged');
 
-    const when = block.when ?? (block.startMin == null ? '' : `${block.startMin}–${block.endMin}'`);
+    const when = block.label ?? block.when ?? (block.startMin == null ? '' : `${block.startMin}–${block.endMin}'`);
     const counts = `${plural(block.allowed, 'pass', 'passes')} allowed, `
         + `${plural(block.actions, 'challenge')}`;
 
@@ -657,6 +657,7 @@ export function renderPressing() {
     const host = byId('cv-pressing');
     host.innerHTML = '';
     host.classList.toggle('is-sample-plot', state.cvPreview);
+    host.classList.toggle('is-video-time', trend.inVideo);
     for (const row of trend.blocks) host.appendChild(pressRow(row));
 
     // The lede carries the direction of the bars, because a reader who takes
@@ -664,6 +665,10 @@ export function renderPressing() {
     const lede = ['Passes the opposition strung together for every challenge you '
         + 'made in their half, quarter-hour by quarter-hour. A longer bar is a '
         + 'softer press.'];
+    if (trend.inVideo) {
+        lede.push('The times are minutes of the video, because the second half’s kick-off '
+            + 'isn’t saved for this match.');
+    }
     const faded = pressingRead(trend);
     if (faded) lede.push(faded.detail);
     setText('cv-pressing-lede', lede.join(' '));

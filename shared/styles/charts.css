@@ -363,6 +363,7 @@
     font-size: 0.82rem;
     color: var(--text-dim);
 }
+.press-trend.is-video-time .press-row { grid-template-columns: 5.6rem 1fr 2.6rem; }
 /* The track is drawn full width so the bars share one baseline at zero. A bar
    measured from the shortest instead would make an ordinary quarter-hour look
    like a collapse. */
