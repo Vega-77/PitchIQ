@@ -20,8 +20,8 @@ of the Ball Clicker answers against 62 / 10 / 192 for the ball it replaces (Pitc
   4 merge              a frame keeps a ring where either run rings; where both ring > 15 px apart, none
   5 3D                 the shipped 3D chain (evaluation.mk3d) on the merged picks, one half at a time
 
-PIQ_BALL_FAST=1 (off by default; ball_fast.py) drops round 2, fits 8 epochs with the card settings and draws
-slow 1-2 frame gaps as straight lines.  A game's ball step is finished the way it was begun (mode_problem).
+The shortcuts (ball_fast.py; on by default since 2026-12-27, PIQ_BALL_FAST=0 switches them off) drop round 2,
+fit 8 epochs with the card settings and draw slow 1-2 frame gaps as straight lines.  A game's ball step is finished the way it was begun (mode_problem).
 
 Outputs (version VER):
   evaluation/p2d/v17/<tag>.npz      abs, x, y, src (0 where there is no ring), ring

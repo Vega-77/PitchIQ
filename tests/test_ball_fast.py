@@ -1,4 +1,4 @@
-"""PIQ_BALL_FAST, the ball step's four shortcuts (balltrack/ball_fast.py).  No card, video or data here."""
+"""The ball step's four shortcuts (balltrack/ball_fast.py); no card, video or data here."""
 
 import contextlib
 import importlib.util
@@ -65,11 +65,11 @@ def tn(tmp_path, monkeypatch):
 
 
 def test_the_switch(monkeypatch):
-    assert not ball_fast.on() and ball_fast.DEFAULT == '0'
-    for v, want in (('', False), ('0', False), ('1', True)):
+    assert ball_fast.on() and ball_fast.DEFAULT == '1'  # the owner's decision, 2026-12-27
+    for v, want in (('', True), ('0', False), ('1', True)):
         monkeypatch.setenv(ball_fast.ENV, v)
         assert ball_fast.on() is want
-    assert ball_fast.on({}) is False
+    assert ball_fast.on({}) is True
 
 
 def test_constants_and_epochs_for_each_value():
@@ -152,6 +152,7 @@ def test_which_gaps_are_slow():
 
 
 def test_tracks_asked_for(tn, monkeypatch):
+    switch(monkeypatch, False)
     z = half()
     assert tn.tracked_gaps(z, [], 'zz1') == SLOW + TRACKED
     off = tn.outdir('run', 'a:1')
@@ -197,7 +198,8 @@ def test_no_line_across_an_air_frame(tn, tmp_path, monkeypatch):
     assert m['src'][1] == 3 and m['src'][[3, 4]].tolist() == [0, 0]
 
 
-def test_without_the_switch_no_line(tn, tmp_path, monkeypatch, capsys):
+def test_switched_off_no_line(tn, tmp_path, monkeypatch, capsys):
+    switch(monkeypatch, False)
     m = score(tn, tmp_path, monkeypatch)
     assert (m['src'][[1, 3, 4]] == 0).all()
     assert 'straight-line' not in capsys.readouterr().out
@@ -298,10 +300,11 @@ def test_caches_alone_can_be_used_either_way(tmp_path, monkeypatch):
 
 def test_the_run_passes_it_on_and_says_a_change_early(tmp_path, monkeypatch):
     a = types.SimpleNamespace(game='zz', plan=False, video=tmp_path / 'v.mp4', lines='white')
-    assert pm.Run(a).env[ball_fast.ENV] == '0'
-    switch(monkeypatch, True)
     r = pm.Run(a)
     assert r.env[ball_fast.ENV] == '1'
+    switch(monkeypatch, False)
+    assert pm.Run(a).env[ball_fast.ENV] == '0'
+    switch(monkeypatch, True)
     asked = []
     monkeypatch.setattr(ball17, 'mode_problem', lambda *a: asked.append(a) or 'changed')
     monkeypatch.setattr(pm, 'ball_done', lambda r: False)
