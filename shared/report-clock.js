@@ -584,12 +584,13 @@ export function clockMapNote(inputs = {}, clockText = (s) => `${Math.round(s)}s`
     } = inputs;
 
     if (zeroPlayS != null) {
+        const half = halves?.length === 1 ? 'the half' : 'the first half';
         return {
             tone: 'warn',
             text: (unsaved
-                ? `Not saved yet. In this video the first half starts about ${clockText(zeroPlayS)} `
+                ? `Not saved yet. In this video ${half} starts about ${clockText(zeroPlayS)} `
                     + 'in, so a first-half kick-off of 0 would not be used.'
-                : 'The first-half kick-off is saved as 0, but in this video the first half starts '
+                : `The first-half kick-off is saved as 0, but in this video ${half} starts `
                     + `about ${clockText(zeroPlayS)} in, so 0 is not used.`)
                 + ' Type when the kick-off is, in seconds, or clear the box.',
         };
@@ -704,9 +705,13 @@ export function clockBasisNote(clock) {
     if (!clock || clock.knowsSecondHalf) return null;
     const periods = clock.periods;
     if (clock.zeroPlayS != null) {
-        return `The kick-off is saved as 0, but in the video the first half starts about `
-            + `${mmss(clock.zeroPlayS)} in, so 0 is not used: times count from the start of each `
-            + `half in the video (\u201c2nd half, 06:52 in\u201d). ${HALF_START_ESTIMATE} ${WHERE_TO_SAVE}`;
+        const one = periods?.length === 1;
+        const from = one
+            ? 'the half in the video (\u201c12:03 into the half\u201d)'
+            : 'each half in the video (\u201c2nd half, 06:52 in\u201d)';
+        return `The kick-off is saved as 0, but in the video ${one ? 'the half' : 'the first half'} starts about `
+            + `${mmss(clock.zeroPlayS)} in, so 0 is not used: times count from the start of ${from}. `
+            + `${HALF_START_ESTIMATE} ${WHERE_TO_SAVE}`;
     }
     if (!clock.offsetKnown) {
         if (!periods) {
@@ -778,7 +783,7 @@ export function clockFromMatch(match) {
     const saved = num(match?.videoOffsetS);
     // The site used to save 0 for a kick-off box nobody filled. Where the halves of the video
     // start minutes later, that 0 is not the kick-off, whoever wrote it.
-    const zeroPlayS = saved === 0 && periods?.length >= 2 && periods[0][0] > ZERO_KICKOFF_PLAY_S
+    const zeroPlayS = saved === 0 && periods?.length && periods[0][0] > ZERO_KICKOFF_PLAY_S
         ? periods[0][0] : null;
     return matchClockMap({
         videoOffsetS: match?.videoOffsetS ?? 0,

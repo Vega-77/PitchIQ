@@ -379,6 +379,7 @@ def test_the_detector_ends_when_its_pass_is_killed(tmp_path):
         '        \'sys.argv = ["d", "0", "9"]\\n\'\n'
         "        'd.main()\\n'\n"
         '    )\n'
+        '    half.S2 = sys.argv[1]  # its log goes there, not into the repo\n'
         '    h = half.Half("t", 0, 8999, 2, 300)\n'
         '    p = subprocess.Popen([sys.executable, "-c", detector], env=h.detector_env(),\n'
         '                         stdout=subprocess.PIPE, text=True)\n'
@@ -388,7 +389,7 @@ def test_the_detector_ends_when_its_pass_is_killed(tmp_path):
     )
     (tmp_path / 'parent.py').write_text(code, encoding='utf-8')
     parent = subprocess.Popen(
-        [sys.executable, str(tmp_path / 'parent.py')],
+        [sys.executable, str(tmp_path / 'parent.py'), str(tmp_path)],
         env=dict(os.environ, PYTHONPATH=REPO, PIQ_DATA=str(tmp_path)),
         stdout=subprocess.PIPE,
         text=True,
@@ -404,6 +405,7 @@ def test_the_detector_ends_when_its_pass_is_killed(tmp_path):
                 p.kill()
         parent.wait(30)  # Linux lists an ended process until its starter has done this
     gone_or_killed(real[0], kids)
+    assert (tmp_path / 'half' / 't' / 'log.txt').exists()  # not in the repo's folder
 
 
 class CameraRun:

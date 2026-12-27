@@ -226,6 +226,20 @@ describe('a first half with no kick-off offset saved', () => {
         assert.equal(report.clockFromMatch(undefined).stamp(3320, mmss), '55:20 into the video');
     });
 
+    test('one half starting well after 0 rules out a kick-off saved as 0', () => {
+        const halves = [{ start_s: 780, end_s: 3360 }];
+        const late = report.clockFromMatch({ videoOffsetS: 0, cv: { halves } });
+        assert.equal(late.stamp(1378, mmss), '09:58 into the half');
+        assert.equal(late.videoStamp(1378, mmss), '22:58 into the video');
+        assert.equal(late.isMatchMinute(1378), false);
+        assert.match(report.clockBasisNote(late), /saved as 0.*from the start of the half .*into the half/);
+        assert.match(report.clockMapNote({ zeroPlayS: 780, halves }, mmss).text, /in this video the half starts about 13:00 in/);
+        // A half that starts with the video fits a saved 0.
+        const fits = report.clockFromMatch({ videoOffsetS: 0, cv: { halves: [{ start_s: 40, end_s: 2600 }] } });
+        assert.equal(fits.stamp(1378, mmss), '22:58');
+        assert.equal(report.clockBasisNote(fits), null);
+    });
+
     test('with everything saved nothing changes', () => {
         const ww = report.clockFromMatch({ ...WW_NONE, videoOffsetS: 780, secondHalfVideoS: 4020, halfTimeClockS: 2580 });
         assert.equal(ww.periods, null);
