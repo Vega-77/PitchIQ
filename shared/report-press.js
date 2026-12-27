@@ -45,7 +45,7 @@ export function pressingTrend(segments, options = {}) {
     const clock = clockOf(options);
     const minute = (s) => Math.max(0, Math.round(clock.toClock(s).clockS / 60));
     // Without a half-time tap or the report's halves, nothing says how long the break ran, so
-    // the sentence below can only speak of the video's minutes.
+    // the rows and the sentence below can only speak of the video's minutes.
     const placed = clock.knowsSecondHalf || Boolean(clock.periods);
     const videoMinute = (s) => Math.max(0, Math.round(s / 60));
     const blocks = segments.map((seg) => ({
@@ -58,8 +58,7 @@ export function pressingTrend(segments, options = {}) {
         endMin: seg.end_s == null ? null : minute(seg.end_s),
         // The same span as words: "12–18'", or the half and the time into it when the clock
         // cannot place the second half.
-        when: seg.start_s == null || seg.end_s == null ? null : clock.minuteRange(seg.start_s, seg.end_s),
-        said: seg.start_s == null || seg.end_s == null ? null
+        when: seg.start_s == null || seg.end_s == null ? null
             : placed ? clock.minuteRange(seg.start_s, seg.end_s)
                 : `${videoMinute(seg.start_s)}–${videoMinute(seg.end_s)} min into the video`,
         // Two different silences, and the note tells them apart.
@@ -114,7 +113,7 @@ export function pressingRead(trend) {
     return {
         title: 'Your press faded',
         detail: `Early on you challenged every ${first.ppda.toFixed(1)} passes`
-            + ` they made; in the last stretch${last.said ? ` (${last.said})` : ''} it took`
+            + ` they made; in the last stretch${last.when ? ` (${last.when})` : ''} it took`
             + ` ${last.ppda.toFixed(1)}.`,
     };
 }
