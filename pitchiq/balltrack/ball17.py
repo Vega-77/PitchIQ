@@ -20,6 +20,9 @@ of the Ball Clicker answers against 62 / 10 / 192 for the ball it replaces (Pitc
   4 merge              a frame keeps a ring where either run rings; where both ring > 15 px apart, none
   5 3D                 the shipped 3D chain (evaluation.mk3d) on the merged picks, one half at a time
 
+PIQ_BALL_FAST=1 (off by default; ball_fast.py) drops round 2, fits 8 epochs with the card settings and draws
+slow 1-2 frame gaps as straight lines.  A game's ball step is finished the way it was begun (mode_problem).
+
 Outputs (version VER):
   evaluation/p2d/v17/<tag>.npz      abs, x, y, src (0 where there is no ring), ring
   h3d_v17/<tag>_ball3dd.npz, _smooth2.npz
@@ -41,6 +44,7 @@ import argparse
 import contextlib
 import glob
 import hashlib
+import json
 import os
 import pickle
 import shutil
@@ -51,6 +55,7 @@ import time
 import numpy as np
 
 from pitchiq import fast_cores
+from pitchiq.balltrack import ball_fast
 
 S2 = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(S2))
@@ -79,6 +84,13 @@ ROUND_CAL = {
     2: (0.4439377037884541, -1.691359287226853),  # hko2 (giant/hko_hko2_cal.json)
     3: (0.4473842576118006, -1.582752357765509),  # hko3 (giant/hko_hko3_cal.json)
 }
+# PIQ_BALL_FAST: the same affine refitted for the 8-epoch fits (PitchIQ-data/s4-3/balllabel/cal_ep8.json).
+FAST_CAL = {
+    1: (0.6328501124086522, -1.4319971109179557),
+    3: (0.563317107894921, -1.5507052924615938),
+}
+FAST_EPOCHS = 8
+MODE_FILE = 'ball_fast.json'  # in the work folder, only for a ball step begun with PIQ_BALL_FAST=1
 FIT_ARGS = dict(
     w=0.5,
     epochs=12,
@@ -186,6 +198,50 @@ def lost(tag, abs0, picks, ver=None):
     return ballgate.lost(tag, abs0, ballgate.scored(picks))
 
 
+# ---- PIQ_BALL_FAST --------------------------------------------------------------------------------------------
+
+
+def rounds(fast):
+    return (1, 3) if fast else (1, 2, 3)
+
+
+def round_cal(r, fast):
+    return (FAST_CAL if fast else ROUND_CAL)[r]
+
+
+def fit_args(fast):
+    return dict(FIT_ARGS, epochs=FAST_EPOCHS, card=True) if fast else FIT_ARGS
+
+
+def mode_problem(game, tags, fast, work=None):
+    """Why this game's ball step cannot go on with PIQ_BALL_FAST as it is now, or None.  What a step made one
+    way (round scores, fits, tracks, bridges, merged picks, 3D) is never reused the other way; the crop caches
+    are the same both ways.  A work folder with no MODE_FILE was begun without the switch."""
+    W = work or os.path.join(DATA, 'ball17', game)
+    try:
+        with open(os.path.join(W, MODE_FILE), encoding='utf-8') as fh:
+            was = bool(json.load(fh)[ball_fast.ENV])
+    except FileNotFoundError:
+        was = False
+    if was == fast:
+        return None
+    pats = [os.path.join(W, n) for n in ('r[123]', 'runs/r*', 'replay_r*', 'export_r*', 'tn')]
+    p2d = os.path.join(work, 'p2d') if work else os.path.join(S2, 'evaluation', 'p2d', VER)
+    pats += [os.path.join(p2d, t + '.npz') for t in tags]
+    if not work:
+        d = os.path.join(S2, 'h3d_' + VER)
+        pats += [os.path.join(d, t + n) for t in tags for n in ('_ball3dd.npz', '_smooth2.npz')]
+    made = sorted(p for pat in pats for p in glob.glob(pat))
+    if not made:
+        return None
+    return (
+        "%s=%d, but game %s's ball step was begun with %s=%d (%s and %d more are there). Set it back "
+        "to carry on, or move the ball step's files aside (all of %s but cache and tcache, and the "
+        "game's %s files in evaluation/p2d and h3d_%s) to make them again"
+        % (ball_fast.ENV, fast, game, ball_fast.ENV, was, made[0], len(made) - 1, W, VER, VER)
+    )
+
+
 # ---- the step -------------------------------------------------------------------------------------------------
 
 
@@ -196,6 +252,8 @@ class Game:
         # a check run (--work) keeps its merged picks in its own folder, away from the shipped ones
         self.p2d = os.path.join(work, 'p2d') if work else os.path.join(S2, 'evaluation', 'p2d', VER)
         self.clicked = clicked_gaps
+        self.work = work
+        self.fast = ball_fast.on()
         os.makedirs(self.W, exist_ok=True)
         self.logf = open(os.path.join(self.W, 'log.txt'), 'a', encoding='utf-8')
 
@@ -224,6 +282,7 @@ class Game:
         )
         e = {k: v for k, v in os.environ.items() if not k.startswith(knobs)}
         e.update(PYTHONPATH=REPO, BP_HELD=','.join(self.tags), PYTHONIOENCODING='utf-8')
+        e[ball_fast.ENV] = '1' if self.fast else '0'
         for k, v in ONE_BLAS.items():
             e.setdefault(k, v)
         if not own_bt:
@@ -274,6 +333,26 @@ class Game:
     def scores_dir(self, r):
         return self.bt if r == 0 else os.path.join(self.W, 'r%d' % r)
 
+    def keep_mode(self):
+        """Stops a step begun the other way; marks one begun with PIQ_BALL_FAST=1."""
+        why = mode_problem(self.game, self.tags, self.fast, self.work)
+        if why:
+            raise SystemExit('BALL17 STOPPED: ' + why)
+        p = os.path.join(self.W, MODE_FILE)
+        if self.fast:
+            with open(p, 'w', encoding='utf-8') as fh:
+                json.dump({ball_fast.ENV: 1}, fh)
+            self.say(
+                '%s=1: rounds %s, %d epochs, straight lines'
+                % (ball_fast.ENV, rounds(True), FAST_EPOCHS)
+            )
+        elif os.path.exists(p):  # nothing was made with it
+            os.remove(p)
+
+    def mined_from(self, r):
+        """The round whose scores round r mines the game's own tracks under (0: cls_C)."""
+        return ([0] + [k for k in rounds(self.fast) if k < r])[-1]
+
     def round(self, r):
         out = self.scores_dir(r)
         done = os.path.join(out, '.done')
@@ -283,7 +362,7 @@ class Game:
             'mine_r%d' % r,
             ['hko.py', 'mine', ','.join(self.tags)],
             SELF,
-            self.st_env(self.scores_dir(r - 1)),
+            self.st_env(self.scores_dir(self.mined_from(r))),
         )
         todo = [
             s
@@ -316,7 +395,7 @@ class Game:
     def finish(self, r):
         sys.path.insert(0, SELF)
         os.environ.setdefault('PYTHONIOENCODING', 'utf-8')
-        aa, bb = ROUND_CAL[r]
+        aa, bb = round_cal(r, self.fast)
         out = self.scores_dir(r)
         os.makedirs(out, exist_ok=True)
         for pt in self.pieces():
@@ -522,10 +601,11 @@ class Game:
                 ' clicked gaps only' if self.clicked else '',
             )
         )
+        self.keep_mode()
         self.caches()
         self.drop_fit_rows()
         try:
-            for r in (1, 2, 3):
+            for r in rounds(self.fast):
                 self.round(r)
         finally:  # no later run reads them: it drops them before its rounds
             self.drop_fit_rows(must=False)
@@ -642,7 +722,10 @@ def _bridge(tag, spec):
         T.RC = rc
         D, _ = T.load(run, TRACKER)
         z, want = D[tag]
-        jobs.append((op, int(z['lo']), z['x'], z['y'], sorted(T.gaps(z, want, tag)[0])))
+        g = sorted(T.gaps(z, want, tag)[0])
+        if ball_fast.on():  # these get a straight line (tnclick.py score): no track asked for
+            g = [(i, j) for i, j in g if not ball_fast.slow(i, j, z['x'], z['y'])]
+        jobs.append((op, int(z['lo']), z['x'], z['y'], g))
     if not jobs:
         return
     net = TAPNextPP.from_checkpoint(
@@ -761,10 +844,9 @@ def _fit(game, tags, bt, W, runs, seeds):
     ]
     if game not in held.HGAMES:
         held.HGAMES = [game]
+    kw = fit_args(ball_fast.on())
     for run, seed in zip(runs.split(','), seeds.split(',')):
-        held.fit(
-            argparse.Namespace(cmd='fit', run=run, games=game, seed_offset=int(seed), **FIT_ARGS)
-        )
+        held.fit(argparse.Namespace(cmd='fit', run=run, games=game, seed_offset=int(seed), **kw))
 
 
 def main(argv=None):

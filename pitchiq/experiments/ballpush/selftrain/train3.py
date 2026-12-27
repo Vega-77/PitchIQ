@@ -175,6 +175,9 @@ def fit_net(crops, ctx, y, w, gk, a, dev, seed, log=''):
     from pitchiq.balltrack import train_ball_classifier as T
 
     T.seed_all(seed)
+    card = getattr(a, 'card', False)  # ball17 with PIQ_BALL_FAST
+    if card:
+        torch.backends.cudnn.benchmark = True
     rng = np.random.default_rng(seed)
     ch = crops.shape[-1]
     if a.arch == 'resnet18':
@@ -188,10 +191,14 @@ def fit_net(crops, ctx, y, w, gk, a, dev, seed, log=''):
             )
         bs, lr = 256, 2e-3
     net = net.to(dev)
+    fmt = dict(memory_format=torch.channels_last) if card else {}
+    if card:
+        net = net.to(**fmt)
     rest = [q for n, q in net.named_parameters() if not n.startswith('conv.')]
     opt = torch.optim.AdamW(
         [dict(params=net.conv.parameters(), lr=lr * a.conv_lr), dict(params=rest, lr=lr)],
         weight_decay=1e-4,
+        **(dict(fused=True) if card else {}),
     )
     nb = (len(y) + bs - 1) // bs
     steps = max(1, a.epochs * nb)
@@ -218,6 +225,8 @@ def fit_net(crops, ctx, y, w, gk, a, dev, seed, log=''):
             if len(b) < 2:
                 continue
             x = T.augment(crops[b], dev, rng)
+            if card:
+                x = x.contiguous(**fmt)
             bt = torch.as_tensor(b, device=dev)
             loss = (
                 Fn.cross_entropy(net(x, ctx_t[bt]), y_t[bt], reduction='none') * sw_t[bt]

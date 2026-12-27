@@ -108,6 +108,7 @@ from datetime import date
 from pathlib import Path
 
 from pitchiq import fast_cores
+from pitchiq.balltrack import ball_fast
 from pitchiq.map_table import look_join_on, stats_map_path
 from pitchiq.metrics import top_full_window_on
 from pitchiq.people import SWITCH
@@ -382,6 +383,7 @@ class Run:
         )
         # every step gets the parent's answer; with the joiner on the maps save their pieces
         self.env[SWITCH] = '1' if look_join_on() else '0'
+        self.env[ball_fast.ENV] = '1' if ball_fast.on() else '0'  # ball17's shortcuts
         if look_join_on():
             self.env['PIQ_MAP_PIECES'] = '1'
         self.progress = Progress(None, None, None)  # main() points it at the match
@@ -588,6 +590,7 @@ def check_inputs(r: Run) -> None:
     found += pins_from_problems(r)
     found += people_found
     found += switch_problems(r)
+    found += ball_fast_problems(r)
     short = preflight.commit_warnings(left=need['pass_left']) if need['commit'] else []
     for line in short:
         r.say(f'WARNING checks: {line}')
@@ -687,6 +690,17 @@ def switch_problems(r: Run) -> list[str]:
         'would be used as if the setting were not there. Unset it to carry on as before, or '
         f"move the game's pass and ball files aside ({TRACK / 'half'}) to make them again"
     ]
+
+
+def ball_fast_problems(r: Run) -> list[str]:
+    """PIQ_BALL_FAST changed since the game's ball step was begun and before it finished: ball17
+    would stop (`mode_problem`), hours into the run. A finished ball is kept as it was made."""
+    from pitchiq.balltrack import ball17
+
+    if ball_done(r):
+        return []
+    why = ball17.mode_problem(r.g, r.tags, ball_fast.on(r.env))
+    return [why] if why else []
 
 
 def people_problems(r: Run) -> list[str]:
@@ -2452,6 +2466,9 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get('PIQ_RESUMED') and REL_SWITCH not in os.environ:
         # likewise the night team-name rule: its maps were made without it
         os.environ[REL_SWITCH] = '0'
+    if os.environ.get('PIQ_RESUMED') and ball_fast.ENV not in os.environ:
+        # likewise the ball shortcuts
+        os.environ[ball_fast.ENV] = '0'
     r = Run(a)
     if a.plan:
         return run_steps(r)
@@ -2460,6 +2477,7 @@ def main(argv: list[str] | None = None) -> int:
     # a reboot kills the run but leaves this mark, and the logon task (resume.py) starts it again
     argv = sys.argv[1:] if argv is None else argv
     settings = {SWITCH: r.env[SWITCH], REL_SWITCH: os.environ.get(REL_SWITCH, 'auto')}
+    settings[ball_fast.ENV] = r.env[ball_fast.ENV]
     resume.mark(r.out, argv, settings=settings)
     resume.keep_awake()
     if os.environ.get('PIQ_RESUMED'):

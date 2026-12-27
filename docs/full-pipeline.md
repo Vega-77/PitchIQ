@@ -60,6 +60,8 @@ Environment it reads:
   report built on its entries). On by default (the owner's decision, 2026-12-25); on, it also turns
   `PIQ_MAP_PIECES` on for the run. `PIQ_LOOK_MODEL`: the look model's weights
   (default `PitchIQ-data/models/own1.pt`, not in git, never copied by a run).
+- `PIQ_BALL_FAST=1` (off by default): the ball step's four shortcuts: rounds 1 and 3 only, 8 epochs with their own score scale, faster card settings in the fits, and a straight line (no TAPNext) over gaps of 1-2 frames between slow picks (`balltrack/ball_fast.py`, section 3b).
+  A game's ball step must finish the way it began: changed midway, it stops and names the files to move aside (crop caches stay). A finished ball is kept as made; a resumed run keeps the setting it began with.
 - `PIQ_MAP_REL_ALIGN`: how the map's 3-minute windows agree on which team is which (section 4).
   Unset, automatic: dark halves use lightness against the grass; `1` every half, `0` none.
 - `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats

@@ -134,8 +134,25 @@ def outdir(run, nm):
         + nm.replace(':', '_').replace('+', '_')
         + ('' if MAXGAP == 90 else '_g%d' % MAXGAP)
         + ('' if WINDOW == 384 else '_s%d' % WINDOW)  # TAPNext's window: 384 px until 2026-11-24
-        + ('_all' if ALLGAPS else ''),
+        + ('_all' if ALLGAPS else '')
+        + ('_line' if straight() else ''),  # PIQ_BALL_FAST: no tracks for slow short gaps
     )
+
+
+def straight():
+    from pitchiq.balltrack import ball_fast
+
+    return ball_fast.on()
+
+
+def tracked_gaps(z, want, tag):
+    """The gaps TAPNext runs on: all of gaps(), less the straight-line ones with PIQ_BALL_FAST."""
+    from pitchiq.balltrack import ball_fast
+
+    g = sorted(gaps(z, want, tag)[0])
+    if ball_fast.on():
+        g = [(i, j) for i, j in g if not ball_fast.slow(i, j, z['x'], z['y'])]
+    return g
 
 
 def cmd_jobs(run, nm):
@@ -189,7 +206,7 @@ def cmd_run(run, nm):
         lo, X, Y = int(z['lo']), z['x'], z['y']
         cap = cv2.VideoCapture(VID[tag][0])
         res = []
-        for i, j in sorted(gaps(z, want, tag)[0]):
+        for i, j in tracked_gaps(z, want, tag):
             a, b = lo + i, lo + j
             fr = E.read_range(cap, a, b, set(range(a, b + 1)))
             tr = {}
@@ -252,8 +269,9 @@ def cmd_back(run, nm):
 
 
 def cmd_score(run, nm):
-    from pitchiq.balltrack import ballgate
+    from pitchiq.balltrack import ball_fast, ballgate
 
+    line, n_line = ball_fast.on(), 0
     if os.environ.get(
         'RP_LOSTP'
     ):  # same override as replay.py; without it the score re-gated at the shipped 1.5
@@ -283,6 +301,13 @@ def cmd_score(run, nm):
                 if d:
                     tr[(int(a), int(bb), int(d))] = np.asarray(xy, float)
         for i, j in gaps(z, want, tag)[0]:
+            if line and ball_fast.slow(i, j, z['x'], z['y']):
+                w = np.arange(1, j - i) / (j - i)
+                X[i + 1 : j] = X[i] + w * (X[j] - X[i])
+                Y[i + 1 : j] = Y[i] + w * (Y[j] - Y[i])
+                S[i + 1 : j] = 3
+                n_line += 1
+                continue
             f, g = tr.get((lo + i, lo + j, 1)), tr.get((lo + i, lo + j, -1))
             if f is None:
                 continue
@@ -360,6 +385,8 @@ def cmd_score(run, nm):
         'gaps run %(gaps)d  accepted %(acc)d  rejected: landing %(land)d  disagree %(agree)d  weak ends %(endp)d  partial frames ringed %(part)d'
         % st
     )
+    if line:
+        print('straight-line gaps %d' % n_line)
     for k, c in T.items():
         print(
             '%-7s right %3d  wrong on ball %3d  missed %3d  | out rings %2d  | wrong total %3d'
