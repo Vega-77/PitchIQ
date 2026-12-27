@@ -383,13 +383,21 @@ export async function doSaveVideo() {
         // the ordinary order of events — publish after the match, upload the
         // footage that evening, paste the link — leaves every one of them
         // saying "no video for this match yet" forever. See pushVideoToReports.
-        const reached = await pushVideoToReports(
-            state.team.id, state.match.id, url || null, {
-                videoOffsetS: offset,
-                secondHalfVideoS,
-                halfTimeClockS: state.match.halfTimeClockS ?? null,
-            },
-        );
+        // The match is saved by now, so a failure here is only the copies': the page is still
+        // redrawn from what was saved, and the message says which of the two it was.
+        let reached = 0;
+        let copied = true;
+        try {
+            reached = await pushVideoToReports(
+                state.team.id, state.match.id, url || null, {
+                    videoOffsetS: offset,
+                    secondHalfVideoS,
+                    halfTimeClockS: state.match.halfTimeClockS ?? null,
+                },
+            );
+        } catch {
+            copied = false;
+        }
 
         // The review tool below and the block above both embed this same video
         // and read this same offset. Without these they keep the old ones until
@@ -421,9 +429,14 @@ export async function doSaveVideo() {
         const added = reached
             ? `, and added to ${plural(reached, 'published report')}`
             : '';
-        toast(url && !videoKind(url)
-            ? `Saved${added}, but that link cannot be played inside PitchIQ.`
-            : `Video link saved${added}`);
+        if (!copied) {
+            toast('Saved for this match, but the player reports were not updated. Press Save again.',
+                true);
+        } else {
+            toast(url && !videoKind(url)
+                ? `Saved${added}, but that link cannot be played inside PitchIQ.`
+                : `Video link saved${added}`);
+        }
     } catch (err) {
         toast(err.message || 'Could not save the video link.', true);
     } finally {

@@ -30,7 +30,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { installDom } from './dom-shim.js';
 import {
     reset, seed, signInAs, snapshotOf, pathsUnder,
-    goOffline, goOnline, queuedWrites, refuseWrites, acceptWrites,
+    goOffline, goOnline, queuedWrites, refuseWrites, acceptWrites, refuseUpdatesOf, acceptUpdates,
 } from './fake-firebase.js';
 import {
     fixture, filmed, figuresOf, withFigures, squadDocs, COACH, STUDENT, TEAM_ID, MATCH_ID,
@@ -3208,6 +3208,33 @@ test('a player is told of no estimate where both kick-offs and the tap place the
 test('an old report with a zero kick-off and a half-time tap shows video times', async () => {
     const video = await openTouches({ videoOffsetS: 0, secondHalfVideoS: null }, 'old-zero');
     assert.equal(tap(video, '22:58 into the video'), 1378);
+});
+
+test('a kick-off saved for the match but not for the player reports says which', async () => {
+    const path = await openNorthgate({
+        status: 'full_time', videoOffsetS: 100, secondHalfVideoS: 3600, halfTimeClockS: null,
+    }, { variant: 'copy-fails' });
+    await publish(true);
+    const reportPaths = () => reportsOf(path);
+    assert.ok(reportPaths().length, 'no published report to copy to');
+    el('input-second-half').value = '3650';
+    el('input-second-half').dispatchEvent(new Event('input'));
+
+    refuseUpdatesOf(/\/playerReports\//);
+    try {
+        el('btn-save-video').click();
+        await settle(40);
+    } finally {
+        acceptUpdates();
+    }
+    assert.equal(snapshotOf(path).secondHalfVideoS, 3650);
+    assert.equal(text('toast'), 'Saved for this match, but the player reports were not updated. '
+        + 'Press Save again.');
+    assert.doesNotMatch(text('clock-map-note'), /^Not saved yet/);
+
+    el('btn-save-video').click();
+    await settle(40);
+    assert.match(text('toast'), /^Video link saved, and added to \d+ published reports?$/);
 });
 
 test('a log that differs from the stored score is published only once the coach agrees', async () => {

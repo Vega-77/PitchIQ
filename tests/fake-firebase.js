@@ -334,12 +334,24 @@ export async function getDocsFromServer(ref) {
 
 export const setLogLevel = () => {};
 
+let refusingUpdates = null;
+
+/** Refuse any batch that updates a path matching `pattern`, whole. */
+export function refuseUpdatesOf(pattern) { refusingUpdates = pattern; }
+
+export function acceptUpdates() { refusingUpdates = null; }
+
 export function writeBatch() {
     const queued = [];
     const deleted = [];
+    const updated = [];
     return {
         set(ref, data, options) { queued.push(() => writeDoc(ref, data, options)); return this; },
-        update(ref, patch) { queued.push(() => updateDoc(ref, patch)); return this; },
+        update(ref, patch) {
+            updated.push(ref.path);
+            queued.push(() => updateDoc(ref, patch));
+            return this;
+        },
         delete(ref) {
             deleted.push(ref.path);
             queued.push(() => store.delete(ref.path));
@@ -359,6 +371,9 @@ export function writeBatch() {
             // Refused, none of it lands - a batch is all or nothing both ways.
             const no = refusal();
             if (no) return no;
+            if (refusingUpdates && updated.some((p) => refusingUpdates.test(p))) {
+                return Promise.reject(new Error('Missing or insufficient permissions.'));
+            }
             if (refusingDeletes && deleted.some((p) => refusingDeletes.pattern.test(p))) {
                 return Promise.reject(Object.assign(
                     new Error('Missing or insufficient permissions.'),
