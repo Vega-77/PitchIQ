@@ -449,6 +449,8 @@ def main():
         flag=flag,
         H=Hs,
         R=R,
+        # which camera placed it (process_match compares it with the camera file's)
+        **({'linked': True} if os.environ.get('PIQ_CAM_LINK') == '1' else {}),
     )
     print(
         'frames %d  used %d  outliers %d  kicks %d'

@@ -77,8 +77,14 @@ Environment it reads:
   `merge_air_and_ground` run on it again (the ball step skips a half that has its `_ball3dd.npz`).
   The camera file is read when the pass stitches the half: a half already passed keeps its
   file until it is stitched again (`python -m pitchiq.balltrack.half <tag> <lo> <hi> --stitch-only`
-  with the pass's own numbers), and its map and stats must then be made again. Off by default: the
-  file is byte for byte what it was.
+  with the pass's own numbers), and its map and stats must then be made again: a rerun of
+  `process_match` keeps a map that is there, so delete `stats/map/<tag>.npz` and the run's
+  `pipe_<tag>.json` first. Off by default: the
+  files are byte for byte what they were. A linked camera file or ball camera has a `linked` field.
+  `--stitch-only` does not remake the ground ball: a half already passed can end up with players and
+  ball on different cameras, and `process_match` says so (after the pass it skips and after the ball
+  step). To move a finished ball, delete `h3d_v17/<tag>_smooth2.npz` and `<tag>_ball3dd.npz`, its
+  map and stats, and run again.
 - `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats
   step; `metrics.track_movement`), an entry with none shows no top speed (`null`, never 0), and one
   still above 36 km/h is withheld with `top_speed_flag`, the same rule the joiner's entries have.

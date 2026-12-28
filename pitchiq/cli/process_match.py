@@ -1534,6 +1534,53 @@ def passed(tag: str) -> bool:
     return done and cam and (DETS / f'{tag}_dets.npz').exists()
 
 
+def camera_kind_problem(r: Run, t: str) -> str:
+    """A line to say when half t, passed before, would not be placed as PIQ_CAM_LINK now asks
+    (the run keeps the camera file and the map it finds); '' when there is nothing to say, and
+    always with the switch off and a camera file never linked."""
+    import numpy as np
+
+    path, mapped = HOMOG / f'{t}_camera.npz', MAPS / f'{t}.npz'
+    if not path.exists():
+        return ''
+    with np.load(path) as z:
+        linked = 'linked' in z.files
+    if linked != (r.env.get('PIQ_CAM_LINK') == '1'):
+        return (
+            f'WARNING: {t} keeps the {"linked" if linked else "averaged"} camera of an earlier '
+            'pass, not what PIQ_CAM_LINK now asks: stitch the half again (half.py '
+            '--stitch-only), then delete its map and stats'
+        )
+    if linked and mapped.exists() and mapped.stat().st_mtime < path.stat().st_mtime:
+        return f'WARNING: {t}: the map is older than the linked camera: delete it and its stats'
+    return ''
+
+
+def ball_kind_problem(t: str) -> str:
+    """A line to say when half t's ground ball and its players were placed by different cameras
+    (one linked, PIQ_CAM_LINK, one averaged); '' when they match or either file is missing."""
+    import numpy as np
+
+    from pitchiq.balltrack import ball17
+
+    paths = (
+        HOMOG / f'{t}_camera.npz',
+        HOMOG.parent / f'h3d_{ball17.version(t)}' / f'{t}_smooth2.npz',
+    )
+    if not all(p.exists() for p in paths):
+        return ''
+    kinds = []
+    for p in paths:
+        with np.load(p) as z:
+            kinds.append('linked' if 'linked' in z.files else 'averaged')
+    if kinds[0] == kinds[1]:
+        return ''
+    return (
+        f'WARNING: {t}: the players are placed by the {kinds[0]} camera and the ground ball by the '
+        f'{kinds[1]} one: ball-to-player figures mix the two (PIQ_CAM_LINK, docs/full-pipeline.md)'
+    )
+
+
 def room_for_retry(r: Run, t: str) -> None:
     """Before half t's failed pass is tried again beside another pass: wait for the commit it
     still needs, at most preflight.PASS_WAIT_S, as a map's retry does."""
@@ -1573,6 +1620,8 @@ def step_pass(r: Run) -> None:
             early = r.early.pop(t, None)
         if early is None and passed(t):
             r.say(f'pass {t}: done')
+            if why := camera_kind_problem(r, t):
+                r.say(why)
         elif r.a.plan:
             r.say(f'pass {t}: to do (1.5-2 h)')
         else:
@@ -1895,6 +1944,9 @@ def step_ball_and_maps(r: Run) -> None:
             raise Stop(f'the ball step left no v17 ball for {", ".join(missing)} ({log})')
     if failed:
         raise failed[0]
+    for t in r.tags:
+        if why := ball_kind_problem(t):
+            r.say(why)
     flight_check(r)
 
 
