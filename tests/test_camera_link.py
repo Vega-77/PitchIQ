@@ -72,7 +72,7 @@ def test_off_the_camera_file_is_the_pieces_own(where, monkeypatch, value):
     assert stitched(where)[0] == first
 
 
-def test_on_the_file_is_linked_and_the_ball_s_is_left_alone(where, monkeypatch, capsys):
+def test_on_the_file_is_linked_and_stitch_writes_no_piece(where, monkeypatch, capsys):
     write(where, drift=0.3)
     piece = where / 'pitch_registration' / 'zz1_q000_smooth.npz'
     before = piece.read_bytes()
@@ -130,3 +130,43 @@ def test_one_bad_registration_is_left_out_and_counted(where, monkeypatch, capsys
 def test_the_pan_s_own_drift_is_not_called_bad(where):
     write(where, drift=2.0)  # 30 px by the next registration, either side
     assert not len(link(where)[2])
+
+
+def ground_ball(where, monkeypatch, tag='zz1_q000'):
+    """smooth_ball's main on a ball that stays on one picture point: its file's bytes and H."""
+    from pitchiq.balltrack import render_review_video as rv
+
+    hom = where / 'pitch_registration'
+    f = np.arange(LO, HI + 1)
+    np.savez(hom / f'{tag}_ballsb.npz', abs=f)
+    picks = {int(k): dict(src='track', x=900.0, y=600.0) for k in f}
+    monkeypatch.setattr(sb, 'HERE', str(hom))
+    monkeypatch.setattr(sb, 'S2', str(where))
+    monkeypatch.setattr(rv, 'picks_for', lambda t: picks)
+    monkeypatch.setattr(sb.sys, 'argv', ['smooth_ball', tag])
+    for k in ('VS_B3', 'VS_OUT'):
+        monkeypatch.delenv(k, raising=False)
+    sb.main()
+    path = hom / f'{tag}_smooth.npz'
+    with np.load(path) as z:
+        return path.read_bytes(), z['H'], np.c_[z['zx'], z['zy']]
+
+
+@pytest.mark.parametrize('value', [None, '0', ''])
+def test_off_the_ground_ball_keeps_the_averaged_camera(where, monkeypatch, value):
+    write(where, drift=0.3)
+    if value is not None:
+        monkeypatch.setenv('PIQ_CAM_LINK', value)
+    H = ground_ball(where, monkeypatch)[1]
+    assert np.array_equal(H, sb.smooth_H('zz1_q000'))
+    assert not np.array_equal(H, link(where)[1])
+
+
+def test_on_the_ground_ball_has_the_camera_file_s_camera(where, monkeypatch):
+    write(where, drift=0.3)
+    monkeypatch.setenv('PIQ_CAM_LINK', '1')
+    _, H, z = ground_ball(where, monkeypatch)
+    assert np.array_equal(H, link(where)[1])
+    assert np.array_equal(H, stitched(where)[1])
+    u = np.array([[900.0, 600.0]])
+    assert np.allclose(z, [sb.proj(h, u)[0] for h in H])

@@ -71,8 +71,11 @@ Environment it reads:
 - `PIQ_CAM_LINK=1`: the camera file the map places players with (`<tag>_camera.npz`) keeps each
   half-second registration on its own frame and blends the two either side, carried by the pan, on
   the frames between (`smooth_ball.link_H`), where it otherwise averages about ten of them. A single
-  registration far from both neighbours is left out, and the pass says how many. The ball keeps its
-  own camera, unchanged. It is read when the pass stitches the half: a half already passed keeps its
+  registration far from both neighbours is left out, and the pass says how many. The ground ball is
+  placed with the same camera (`smooth_ball.main`, both the pass's 3D and the ball step's); flights
+  and picks do not change. A ball already made keeps its old places until `smooth_ball` and
+  `merge_air_and_ground` run on it again (the ball step skips a half that has its `_ball3dd.npz`).
+  The camera file is read when the pass stitches the half: a half already passed keeps its
   file until it is stitched again (`python -m pitchiq.balltrack.half <tag> <lo> <hi> --stitch-only`
   with the pass's own numbers), and its map and stats must then be made again. Off by default: the
   file is byte for byte what it was.

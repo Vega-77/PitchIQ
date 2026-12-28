@@ -10,7 +10,8 @@ The half-second registrations (`<tag>_reg.npz`) carried to every frame through t
 averaged over a few seconds (`pitch_registration/smooth_ball.smooth_H`). No ball goes into
 it. With `PIQ_CAM_LINK=1` (off by default) the registrations are linked instead of averaged
 (`smooth_ball.link_H`): each registered frame keeps its own, the frames between get a blend of
-the two carried by the pan. The ball's own camera (the pieces' `_smooth.npz`) does not change.
+the two carried by the pan. The same switch gives the ground ball that camera (`smooth_ball.main`,
+so the pieces' and `h3d_<ver>`'s `_smooth` files); the flights use `ball_on_pitch`'s own either way.
 `half.py`'s stitch writes it from the shipped chain's pieces, cut at the same seams as
 the ball. The map read the same array from the Hybrid 90 ball's `h3d_hyb90/<tag>_smooth2.npz`
 until that ball was dropped; rebuilt from the pieces it is byte-identical on all 14 game halves

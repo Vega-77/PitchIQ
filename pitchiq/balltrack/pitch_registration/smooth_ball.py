@@ -4,6 +4,8 @@ smooth_H   every frame's pixel -> StatsBomb homography from ALL half-second
            registrations within +-K, each carried to the frame by the pan
            (frame-to-frame, accurate) and averaged robustly (Gaussian in time,
            outlying registrations dropped). ball_on_pitch uses only the two nearest.
+link_H     each registration on its own frame and a blend between (main uses it in place of
+           smooth_H with PIQ_CAM_LINK=1, so the ball and the players share one camera).
 jac        d(SB)/d(pixel) at a point: far side = big, along the view ray = biggest
 rts        Kalman + RTS smoother, constant velocity in SB units. Measurement
            noise = J (pixel noise) J^T, plus extra image-vertical noise for small
@@ -120,7 +122,7 @@ def link_H(tag, work=None, pans=None):
     the pan and the corners Q are blended with weights linear in time, so the pan's drift is
     closed at both ends; a gap in the registrations is the same over a longer stretch. Before the
     first and after the last, that one is carried. A single bad registration is left out first
-    (link_bad). The ball does not use this: smooth_H stays its camera.
+    (link_bad). It is the camera file's and, in main(), the ground ball's.
 
     Returns (the pan's first frame, (hi - lo + 1) x 3 x 3, the frames of the ones left out).
     """
@@ -384,13 +386,16 @@ def main():
     Frames the chains call air (<tag>_ball3d2.npz, or VS_B3) and readings beyond the lines
     are left to the smoother to bridge; positions far from any reading, off the pitch or
     too fast are blanked.
+
+    The camera is smooth_H, or link_H with PIQ_CAM_LINK=1 (the camera file's, `camera.stitch`).
+    The flights never use either: they read ball_on_pitch's own H.
     """
     tag = sys.argv[1] if len(sys.argv) > 1 else 'vid1'
     from .. import render_review_video
 
     Z = np.load(os.path.join(HERE, '%s_ballsb.npz' % tag))
     ab = Z['abs']
-    Hs = smooth_H(tag)
+    Hs = link_H(tag)[1] if os.environ.get('PIQ_CAM_LINK') == '1' else smooth_H(tag)
     by = render_review_video.picks_for(tag)
     ix = np.array(
         [by.get(f, {}).get('x', np.nan) if by.get(f, {}).get('src') else np.nan for f in ab]
