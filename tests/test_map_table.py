@@ -5,9 +5,17 @@ import pytest
 
 from pitchiq import map_table
 from pitchiq.calibration import CalibrationError
+from pitchiq.frame_table import FrameRecord, FrameTable
 from pitchiq.map_table import PLAYER_COLS, HalfTable
 from pitchiq.panning_camera import PannedCalibration
-from pitchiq.pitch import Pitch
+from pitchiq.pipeline import (
+    MatchContext,
+    MatchReport,
+    Timings,
+    _touches_and_events,
+    analyse_table,
+)
+from pitchiq.pitch import MatchOrientation, Pitch
 from pitchiq.teams import TEAM_A, TEAM_B, UNKNOWN
 
 # OpenCV Lab per window and team: team 0 a light kit, team 1 a dark one
@@ -232,8 +240,6 @@ def _match(tmp_path):
 
 
 def test_analyse_table_counts_a_synthetic_spell_with_no_video(tmp_path, monkeypatch):
-    from pitchiq.pipeline import MatchContext, analyse_table
-
     monkeypatch.setattr(HalfTable, 'calibration', _cal)
     half = HalfTable.load('zz1', *_match(tmp_path))
     report = analyse_table(half, context=MatchContext(ours_kit='lighter'))
@@ -243,6 +249,19 @@ def test_analyse_table_counts_a_synthetic_spell_with_no_video(tmp_path, monkeypa
     ours, theirs = teams['team_a'], teams['team_b']
     assert ours['possession_pct'] > theirs['possession_pct'] > 0
     assert ours['passes_attempted'] >= 1 and ours['passes_completed'] >= 1
+
+
+@pytest.mark.parametrize('pair', [False, True])
+def test_the_seen_pair_is_only_on_a_half_that_may_have_it(tmp_path, monkeypatch, pair):
+    monkeypatch.setattr(HalfTable, 'calibration', _cal)
+    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
+    half = HalfTable.load('zz1', *_match(tmp_path))
+    assert not half.seen_pair  # no linked camera file for it
+    half.seen_pair = pair
+    report = analyse_table(half, context=MatchContext(ours_kit='lighter'))
+    stats = [p.movement for p in report.players if p.movement]
+    assert stats
+    assert all((s.seen_s is not None) is pair for s in stats)
 
 
 # ---- track numbers in the float32 rows
@@ -311,3 +330,51 @@ def test_the_half_kit_follows_each_windows_swap_like_the_reports_lighter_team(tm
     assert map_stats.lighter_team(mp) == 0
     assert map_table.half_kit_lab({'kit_lab': arrays['kit_lab']}) is not None
     assert map_table.half_kit_lab({}) is None
+
+
+def test_the_keepers_are_the_maps_role_and_the_team_is_the_end_they_stand_at(tmp_path):
+    # track 1 (team 0) is the keeper, at x = 10 to 12; the map's team 0 is TEAM_A
+    mp, track = _half(tmp_path, role=[1, 0, 1, 0, 1, 0])
+    half = HalfTable.load('zz1', mp, track)
+    table = half.frame_table(calibration=_cal(half))
+    table.team_by_track = half.teams(table)[0]
+    assert half.keepers(table, {TEAM_A: 'left', TEAM_B: 'right'}) == {TEAM_A: {3}, TEAM_B: set()}
+    # the map gave that window's keeper to the wrong side: the end says whose keeper it is
+    assert half.keepers(table, {TEAM_A: 'right', TEAM_B: 'left'}) == {TEAM_A: set(), TEAM_B: {3}}
+    assert half.keepers(table, {}) == {TEAM_A: {3}, TEAM_B: set()}  # no ends: the map's team
+
+
+@pytest.mark.parametrize(
+    'role, keepers',
+    [([1, 0, 1, 0, 1, 0], {TEAM_A: {3}, TEAM_B: set()}), (None, {TEAM_A: set(), TEAM_B: set()})],
+    ids=['map with a keeper', 'map without any keeper'],
+)
+def test_a_report_from_a_map_names_only_the_maps_keepers(tmp_path, monkeypatch, role, keepers):
+    mp, track = _half(tmp_path, role=role)
+    monkeypatch.setattr(HalfTable, 'calibration', _cal)
+    half = HalfTable.load('zz1', mp, track)
+    ctx = MatchContext(
+        orientation=MatchOrientation(home_attacks_first_half='right'),
+        period='first_half',
+        ours_kit='lighter',
+    )
+    report = analyse_table(half, context=ctx)
+    assert report.keepers.by_team == keepers
+    assert report.keepers.method == 'colour+position'  # not 'manual': nobody named them
+
+
+def test_a_report_without_a_map_still_finds_keepers_by_the_goal_rule():
+    # 20 sightings by one goal and no map: `identify_keepers`' own rule names the track
+    rows = np.array([[7, 9.7, 28.2, 10.3, 30.0, 1.0]], np.float32)
+    table = FrameTable(fps=30.0, frame_width=0, frame_height=0)
+    table.records = [
+        FrameRecord(frame_index=i, timestamp_s=i / 30, players=rows) for i in range(20)
+    ]
+    table.calibration = PannedCalibration(
+        np.eye(3), Pitch(110.0, 60.0), CalibrationError(0.5, 1.0, 0.8)
+    )
+    report = MatchReport(source='x', duration_s=1.0, processing_s=0.0)
+    report.timings = Timings()
+    ends = {TEAM_A: 'left', TEAM_B: 'right'}
+    _touches_and_events(report, table, Pitch(110.0, 60.0), MatchContext(), ends, lambda t: True)
+    assert report.keepers.by_team == {TEAM_A: {7}, TEAM_B: set()}

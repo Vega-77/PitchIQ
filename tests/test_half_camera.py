@@ -17,6 +17,9 @@ def where(tmp_path, monkeypatch):
     hom.mkdir()
     monkeypatch.setattr(camera, 'S2', str(tmp_path))
     monkeypatch.setattr(camera, 'HOM', str(hom))
+    # the seams are what is tested here: these stub pieces have no registrations to link
+    # (`test_camera_link.py` has the linked camera)
+    monkeypatch.setenv('PIQ_CAM_LINK', '0')
     return tmp_path
 
 

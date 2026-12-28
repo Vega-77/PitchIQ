@@ -414,7 +414,7 @@ class TrackStats:
     minutes_tracked: float = 0.0
 
     distance_m: float | None = None
-    # PIQ_RUN_RATE=1 only (`metrics.MovementStats`): left out of the JSON when None.
+    # Not with PIQ_RUN_RATE=0 (`metrics.MovementStats`): left out of the JSON when None.
     seen_distance_m: float | None = None
     seen_s: float | None = None
     top_speed_kmh: float | None = None

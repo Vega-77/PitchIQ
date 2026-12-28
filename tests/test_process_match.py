@@ -161,13 +161,12 @@ def test_the_stats_key_has_the_full_window_switch_only_while_it_is_on(monkeypatc
     assert key != OLD_KEY
 
 
-def test_the_stats_key_has_the_run_rate_switch_only_while_it_is_on(monkeypatch):
+def test_the_stats_key_itself_never_has_the_run_rate(monkeypatch):
+    """It is per half (`half_stats_key`, test_camera_link.py)."""
     monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
     monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
-    monkeypatch.setenv('PIQ_RUN_RATE', '0')
+    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
     assert json.dumps(pm.stats_key('lighter', 'left', None)) == json.dumps(OLD_KEY)
-    monkeypatch.setenv('PIQ_RUN_RATE', '1')
-    assert pm.stats_key('lighter', 'left', None) == {**OLD_KEY, 'run_rate': True}
 
 
 def _a_map(path, swapped: int, windows: int = 15):

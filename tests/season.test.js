@@ -788,7 +788,7 @@ describe('pressingNote', () => {
     });
 });
 
-describe('metres a minute from the seen pair (PIQ_RUN_RATE=1)', () => {
+describe('metres a minute from the seen pair (not with PIQ_RUN_RATE=0)', () => {
     const track = (id, extra) => ({
         cluster_id: id, track_ids: [id], distance_m: 1300, minutes_tracked: 12, ...extra,
     });
@@ -838,13 +838,15 @@ describe('metres a minute from the seen pair (PIQ_RUN_RATE=1)', () => {
         const old = { cvDistanceM: 2400, cvMinutesTracked: 24, cvTrackedShare: 0.9 };
         const seen = { ...old, cvSeenDistanceM: 2000, cvSeenS: 1200 };
         const note = (reports) => season.formNote(season.seasonForms(reports));
-        assert.match(note([seen, old, old]), /Newer matches count running a little lower/);
+        // Said once, in the Running note below, not under the form line as well.
+        assert.doesNotMatch(note([seen, old, old]), /camera saw/);
         for (const same of [[old, old, old], [seen, seen, seen]]) {
-            assert.doesNotMatch(note(same), /Newer matches/);
+            assert.doesNotMatch(note(same), /Some matches count/);
         }
         const running = (reports) => report.seasonGroups(reports, report.seasonTotals(reports))
             .find((g) => g.id === 'running').note;
-        assert.match(running([old, seen]), /counts only the time the camera saw this player/);
+        assert.match(running([old, seen]), /Some matches count metres a minute only while/);
+        assert.match(running([seen, seen]), /counts only the time the camera saw this player/);
         assert.doesNotMatch(running([old, old]), /camera saw/);
     });
 });

@@ -3,7 +3,9 @@
 // Part of `report.js`, which re-exports it.
 
 import { num, count, passRate, matchScore, reportTagged } from './report-format.js?v=193';
-import { knownMinutes, metresPerMinute, SEEN_RATE_NOTE } from './report-clock.js?v=193';
+import {
+    knownMinutes, metresPerMinute, MIXED_RATE_NOTE, SEEN_RATE_NOTE,
+} from './report-clock.js?v=193';
 import { distanceShown } from './report-bar.js?v=193';
 import { positionOf } from './report-positions.js?v=193';
 
@@ -184,16 +186,25 @@ export function seasonGroups(reports, totals, options = {}) {
             id: 'running',
             title: 'Running',
             note: `${over(running)}, over the minutes the tracker actually held on to ${them}.`
-                // Only where a match's metres a minute stands on the seen pair.
-                + (reports.some((r) => r.cvSeenDistanceM != null && r.cvSeenS > 0
-                    && metresPerMinute(r.cvDistanceM, r.cvMinutesTracked) != null)
-                    ? ` ${SEEN_RATE_NOTE}` : ''),
+                + rateCounting(reports),
             rows: running,
         },
         { id: 'defending', title: 'Defending', note: `${over(defending)}.`, rows: defending },
     );
 
     return groups.filter((group) => group.rows.length);
+}
+
+/**
+ * What to say about how a season's metres a minute were counted: nothing where no match with a
+ * rate has the seen pair, one sentence where all do, another where only some do.
+ */
+function rateCounting(reports) {
+    const rated = reports.filter(
+        (r) => metresPerMinute(r.cvDistanceM, r.cvMinutesTracked) != null);
+    const seen = rated.filter((r) => r.cvSeenDistanceM != null && r.cvSeenS > 0).length;
+    if (!seen) return '';
+    return ` ${seen === rated.length ? SEEN_RATE_NOTE : MIXED_RATE_NOTE}`;
 }
 
 // -------------------------------------------------------- the season's totals

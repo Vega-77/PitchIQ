@@ -189,8 +189,6 @@ export function seasonForm(reports, measure) {
         format: spec.format,
         points,
         pooled,
-        // Some points on the line stand on the seen pair and some do not.
-        mixed: drawn.some((p) => p.seenPair) && drawn.some((p) => !p.seenPair),
         measured: drawn.length,
         thin: points.filter((p) => p.thin).length,
         unfilmed: points.filter((p) => !p.filmed).length,
@@ -249,10 +247,6 @@ export function formNote(forms, options = {}) {
         parts.push(`${thin} more ${thin === 1 ? 'was' : 'were'} filmed but `
             + 'followed for too few minutes to be a point — those minutes are '
             + 'left out of the season figure too, rather than quietly averaged in.');
-    }
-
-    if ((forms || []).some((f) => f.mixed && f.measured >= MIN_FORM_POINTS)) {
-        parts.push('Newer matches count running a little lower, so compare them with care.');
     }
 
     // Named once, from the measures that actually carry it.

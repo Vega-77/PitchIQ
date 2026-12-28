@@ -334,7 +334,7 @@ describe('cvQualityNotes', () => {
     test('an inferred keeper is named as inferred', () => {
         const text = joined({ keeper_method: 'colour+position' }, { keepers: 2 });
         assert.match(text, /nobody named the goalkeepers/);
-        assert.match(text, /kit colour and where they stood/);
+        assert.match(text, /the software worked out which players they were/);
     });
 
     test('a keeper somebody named needs no caveat', () => {

@@ -164,7 +164,7 @@ class MovementStats:
     # high count means the tracking struggled. `track_movement` sums it over a
     # track's pieces and the tests pin that jumps are dropped; no report shows it.
     discarded_frames: int = 0
-    # PIQ_RUN_RATE=1 only, else None: metres over the steps where the player was seen, the
+    # None with PIQ_RUN_RATE=0, else: metres over the steps where the player was seen, the
     # path averaged over RUN_RATE_WINDOW_S, and the seconds those pieces cover. No line
     # across a gap. Metres a minute is made from this pair; `distance_m` is not.
     seen_distance_m: float | None = None
@@ -313,11 +313,15 @@ def smooth_for_noise(series: PositionSeries, noise_m: float | None) -> tuple[Pos
 
 
 RUN_RATE_WINDOW_S = 0.7
+RUN_RATE_ENV = 'PIQ_RUN_RATE'
+RUN_RATE_DEFAULT = '1'
 
 
-def run_rate_on() -> bool:
-    """PIQ_RUN_RATE=1: each player also gets seen metres and seen seconds. Off by default."""
-    return os.environ.get('PIQ_RUN_RATE', '0') == '1'
+def run_rate_on(env=None) -> bool:
+    """Each player also gets seen metres and seen seconds. On by default; PIQ_RUN_RATE=0
+    switches it off. A report keeps them only for a half placed by the linked camera
+    (`balltrack.camera.seen_pair`)."""
+    return ((os.environ if env is None else env).get(RUN_RATE_ENV) or RUN_RATE_DEFAULT) == '1'
 
 
 def seen_movement(pieces: list[PositionSeries], max_speed_ms: float) -> tuple[float, float]:

@@ -679,10 +679,10 @@ def test_a_step_over_the_speed_cap_adds_time_and_no_metres():
 
 
 def test_the_run_rate_pair_takes_no_line_across_a_gap(monkeypatch):
-    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
+    monkeypatch.setenv('PIQ_RUN_RATE', '0')
     off = m.track_movement(m.clean_track(_wrong_jump_across_a_gap()), smooth=False)[0]
     assert off.seen_distance_m is None and off.seen_s is None
-    monkeypatch.setenv('PIQ_RUN_RATE', '1')
+    monkeypatch.delenv('PIQ_RUN_RATE')  # on by default
     on = m.track_movement(m.clean_track(_wrong_jump_across_a_gap()), smooth=False)[0]
     assert on.seen_distance_m == pytest.approx(12.0, abs=0.01)
     assert on.seen_s == pytest.approx(4.0)

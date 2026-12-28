@@ -78,6 +78,7 @@ class TestSwitchOff:
     @pytest.fixture(autouse=True)
     def _off(self, monkeypatch):
         monkeypatch.setenv('PIQ_LOOK_JOIN', '0')
+        monkeypatch.setenv('PIQ_RUN_RATE', '0')  # the keys from before the seen pair
 
     def test_the_steps_are_heads_six(self):
         assert pm.step_functions() == (

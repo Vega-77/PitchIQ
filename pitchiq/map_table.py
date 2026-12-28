@@ -21,8 +21,8 @@ and NaN metres; the stats treat it as no ball, as `PannedCamera.from_tracker` do
 ball has no other gate (`ball17.lost` is empty for it: its rings carry their own).
 Both are placed by the same camera (`balltrack/camera.py`; the v17 ball's own smoothed copy
 of it differs by under a micrometre on one frame of wb1), so a ball at a player's feet in
-the video is at that player's dot here. With PIQ_CAM_LINK=1 (off by default) both are placed
-by the linked camera, unless one was made before the switch: `process_match` says so.
+the video is at that player's dot here. Both are placed
+by the linked camera (by the averaged one with PIQ_CAM_LINK=0), unless one was made before the switch: `process_match` says so.
 
 The stats' frames (`frame_table`) are in pitch metres, not pixels. Every player is a box
 PLAYER_HEIGHT_M tall standing on its dot, so the "player heights" the stats measure distances
@@ -55,6 +55,7 @@ TEAMS_PER_TRACK = 3  # a frame track id is trk * 3 + team (0, 1, 2 grey)
 # official (counted as playing, as `participants.ParticipantReport.is_player` always has, with
 # no team), and anyone else is off the field.
 MAP_ROLES = {0: 'player', 1: 'player', 2: 'official', 3: 'offfield'}
+KEEPER_ROLE = 1
 
 
 def half_kit_lab(m) -> np.ndarray | None:
@@ -109,6 +110,7 @@ class HalfTable:
     # The people step's entries (PIQ_LOOK_JOIN), only on a map it cut (`pitchiq/people.py`,
     # stats/map_people/<tag>.npz): {'entry_of_tid', 'weak', 'base_of_tid'}. None on every other map.
     entries: dict | None = None
+    seen_pair: bool = False  # the report may carry metres a minute as seen (`camera.seen_pair`)
 
     @classmethod
     def load(cls, tag: str, map_path: Path | None = None, track: Path = TRACK) -> 'HalfTable':
@@ -150,7 +152,11 @@ class HalfTable:
             has = (src > 0) & (z3['state'] != 'unsure')
             x = np.where(has, z3['x'] * L / 120.0, np.nan)
             y = np.where(has, z3['y'] * W / 80.0, np.nan)
-        return cls(tag, fps, L, W, players, int(f[0]), x, y, src, kit, entries)
+        from pitchiq.balltrack import camera
+
+        own = MAPS / f'{tag}.npz'
+        pair = camera.seen_pair(camera.path(tag), own if own.exists() else mp, mp)
+        return cls(tag, fps, L, W, players, int(f[0]), x, y, src, kit, entries, pair)
 
     def first(self, seconds: float) -> 'HalfTable':
         """The table cut to its first `seconds` of map frames (a short test window)."""
@@ -293,6 +299,29 @@ class HalfTable:
                 colours[tid] = [np.asarray(lab[team], np.float64)]
         separation = float(np.hypot(*(lab[0, 1:] - lab[1, 1:]))) if lab is not None else 0.0
         return by_track, colours, separation
+
+    def keepers(self, table, defending_ends: dict[str, str]) -> dict[str, set[int]]:
+        """Each team's keeper track ids, from the map's keeper role: what
+        `keeper.identify_keepers` takes as `manual`. A keeper's team is the one defending
+        the end they stand at (`defending_ends`), because the map can give a window's keeper
+        to the wrong side; with no end said for that half of the pitch it is the map's team.
+        Both teams are always there, empty when the map drew no keeper for one."""
+        from .teams import TEAM_A, TEAM_B
+
+        ids = self.track_ids()
+        gk = self.players['role'] == KEEPER_ROLE
+        in_table = table.track_ids()
+        team_at = {end: team for team, end in defending_ends.items()}
+        out: dict[str, set[int]] = {TEAM_A: set(), TEAM_B: set()}
+        for tid in np.unique(ids[gk]).tolist():
+            if tid not in in_table:
+                continue
+            x = float(np.median(self.players['x'][gk & (ids == tid)]))
+            end = 'left' if x < self.length_m / 2 else 'right'
+            team = team_at.get(end) or table.team_of(tid)
+            if team in out:
+                out[team].add(tid)
+        return out
 
     def participants(self, table):
         """A `participants.ParticipantReport` from the map's roles (MAP_ROLES), not guessed

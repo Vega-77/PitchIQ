@@ -606,6 +606,8 @@ def analyse_table(half, *, context: MatchContext | None = None, seen_only: bool 
         report.participants.is_player,
         start_s,
         end_s,
+        map_keepers=half.keepers,  # the map's keeper role, not `keeper.identify_keepers`' rule
+        seen_pair=half.seen_pair,
         **extra,
     )
     report.processing_s = timings.total_s = time.perf_counter() - started
@@ -623,10 +625,14 @@ def _count(
     start_s: float,
     end_s: float | None,
     entries: dict | None = None,
+    map_keepers=None,
+    seen_pair: bool = False,
 ) -> None:
     """Every count from tracked, team-split frames with the ball on them: the second half
     of `analyse_match`, and all of `analyse_table` after its frames. `entries`: the people
-    step's (`HalfTable.entries`), which `_identify` uses in place of `merge_tracks`."""
+    step's (`HalfTable.entries`), which `_identify` uses in place of `merge_tracks`.
+    `map_keepers`: `HalfTable.keepers`, for frames that came from a map. `seen_pair`:
+    `HalfTable.seen_pair`; without it no player keeps seen metres and seconds."""
     clock = _clocks_and_phases(report, context)
     context = replace(context, period=_resolve_period(report, context.period, start_s, end_s))
 
@@ -646,7 +652,9 @@ def _count(
     else:
         _identify(report, table, colour_samples, is_player, entries)
     defending_ends = _defending_ends(context.orientation, context.side_of_team, context.period)
-    _touches_and_events(report, table, pitch, context, defending_ends, is_player, start_s)
+    _touches_and_events(
+        report, table, pitch, context, defending_ends, is_player, start_s, map_keepers=map_keepers
+    )
     # Gated on a calibration for the same reason shots themselves are: without
     # one there is no `start_m`, and a shot with no position on the pitch has
     # nothing to be expected about.
@@ -665,6 +673,10 @@ def _count(
         _list_unmeasured_players(report, table, sightings)
     else:
         series_by_track = _measure_players(report, table, calibration, sightings)
+        if not seen_pair:  # positions not known to be the linked camera's
+            for p in report.players:
+                if p.movement is not None:
+                    p.movement.seen_distance_m = p.movement.seen_s = None
         if entries is not None:
             _distance_parity(report, series_by_track, entries.get('base_of_tid'))
             _listing_split(report, sightings, entries, float(table.fps))
@@ -1013,13 +1025,19 @@ def _touches_and_events(
     defending_ends: dict[str, str],
     is_player,
     start_s: float = 0.0,
+    map_keepers=None,
 ) -> None:
     """Keepers, touches, and everything built on them, and the goals from the kick-offs.
 
     `start_s` is where the half starts in the video, which is how the half's own kick-off
     is told from the ones after goals.
     """
-    report.keepers = identify_keepers(table, defending_ends)
+    if map_keepers is None:
+        report.keepers = identify_keepers(table, defending_ends)
+    else:
+        report.keepers = identify_keepers(table, manual=map_keepers(table, defending_ends))
+        # Not 'manual': no person named them, and the page's note saying so has to stay.
+        report.keepers.method = 'colour+position' if defending_ends else 'unavailable'
 
     with report.timings.stage('touches and events'):
         report.touches = segment_touches(table, is_player=is_player)

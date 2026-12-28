@@ -8,9 +8,10 @@ pitch_registration/<tag>_camera.npz holds
 
 The half-second registrations (`<tag>_reg.npz`) carried to every frame through the pan and
 averaged over a few seconds (`pitch_registration/smooth_ball.smooth_H`). No ball goes into
-it. With `PIQ_CAM_LINK=1` (off by default) the registrations are linked instead of averaged
-(`smooth_ball.link_H`): each registered frame keeps its own, the frames between get a blend of
-the two carried by the pan. The same switch gives the ground ball that camera (`smooth_ball.main`,
+it. The registrations are linked (`smooth_ball.link_H`; on by default,
+`PIQ_CAM_LINK=0` switches it off): each registered frame keeps its own, the
+frames between get a blend of the two carried by the pan. Off, they are averaged as described
+above (`smooth_H`). The same switch gives the ground ball that camera (`smooth_ball.main`,
 so the pieces' and `h3d_<ver>`'s `_smooth` files); the flights use `ball_on_pitch`'s own either way.
 `half.py`'s stitch writes it from the shipped chain's pieces, cut at the same seams as
 the ball. The map read the same array from the Hybrid 90 ball's `h3d_hyb90/<tag>_smooth2.npz`
@@ -37,6 +38,29 @@ HOM = os.path.join(S2, 'pitch_registration')
 CC_M = 9.15  # the centre circle's radius in metres (pitchiq.pitch.CENTRE_CIRCLE_RADIUS_M)
 R_CH0 = 71.2 / 40.0  # flight_model.R_CH0: the scrimmage camera's centre-circle radius in heights
 MAP_FIT_ERROR = dict(mean_m=0.28, max_m=2.07, p90_m=0.84)  # panning_camera.MAP_FIT_ERROR
+LINK_ENV = 'PIQ_CAM_LINK'
+LINK_DEFAULT = '1'
+
+
+def link_on(env=None) -> bool:
+    """Whether the camera is linked from the registrations; PIQ_CAM_LINK=0 averages them."""
+    return ((os.environ if env is None else env).get(LINK_ENV) or LINK_DEFAULT) == '1'
+
+
+def seen_pair(camera_path, *maps) -> bool:
+    """Whether metres a minute may be made from the steps where a player was seen (the pair):
+    only with PIQ_RUN_RATE on, a linked camera file, and maps made from it (the half's own map
+    first, then any map derived from it, none older than the camera file). The one rule, for
+    the stats (`map_table.HalfTable`) and their key (`process_match.half_stats_key`)."""
+    from pitchiq.metrics import run_rate_on
+
+    if not (run_rate_on() and os.path.exists(camera_path) and maps and os.path.exists(maps[0])):
+        return False
+    with np.load(camera_path) as z:
+        if 'linked' not in z.files:
+            return False
+    made = os.path.getmtime(camera_path)
+    return all(os.path.getmtime(m) >= made for m in maps)
 
 
 def path(tag: str) -> str:
@@ -59,9 +83,9 @@ def stitch(tag: str, pieces: list[str], cuts: list[int]) -> str:
     """Write the camera file from the pieces' smoothed cameras (`<ptag>_smooth.npz`), piece k
     keeping cuts[k] <= frame < cuts[k + 1]. The path written.
 
-    With PIQ_CAM_LINK=1 the pieces give only the frames: H is linked from each piece's
+    Linked (`link_on`), the pieces give only the frames: H is linked from each piece's
     registrations and pan."""
-    link = os.environ.get('PIQ_CAM_LINK') == '1'
+    link = link_on()
     A, H, dropped = [], [], set()
     for ptag, a, b in zip(pieces, cuts[:-1], cuts[1:]):
         with np.load(os.path.join(HOM, '%s_smooth.npz' % ptag)) as s:
@@ -82,7 +106,7 @@ def stitch(tag: str, pieces: list[str], cuts: list[int]) -> str:
     np.savez(path(tag), abs=A, H=H, **({'linked': True} if link else {}))
     if link:
         print(
-            '%s camera: linked (PIQ_CAM_LINK=1), %d bad registrations left out'
+            '%s camera: linked, %d bad registrations left out (PIQ_CAM_LINK=0 averages)'
             % (tag, len(dropped)),
             flush=True,
         )
@@ -121,8 +145,8 @@ def backfill(tag: str) -> str:
             with np.load(old) as z:
                 np.savez(path(tag), abs=z['abs'], H=z['H'])
             how = 'copied from h3d_%s (pieces: %s)' % (ver, why)
-            if os.environ.get('PIQ_CAM_LINK') == '1':  # never let the two kinds mix unsaid
-                how = 'WARNING: NOT linked although PIQ_CAM_LINK=1, the averaged camera ' + how
+            if link_on():  # never let the two kinds mix unsaid
+                how = 'WARNING: NOT linked although PIQ_CAM_LINK is on, the averaged camera ' + how
             return how
     raise FileNotFoundError('%s: no pieces and no older camera to copy (%s)' % (tag, why))
 

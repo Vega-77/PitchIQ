@@ -1,5 +1,7 @@
-"""The camera file linked from the registrations (PIQ_CAM_LINK=1), against the averaged one."""
+"""The camera file linked from the registrations (the default), against the averaged one
+(PIQ_CAM_LINK=0)."""
 
+import json
 import os
 from pathlib import Path
 
@@ -63,14 +65,20 @@ def stitched(where):
     return Path(camera.path('zz1')).read_bytes(), camera.load('zz1')[1]
 
 
-@pytest.mark.parametrize('value', [None, '0', ''])
-def test_off_the_camera_file_is_the_pieces_own(where, monkeypatch, value):
+def test_off_the_camera_file_is_the_pieces_own(where, monkeypatch):
     write(where, drift=0.3)
-    first, H = stitched(where)
+    monkeypatch.setenv('PIQ_CAM_LINK', '0')
+    H = stitched(where)[1]
     assert np.array_equal(H[:, 0, 2], np.arange(LO, HI + 1))
+
+
+@pytest.mark.parametrize(('value', 'on'), [(None, True), ('', True), ('1', True), ('0', False)])
+def test_the_link_is_on_unless_the_switch_is_0(where, monkeypatch, value, on):
+    assert camera.link_on({} if value is None else {camera.LINK_ENV: value}) is on
+    write(where, drift=0.3)
     if value is not None:
         monkeypatch.setenv('PIQ_CAM_LINK', value)
-    assert stitched(where)[0] == first
+    assert np.array_equal(stitched(where)[1], link(where)[1]) is on
 
 
 def test_on_the_file_is_linked_and_stitch_writes_no_piece(where, monkeypatch, capsys):
@@ -153,11 +161,9 @@ def ground_ball(where, monkeypatch, tag='zz1_q000'):
         return path.read_bytes(), z['H'], np.c_[z['zx'], z['zy']]
 
 
-@pytest.mark.parametrize('value', [None, '0', ''])
-def test_off_the_ground_ball_keeps_the_averaged_camera(where, monkeypatch, value):
+def test_off_the_ground_ball_keeps_the_averaged_camera(where, monkeypatch):
     write(where, drift=0.3)
-    if value is not None:
-        monkeypatch.setenv('PIQ_CAM_LINK', value)
+    monkeypatch.setenv('PIQ_CAM_LINK', '0')
     H = ground_ball(where, monkeypatch)[1]
     assert np.array_equal(H, sb.smooth_H('zz1_q000'))
     assert not np.array_equal(H, link(where)[1])
@@ -185,6 +191,7 @@ def test_a_copied_camera_is_said_to_be_unlinked(where, monkeypatch, value, said)
 
 def test_a_linked_file_says_so(where, monkeypatch):
     write(where)
+    monkeypatch.setenv('PIQ_CAM_LINK', '0')
     stitched(where)
     with np.load(camera.path('zz1')) as z:
         assert 'linked' not in z.files
@@ -201,9 +208,10 @@ def test_a_rerun_says_when_a_half_keeps_the_other_kind_of_camera(where, monkeypa
 
     monkeypatch.setattr(pm, 'HOMOG', where / 'pitch_registration')
     monkeypatch.setattr(pm, 'MAPS', where)
-    off, on = SimpleNamespace(env={}), SimpleNamespace(env={'PIQ_CAM_LINK': '1'})
+    off, on = SimpleNamespace(env={'PIQ_CAM_LINK': '0'}), SimpleNamespace(env={})
     assert pm.camera_kind_problem(on, 'zz1') == ''  # no camera file yet
     write(where)
+    monkeypatch.setenv('PIQ_CAM_LINK', '0')
     stitched(where)
     assert pm.camera_kind_problem(off, 'zz1') == ''
     assert 'averaged camera' in pm.camera_kind_problem(on, 'zz1')
@@ -227,6 +235,7 @@ def test_a_ball_and_players_on_different_cameras_are_said(where, monkeypatch):
     ball = where / 'h3d_v17' / 'zz1_smooth2.npz'
     assert pm.ball_kind_problem('zz1') == ''  # nothing made yet
     write(where)
+    monkeypatch.setenv('PIQ_CAM_LINK', '0')
     stitched(where)
     np.savez(ball, abs=np.arange(3))
     assert pm.ball_kind_problem('zz1') == ''
@@ -235,3 +244,95 @@ def test_a_ball_and_players_on_different_cameras_are_said(where, monkeypatch):
     monkeypatch.setenv('PIQ_CAM_LINK', '1')
     stitched(where)
     assert pm.ball_kind_problem('zz1') == ''
+
+
+def test_the_plan_says_when_the_ball_and_the_players_are_on_different_cameras(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from pitchiq.cli import process_match as pm
+
+    said = []
+    monkeypatch.setattr(pm, 'MAPS', tmp_path)
+    monkeypatch.setattr(pm, 'ball_done', lambda r: True)
+    monkeypatch.setattr(pm, 'flight_check', lambda r: None)
+    monkeypatch.setattr(pm, 'ball_kind_problem', lambda t: f'WARNING: {t}: mixed')
+    r = SimpleNamespace(a=SimpleNamespace(plan=True), g='zz', tags=('zz1', 'zz2'), say=said.append)
+    pm.step_ball_and_maps(r)
+    assert [s for s in said if 'mixed' in s] == ['WARNING: zz1: mixed', 'WARNING: zz2: mixed']
+
+
+def finished_match(where, monkeypatch, linked):
+    """A match whose stats were counted before the seen pair: camera files, maps made from
+    them, and each half's report and key on disk. -> (the Run, what a step_stats recounts)."""
+    from types import SimpleNamespace
+
+    from pitchiq.cli import process_match as pm
+
+    hom = where / 'pitch_registration'
+    monkeypatch.setattr(pm, 'HOMOG', hom)
+    monkeypatch.setattr(pm, 'MAPS', where)
+    monkeypatch.setattr(pm, 'attacks_first', lambda r: 'left')
+    monkeypatch.setattr(pm, 'look_join_on', lambda: False)
+    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
+    old_key = pm.stats_key('lighter', 'left', None)
+    assert 'run_rate' not in old_key
+    for t, on in zip(('zz1', 'zz2'), linked):
+        np.savez(hom / f'{t}_camera.npz', abs=np.arange(3), **({'linked': True} if on else {}))
+        np.savez(where / f'{t}.npz', x=np.arange(3))
+        (where / f'pipe_{t}.json').write_text('{}')
+        (where / f'pipe_{t}.key.json').write_text(json.dumps(old_key))
+    counted, said = [], []
+    r = SimpleNamespace(
+        a=SimpleNamespace(plan=False, ours='lighter', tag_log=None),
+        tags=('zz1', 'zz2'),
+        out=where,
+        say=said.append,
+        py=lambda name, *a: counted.append(name),
+    )
+    pm.step_stats(r)
+    keys = [json.loads((where / f'pipe_{t}.key.json').read_text()) for t in r.tags]
+    return counted, ['run_rate' in k for k in keys]
+
+
+@pytest.mark.parametrize(
+    ('linked', 'recounted'),
+    [
+        ((False, False), []),  # finished on the averaged camera: nothing is counted again
+        ((True, True), ['stats_zz1', 'stats_zz2']),  # stitched linked and mapped again
+        ((True, False), ['stats_zz1']),  # the merge then drops the pair (below)
+    ],
+)
+def test_a_finished_match_is_counted_again_only_where_the_pair_would_be_made(
+    where, monkeypatch, linked, recounted
+):
+    counted, with_pair = finished_match(where, monkeypatch, linked)
+    assert counted == recounted
+    assert with_pair == list(linked)
+
+
+def test_no_pair_from_a_map_older_than_the_linked_camera(where, monkeypatch):
+    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
+    cam, own = where / 'c.npz', where / 'zz1.npz'
+    np.savez(cam, linked=True)
+    np.savez(own, x=1)
+    assert camera.seen_pair(cam, own)
+    os.utime(own, (1, 1))
+    assert not camera.seen_pair(cam, own)
+    os.utime(own)
+    monkeypatch.setenv('PIQ_RUN_RATE', '0')
+    assert not camera.seen_pair(cam, own)
+
+
+def test_a_match_with_one_half_on_the_averaged_camera_has_no_pair():
+    from pitchiq.experiments.cached_report import one_way_of_counting
+
+    pair = {'distance_m': 10, 'seen_distance_m': 9, 'seen_s': 5}
+    halves = [{'tracks': [pair]}, {'tracks': [{'distance_m': 10}]}]
+    tracks = [dict(pair), {'distance_m': 10}]
+    one_way_of_counting(halves, tracks)
+    assert tracks == [{'distance_m': 10}, {'distance_m': 10}]
+    tracks = [dict(pair), dict(pair)]
+    one_way_of_counting([halves[0], halves[0]], tracks)
+    assert tracks == [pair, pair]

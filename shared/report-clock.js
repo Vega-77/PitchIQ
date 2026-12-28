@@ -944,9 +944,14 @@ export function trackedCoverage(minutesTracked, stints, context = {}) {
 // docs/stat-bar.md): a rate over a few minutes is a sprint or a stroll, not a match.
 export const MPM_MIN_MINUTES = 20;
 
-/** Said beside a rate that stands on the seen pair (PIQ_RUN_RATE=1). */
+/** Said beside a rate that stands on the seen pair (not with PIQ_RUN_RATE=0). */
 export const SEEN_RATE_NOTE =
     'Metres a minute counts only the time the camera saw this player.';
+
+/** Said where some matches' rates stand on the seen pair and some do not. */
+export const MIXED_RATE_NOTE =
+    'Some matches count metres a minute only while the camera saw the player, '
+    + 'which usually reads a little lower, so compare them with care.';
 
 /**
  * Metres per minute of the time the video actually held a player.

@@ -119,6 +119,7 @@ def test_the_stats_key_ignores_all_six_switches(monkeypatch, tmp_path):
     # so a finished half keeps the key it was saved with whatever they are set to
     for k in SIX:
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv('PIQ_RUN_RATE', '0')  # the key from before the seen pair
     plain = pm.stats_key('darker', 'left', None)
     for k, v in zip(SIX, ('hyb90', '50000', '63', '40', str(tmp_path), 'hyb90')):
         monkeypatch.setenv(k, v)
