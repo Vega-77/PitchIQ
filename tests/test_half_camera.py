@@ -82,6 +82,8 @@ def test_a_half_with_nothing_says_how_to_make_it(where):
 def test_woodbridge_rebuilt_from_its_pieces_equals_the_camera_the_map_used(
     tag, tmp_path, monkeypatch
 ):
+    # the camera of that map is the averaged one, from before the linked camera was the default
+    monkeypatch.setenv('PIQ_CAM_LINK', '0')
     monkeypatch.setattr(camera, 'path', lambda t: str(tmp_path / f'{t}_camera.npz'))
     camera.stitch(tag, *camera.pieces_of(tag))
     f, H = camera.load(tag)
