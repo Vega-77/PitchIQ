@@ -667,6 +667,17 @@ def _wrong_jump_across_a_gap():
     return m.PositionSeries(1, t, np.column_stack([x, np.zeros(len(t))]))
 
 
+def test_a_step_over_the_speed_cap_adds_time_and_no_metres():
+    t = np.arange(61) / 30.0
+    # Standing still, then 40 m away from one frame to the next: the 0.7 s average spreads
+    # the move over 21 steps of 1.9 m, each 57 m/s.
+    x = np.where(t < 1.0, 0.0, 40.0)
+    piece = m.PositionSeries(1, t, np.column_stack([x, np.zeros(len(t))]))
+    metres, seconds = m.seen_movement([piece], m.MAX_PLAUSIBLE_SPEED_MS)
+    assert metres == 0.0
+    assert seconds == pytest.approx(2.0)
+
+
 def test_the_run_rate_pair_takes_no_line_across_a_gap(monkeypatch):
     monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
     off = m.track_movement(m.clean_track(_wrong_jump_across_a_gap()), smooth=False)[0]

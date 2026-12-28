@@ -1092,6 +1092,25 @@ def test_joined_pieces_add_their_seen_metres_and_seconds():
         assert not [k for k in player_report_fields(joined) if 'Seen' in k]
 
 
+def test_a_publish_without_the_pair_deletes_a_stored_one():
+    from google.cloud.firestore import DELETE_FIELD
+
+    client = FakeClient()
+    paired = a_report()
+    paired['tracks'][0].update(seen_distance_m=120.0, seen_s=60.0)
+    mapping = {'0': 'playerA'}
+
+    def stored(report):
+        publish(report, 'team1', 'match1', mapping, client=client)
+        return next(v for k, v in client.store.items() if k.endswith('playerReports/playerA'))
+
+    # A report that never had the pair is given no delete.
+    assert not [k for k in stored(a_report()) if 'Seen' in k]
+    assert stored(paired)['cvSeenS'] == 60.0
+    after = stored(a_report())
+    assert after['cvSeenS'] is DELETE_FIELD and after['cvSeenDistanceM'] is DELETE_FIELD
+
+
 def test_a_hidden_running_stat_nulls_the_seen_pair():
     from pitchiq.publish_to_firestore import player_report_fields
     from pitchiq.stat_bar import BARS, HIDDEN, SHOWN

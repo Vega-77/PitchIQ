@@ -36,8 +36,8 @@
 // note under the chart says it in words. An upward bias plotted beside three
 // unbiased traces reads as a player who is speeding up.
 
-import { passRate } from './report-format.js?v=192';
-import { MPM_MIN_MINUTES } from './report-clock.js?v=192';
+import { passRate } from './report-format.js?v=193';
+import { MPM_MIN_MINUTES } from './report-clock.js?v=193';
 
 // Minutes of tracking below which a single match is not a point on a chart.
 //
@@ -161,6 +161,7 @@ export function seasonForm(reports, measure) {
             opponent: report?.opponentName || 'opponent',
             date: report?.matchDate || null,
             of, per, top, bottom,
+            seenPair: spec.ratio?.(report) != null,
             weight: weight ?? 0,
             filmed,
             thin,
@@ -188,6 +189,8 @@ export function seasonForm(reports, measure) {
         format: spec.format,
         points,
         pooled,
+        // Some points on the line stand on the seen pair and some do not.
+        mixed: drawn.some((p) => p.seenPair) && drawn.some((p) => !p.seenPair),
         measured: drawn.length,
         thin: points.filter((p) => p.thin).length,
         unfilmed: points.filter((p) => !p.filmed).length,
@@ -246,6 +249,10 @@ export function formNote(forms, options = {}) {
         parts.push(`${thin} more ${thin === 1 ? 'was' : 'were'} filmed but `
             + 'followed for too few minutes to be a point — those minutes are '
             + 'left out of the season figure too, rather than quietly averaged in.');
+    }
+
+    if ((forms || []).some((f) => f.mixed && f.measured >= MIN_FORM_POINTS)) {
+        parts.push('Newer matches count running a little lower, so compare them with care.');
     }
 
     // Named once, from the measures that actually carry it.

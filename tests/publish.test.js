@@ -156,3 +156,28 @@ describe(`publishing and the score, under ${process.env.PIQ_RULES ? 'PIQ_RULES' 
         assert.equal((await read(reportRef())).videoOffsetS, null);
     });
 });
+
+describe('publishing the seen pair metres a minute is made from', () => {
+    const track = { cluster_id: 7, distance_m: 5000, minutes_tracked: 40 };
+    const withPair = { ...track, seen_distance_m: 4400, seen_s: 2100 };
+    const send = (fields, t) => publishReports({
+        teamId: TEAM, matchId: MATCH, match: { id: MATCH, ...fields }, team: { name: 'Test High' },
+        players: [{
+            ...PLAYER, minutesPlayed: 80, goals: 0, assists: 0, yellowCards: 0, redCards: 0,
+            fouls: 0,
+        }],
+        score: { us: 0, them: 0 },
+        extra: { log: [], roster: [], cvTracks: [t], cvMapping: { 7: PLAYER.id } },
+    });
+
+    it('stores it, and a publish without it takes it away', async () => {
+        const fields = await match({});
+        for (const [t, expected] of [[track, undefined], [withPair, 2100], [track, undefined]]) {
+            await send(fields, t);
+            const report = await read(reportRef());
+            assert.equal(report.cvDistanceM, 5000);
+            assert.equal(report.cvSeenS, expected);
+            assert.equal('cvSeenDistanceM' in report, expected !== undefined);
+        }
+    });
+});

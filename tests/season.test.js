@@ -833,4 +833,18 @@ describe('metres a minute from the seen pair (PIQ_RUN_RATE=1)', () => {
         assert.deepEqual(form.points.map((p) => p.value), [100, 100]);
         assert.equal(form.pooled, 3400 / 34);
     });
+
+    test('the pages say what the rate counts only where the pair is there', () => {
+        const old = { cvDistanceM: 2400, cvMinutesTracked: 24, cvTrackedShare: 0.9 };
+        const seen = { ...old, cvSeenDistanceM: 2000, cvSeenS: 1200 };
+        const note = (reports) => season.formNote(season.seasonForms(reports));
+        assert.match(note([seen, old, old]), /Newer matches count running a little lower/);
+        for (const same of [[old, old, old], [seen, seen, seen]]) {
+            assert.doesNotMatch(note(same), /Newer matches/);
+        }
+        const running = (reports) => report.seasonGroups(reports, report.seasonTotals(reports))
+            .find((g) => g.id === 'running').note;
+        assert.match(running([old, seen]), /counts only the time the camera saw this player/);
+        assert.doesNotMatch(running([old, old]), /camera saw/);
+    });
 });
