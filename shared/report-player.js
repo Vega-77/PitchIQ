@@ -465,9 +465,16 @@ function sumXg(marks) {
     return Math.round(scored.reduce((sum, m) => sum + m.xg, 0) * 1e4) / 1e4;
 }
 
-// Written only where the report has the pair metres a minute is made from (PIQ_RUN_RATE=1), so
-// not on the clearing list below: `publishReports` deletes them where they are absent.
-export const CV_PAIR_KEYS = ['cvSeenDistanceM', 'cvSeenS'];
+// The pair metres a minute is made from (PIQ_RUN_RATE=1). Absent, not null, on a report without
+// it, so its player reports are unchanged. That keeps the two off the clearing list below:
+// `publishReports` deletes them where they are absent (`seenPairDeletes` in db.js).
+function seenPairFields(stats) {
+    if (stats.seen_s == null || stats.seenPartial) return {};
+    return {
+        cvSeenDistanceM: stats.seen_distance_m,
+        cvSeenS: stats.seen_s,
+    };
+}
 
 const CV_REPORT_KEYS = [
     'cvMinutesOnPitch', 'cvMinutesFilmed', 'cvTrackedShare', 'cvTouches',
@@ -548,11 +555,7 @@ export function cvReportFields(stats, coverage = null, shotRows = null, bar = nu
             : num(stats.xg),
         cvShotMap: marks,
         cvDistanceM: num(stats.distance_m),
-        // Absent, not null, on a report without the pair, so its player reports are unchanged.
-        ...(stats.seen_s == null || stats.seenPartial ? {} : {
-            cvSeenDistanceM: stats.seen_distance_m,
-            cvSeenS: stats.seen_s,
-        }),
+        ...seenPairFields(stats),
         cvTopSpeedKmh: num(stats.top_speed_kmh),
         cvSprintCount: num(stats.sprint_count),
         cvAccelerations: num(stats.accelerations),

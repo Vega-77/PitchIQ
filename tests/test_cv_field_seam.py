@@ -96,7 +96,7 @@ JS_DIRS = ['shared', 'coach', 'player', 'live-tagging', 'halftime', 'calibrate']
 
 # The pair metres a minute is made from: written only for a report made with PIQ_RUN_RATE=1,
 # so neither writer sends it otherwise and the clearing list does not null it
-# (`publishReports` deletes it instead). `CV_PAIR_KEYS` in shared/report-player.js.
+# (`publishReports` deletes it instead). `seenPairFields` in shared/report-player.js.
 PAIR = {'cvSeenDistanceM', 'cvSeenS'}
 
 # `cv`-prefixed properties that are not fields of a player's match report.
@@ -278,6 +278,14 @@ def test_both_writers_send_the_seen_pair_only_where_the_report_has_it(
     expression = 'cvReportFields({seen_distance_m: 1, seen_s: 1}, null)'
     assert node_keys(expression) - written_by_browser == PAIR
     assert not PAIR & written_by_python and not PAIR & written_by_browser
+
+
+def test_publishing_deletes_exactly_the_seen_pair_where_the_report_lacks_it():
+    """db.js spells the two deletes out so the write seam can read them."""
+    db = (Path(__file__).resolve().parent.parent / 'shared' / 'db.js').read_text(encoding='utf-8')
+    body = db.split('function seenPairDeletes() {', 1)[1].split('\n}', 1)[0]
+    assert set(re.findall(r'(\w+): deleteField\(\)', body)) == PAIR
+    assert '{ ...seenPairDeletes(), ...playerReportDoc(' in db
 
 
 # --------------------------------------------- the exclusions, both ways
