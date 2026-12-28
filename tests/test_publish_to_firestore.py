@@ -18,6 +18,9 @@ Run:  .venv/Scripts/python.exe -m pytest tests/test_publish_to_firestore.py -q
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 
 from pitchiq.publish_to_firestore import (
@@ -1092,8 +1095,11 @@ def test_joined_pieces_add_their_seen_metres_and_seconds():
         assert not [k for k in player_report_fields(joined) if 'Seen' in k]
 
 
-def test_a_publish_without_the_pair_deletes_a_stored_one():
-    from google.cloud.firestore import DELETE_FIELD
+def test_a_publish_without_the_pair_deletes_a_stored_one(monkeypatch):
+    # a stand-in, since GitHub's test machine has no google-cloud-firestore
+    DELETE_FIELD = object()
+    firestore = SimpleNamespace(DELETE_FIELD=DELETE_FIELD)
+    monkeypatch.setitem(sys.modules, 'google.cloud.firestore', firestore)
 
     client = FakeClient()
     paired = a_report()
