@@ -8,7 +8,10 @@ pitch_registration/<tag>_camera.npz holds
 
 The half-second registrations (`<tag>_reg.npz`) carried to every frame through the pan and
 averaged over a few seconds (`pitch_registration/smooth_ball.smooth_H`). No ball goes into
-it. `half.py`'s stitch writes it from the shipped chain's pieces, cut at the same seams as
+it. With `PIQ_CAM_LINK=1` (off by default) the registrations are linked instead of averaged
+(`smooth_ball.link_H`): each registered frame keeps its own, the frames between get a blend of
+the two carried by the pan. The ball's own camera (the pieces' `_smooth.npz`) does not change.
+`half.py`'s stitch writes it from the shipped chain's pieces, cut at the same seams as
 the ball. The map read the same array from the Hybrid 90 ball's `h3d_hyb90/<tag>_smooth2.npz`
 until that ball was dropped; rebuilt from the pieces it is byte-identical on all 14 game halves
 passed by 2026-11-21. `ensure(tag)` backfills the file for a half passed before then.
@@ -53,17 +56,34 @@ def load(tag: str) -> tuple[np.ndarray, np.ndarray]:
 
 def stitch(tag: str, pieces: list[str], cuts: list[int]) -> str:
     """Write the camera file from the pieces' smoothed cameras (`<ptag>_smooth.npz`), piece k
-    keeping cuts[k] <= frame < cuts[k + 1]. The path written."""
-    A, H = [], []
+    keeping cuts[k] <= frame < cuts[k + 1]. The path written.
+
+    With PIQ_CAM_LINK=1 the pieces give only the frames: H is linked from each piece's
+    registrations and pan."""
+    link = os.environ.get('PIQ_CAM_LINK') == '1'
+    A, H, dropped = [], [], set()
     for ptag, a, b in zip(pieces, cuts[:-1], cuts[1:]):
         with np.load(os.path.join(HOM, '%s_smooth.npz' % ptag)) as s:
             m = (s['abs'] >= a) & (s['abs'] < b)
             A.append(s['abs'][m])
-            H.append(s['H'][m])
+            if not link:
+                H.append(s['H'][m])
+        if link:
+            from .pitch_registration import smooth_ball
+
+            lo, linked, bad = smooth_ball.link_H(ptag, HOM, S2)
+            H.append(linked[A[-1] - lo])
+            dropped.update(int(f) for f in bad if a <= f < b)
     A, H = np.concatenate(A), np.concatenate(H)
     if not np.array_equal(A, np.arange(cuts[0], cuts[-1])):
         raise ValueError('%s: the stitched camera has gaps' % tag)
     np.savez(path(tag), abs=A, H=H)
+    if link:
+        print(
+            '%s camera: linked (PIQ_CAM_LINK=1), %d bad registrations left out'
+            % (tag, len(dropped)),
+            flush=True,
+        )
     return path(tag)
 
 

@@ -89,6 +89,78 @@ def smooth_H(tag, K=None, sig=None):
     return out
 
 
+LINK_PX = 8.0  # link_H's guard: a registration this far from both neighbours ...
+LINK_K = 4.0  # ... and this many times further than they are from each other is dropped
+
+
+def _apart(H1, H2):
+    """How far apart two image -> StatsBomb homographies of one frame put the corners Q, in
+    pixels (read back through H1)."""
+    return np.sqrt(((proj(np.linalg.inv(H1).dot(H2), Q) - Q) ** 2).sum(1)).max()
+
+
+def link_bad(C):
+    """Which of the registrations are dropped as bad. C[i] = (the one before carried to frame i,
+    registration i, the one after carried there), or None where i is the first or the last.
+    Bad: further from BOTH neighbours than LINK_PX and than LINK_K times what the neighbours
+    differ by between themselves, which is all the pan's drift over that stretch explains."""
+    bad = np.zeros(len(C), bool)
+    for i, c in enumerate(C):
+        if c is not None:
+            prev, own, nxt = c
+            near = min(_apart(prev, own), _apart(nxt, own))
+            bad[i] = near > max(LINK_PX, LINK_K * _apart(prev, nxt))
+    return bad
+
+
+def link_H(tag, work=None, pans=None):
+    """Every frame's image -> StatsBomb homography for the camera file (PIQ_CAM_LINK=1).
+
+    A registered frame keeps its own registration. Between two, both are carried to the frame by
+    the pan and the corners Q are blended with weights linear in time, so the pan's drift is
+    closed at both ends; a gap in the registrations is the same over a longer stretch. Before the
+    first and after the last, that one is carried. A single bad registration is left out first
+    (link_bad). The ball does not use this: smooth_H stays its camera.
+
+    Returns (the pan's first frame, (hi - lo + 1) x 3 x 3, the frames of the ones left out).
+    """
+    with np.load(os.path.join(work or HERE, '%s_reg.npz' % tag)) as r:
+        ab, Hs = r['abs'][r['ok']], r['Hsb'][r['ok']]
+    with np.load(os.path.join(pans or S2, '%span.npz' % tag)) as p:
+        lo, hi, cum = int(p['lo']), int(p['hi']), p['cum']
+    inside = (ab >= lo) & (ab <= hi)
+    ab, Hs = ab[inside], Hs[inside]
+    if not len(ab):
+        raise ValueError('%s: no registration to link' % tag)
+    G = [Hs[i].dot(np.linalg.inv(cum[ab[i] - lo])) for i in range(len(ab))]  # reference -> SB
+    C = [None] * len(ab)
+    for i in range(1, len(ab) - 1):
+        c = cum[ab[i] - lo]
+        C[i] = (G[i - 1].dot(c), Hs[i], G[i + 1].dot(c))
+    bad = link_bad(C)
+    kept = np.flatnonzero(~bad)
+    at = ab[kept]
+    out = np.zeros((hi - lo + 1, 3, 3))
+    for f in range(lo, hi + 1):
+        j = np.searchsorted(at, f, 'right') - 1  # the last kept registration at or before f
+        i = kept[max(j, 0)]
+        if 0 <= j < len(at) - 1 and at[j] != f:
+            k = kept[j + 1]
+            w = (f - at[j]) / (at[j + 1] - at[j])
+            cf = cum[f - lo]
+            pts = (1 - w) * proj(G[i].dot(cf), Q) + w * proj(G[k].dot(cf), Q)
+            H = cv2.getPerspectiveTransform(Q, np.float32(pts)).astype(float)
+        elif ab[i] == f:
+            H = Hs[i]
+        else:  # before the first or after the last
+            H = G[i].dot(cum[f - lo])
+        H = H / H[2, 2]
+        if H.dot([960, 900, 1])[2] < 0:
+            H = -H
+        out[f - lo] = H
+    return lo, out, ab[bad]
+
+
 def jac(H, u):
     """d(StatsBomb)/d(pixel) of homography H at image point u (2 x 2)."""
     q = H.dot([u[0], u[1], 1.0])

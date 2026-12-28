@@ -68,6 +68,14 @@ Environment it reads:
   player also gets `seen_distance_m` (the dots averaged over 0.7 s, no line across a gap) and
   `seen_s` (the seconds those steps cover), and the site divides the one by the other. Distance
   covered (km) and every other figure stay the same. Off by default: nothing new is written.
+- `PIQ_CAM_LINK=1`: the camera file the map places players with (`<tag>_camera.npz`) keeps each
+  half-second registration on its own frame and blends the two either side, carried by the pan, on
+  the frames between (`smooth_ball.link_H`), where it otherwise averages about ten of them. A single
+  registration far from both neighbours is left out, and the pass says how many. The ball keeps its
+  own camera, unchanged. It is read when the pass stitches the half: a half already passed keeps its
+  file until it is stitched again (`python -m pitchiq.balltrack.half <tag> <lo> <hi> --stitch-only`
+  with the pass's own numbers), and its map and stats must then be made again. Off by default: the
+  file is byte for byte what it was.
 - `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats
   step; `metrics.track_movement`), an entry with none shows no top speed (`null`, never 0), and one
   still above 36 km/h is withheld with `top_speed_flag`, the same rule the joiner's entries have.
