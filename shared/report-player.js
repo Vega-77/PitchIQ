@@ -233,7 +233,7 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
         };
         acc.clusters.push(Number(clusterId));
 
-        // The pair metres a minute is made from (PIQ_RUN_RATE=1): added up, never averaged.
+        // The pair metres a minute is made from (not with PIQ_RUN_RATE=0): added up, never averaged.
         // A piece with a distance and no pair means the player has no pair.
         if (track.seen_s != null) {
             acc.seen_distance_m = (acc.seen_distance_m ?? 0) + track.seen_distance_m;
@@ -465,7 +465,7 @@ function sumXg(marks) {
     return Math.round(scored.reduce((sum, m) => sum + m.xg, 0) * 1e4) / 1e4;
 }
 
-// The pair metres a minute is made from (PIQ_RUN_RATE=1). Absent, not null, on a report without
+// The pair metres a minute is made from (not with PIQ_RUN_RATE=0). Absent, not null, on a report without
 // it, so its player reports are unchanged. That keeps the two off the clearing list below:
 // `publishReports` deletes them where they are absent (`seenPairDeletes` in db.js).
 function seenPairFields(stats) {

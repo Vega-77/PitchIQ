@@ -37,7 +37,7 @@
 // unbiased traces reads as a player who is speeding up.
 
 import { passRate } from './report-format.js?v=193';
-import { MPM_MIN_MINUTES } from './report-clock.js?v=193';
+import { MPM_MIN_MINUTES, MIXED_RATE_NOTE } from './report-clock.js?v=193';
 
 // Minutes of tracking below which a single match is not a point on a chart.
 //
@@ -252,7 +252,7 @@ export function formNote(forms, options = {}) {
     }
 
     if ((forms || []).some((f) => f.mixed && f.measured >= MIN_FORM_POINTS)) {
-        parts.push('Newer matches count running a little lower, so compare them with care.');
+        parts.push(MIXED_RATE_NOTE);
     }
 
     // Named once, from the measures that actually carry it.
