@@ -607,6 +607,7 @@ def analyse_table(half, *, context: MatchContext | None = None, seen_only: bool 
         start_s,
         end_s,
         map_keepers=half.keepers,  # the map's keeper role, not `keeper.identify_keepers`' rule
+        seen_pair=half.seen_pair,
         **extra,
     )
     report.processing_s = timings.total_s = time.perf_counter() - started
@@ -625,11 +626,13 @@ def _count(
     end_s: float | None,
     entries: dict | None = None,
     map_keepers=None,
+    seen_pair: bool = False,
 ) -> None:
     """Every count from tracked, team-split frames with the ball on them: the second half
     of `analyse_match`, and all of `analyse_table` after its frames. `entries`: the people
     step's (`HalfTable.entries`), which `_identify` uses in place of `merge_tracks`.
-    `map_keepers`: `HalfTable.keepers`, for frames that came from a map."""
+    `map_keepers`: `HalfTable.keepers`, for frames that came from a map. `seen_pair`:
+    `HalfTable.seen_pair`; without it no player keeps seen metres and seconds."""
     clock = _clocks_and_phases(report, context)
     context = replace(context, period=_resolve_period(report, context.period, start_s, end_s))
 
@@ -670,6 +673,10 @@ def _count(
         _list_unmeasured_players(report, table, sightings)
     else:
         series_by_track = _measure_players(report, table, calibration, sightings)
+        if not seen_pair:  # positions not known to be the linked camera's
+            for p in report.players:
+                if p.movement is not None:
+                    p.movement.seen_distance_m = p.movement.seen_s = None
         if entries is not None:
             _distance_parity(report, series_by_track, entries.get('base_of_tid'))
             _listing_split(report, sightings, entries, float(table.fps))

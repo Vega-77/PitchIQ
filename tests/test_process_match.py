@@ -96,12 +96,6 @@ OLD_KEY = {
 }
 
 
-@pytest.fixture(autouse=True)
-def run_rate_off(monkeypatch):
-    """The keys below are the ones from before the seen pair was on by default."""
-    monkeypatch.setenv('PIQ_RUN_RATE', '0')
-
-
 def test_the_stats_key_with_the_veto_off_is_the_key_it_always_was(monkeypatch):
     """Every finished game's pipe_<half>.key.json holds this: any change recounts them all."""
     for value in (None, '0', 'yes'):
@@ -167,17 +161,12 @@ def test_the_stats_key_has_the_full_window_switch_only_while_it_is_on(monkeypatc
     assert key != OLD_KEY
 
 
-def test_the_stats_key_has_the_run_rate_switch_only_while_it_is_on(monkeypatch):
+def test_the_stats_key_itself_never_has_the_run_rate(monkeypatch):
+    """It is per half (`half_stats_key`, test_camera_link.py)."""
     monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
     monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
-    monkeypatch.setenv('PIQ_RUN_RATE', '0')
+    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
     assert json.dumps(pm.stats_key('lighter', 'left', None)) == json.dumps(OLD_KEY)
-    for value in (None, '', '1'):  # on unless the switch is 0
-        if value is None:
-            monkeypatch.delenv('PIQ_RUN_RATE')
-        else:
-            monkeypatch.setenv('PIQ_RUN_RATE', value)
-        assert pm.stats_key('lighter', 'left', None) == {**OLD_KEY, 'run_rate': True}
 
 
 def _a_map(path, swapped: int, windows: int = 15):

@@ -110,6 +110,7 @@ class HalfTable:
     # The people step's entries (PIQ_LOOK_JOIN), only on a map it cut (`pitchiq/people.py`,
     # stats/map_people/<tag>.npz): {'entry_of_tid', 'weak', 'base_of_tid'}. None on every other map.
     entries: dict | None = None
+    seen_pair: bool = False  # the report may carry metres a minute as seen (`camera.seen_pair`)
 
     @classmethod
     def load(cls, tag: str, map_path: Path | None = None, track: Path = TRACK) -> 'HalfTable':
@@ -151,7 +152,11 @@ class HalfTable:
             has = (src > 0) & (z3['state'] != 'unsure')
             x = np.where(has, z3['x'] * L / 120.0, np.nan)
             y = np.where(has, z3['y'] * W / 80.0, np.nan)
-        return cls(tag, fps, L, W, players, int(f[0]), x, y, src, kit, entries)
+        from pitchiq.balltrack import camera
+
+        own = MAPS / f'{tag}.npz'
+        pair = camera.seen_pair(camera.path(tag), own if own.exists() else mp, mp)
+        return cls(tag, fps, L, W, players, int(f[0]), x, y, src, kit, entries, pair)
 
     def first(self, seconds: float) -> 'HalfTable':
         """The table cut to its first `seconds` of map frames (a short test window)."""

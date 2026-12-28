@@ -838,7 +838,8 @@ describe('metres a minute from the seen pair (not with PIQ_RUN_RATE=0)', () => {
         const old = { cvDistanceM: 2400, cvMinutesTracked: 24, cvTrackedShare: 0.9 };
         const seen = { ...old, cvSeenDistanceM: 2000, cvSeenS: 1200 };
         const note = (reports) => season.formNote(season.seasonForms(reports));
-        assert.match(note([seen, old, old]), /Some matches count metres a minute only while the camera saw/);
+        // Said once, in the Running note below, not under the form line as well.
+        assert.doesNotMatch(note([seen, old, old]), /camera saw/);
         for (const same of [[old, old, old], [seen, seen, seen]]) {
             assert.doesNotMatch(note(same), /Some matches count/);
         }

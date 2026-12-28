@@ -594,7 +594,7 @@ def player_report_fields(
         # spot it.
         f'{CV_FIELD_PREFIX}CalibrationErrorM': calibration_error_m,
     }
-    # A report made with PIQ_RUN_RATE=0, or before 2026-12-28, lacks these (metres a minute).
+    # Only a half placed by the linked camera has these (metres a minute, `camera.seen_pair`).
     if track_stats.get('seen_s') is not None:
         fields[f'{CV_FIELD_PREFIX}SeenDistanceM'] = track_stats.get('seen_distance_m')
         fields[f'{CV_FIELD_PREFIX}SeenS'] = track_stats.get('seen_s')

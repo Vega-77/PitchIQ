@@ -251,6 +251,19 @@ def test_analyse_table_counts_a_synthetic_spell_with_no_video(tmp_path, monkeypa
     assert ours['passes_attempted'] >= 1 and ours['passes_completed'] >= 1
 
 
+@pytest.mark.parametrize('pair', [False, True])
+def test_the_seen_pair_is_only_on_a_half_that_may_have_it(tmp_path, monkeypatch, pair):
+    monkeypatch.setattr(HalfTable, 'calibration', _cal)
+    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
+    half = HalfTable.load('zz1', *_match(tmp_path))
+    assert not half.seen_pair  # no linked camera file for it
+    half.seen_pair = pair
+    report = analyse_table(half, context=MatchContext(ours_kit='lighter'))
+    stats = [p.movement for p in report.players if p.movement]
+    assert stats
+    assert all((s.seen_s is not None) is pair for s in stats)
+
+
 # ---- track numbers in the float32 rows
 
 

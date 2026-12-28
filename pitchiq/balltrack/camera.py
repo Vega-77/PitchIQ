@@ -8,8 +8,8 @@ pitch_registration/<tag>_camera.npz holds
 
 The half-second registrations (`<tag>_reg.npz`) carried to every frame through the pan and
 averaged over a few seconds (`pitch_registration/smooth_ball.smooth_H`). No ball goes into
-it. The registrations are linked (`smooth_ball.link_H`; on by default since 2026-12-28, the
-owner's decision, `PIQ_CAM_LINK=0` switches it off): each registered frame keeps its own, the
+it. The registrations are linked (`smooth_ball.link_H`; on by default,
+`PIQ_CAM_LINK=0` switches it off): each registered frame keeps its own, the
 frames between get a blend of the two carried by the pan. Off, they are averaged as described
 above (`smooth_H`). The same switch gives the ground ball that camera (`smooth_ball.main`,
 so the pieces' and `h3d_<ver>`'s `_smooth` files); the flights use `ball_on_pitch`'s own either way.
@@ -45,6 +45,22 @@ LINK_DEFAULT = '1'
 def link_on(env=None) -> bool:
     """Whether the camera is linked from the registrations; PIQ_CAM_LINK=0 averages them."""
     return ((os.environ if env is None else env).get(LINK_ENV) or LINK_DEFAULT) == '1'
+
+
+def seen_pair(camera_path, *maps) -> bool:
+    """Whether metres a minute may be made from the steps where a player was seen (the pair):
+    only with PIQ_RUN_RATE on, a linked camera file, and maps made from it (the half's own map
+    first, then any map derived from it, none older than the camera file). The one rule, for
+    the stats (`map_table.HalfTable`) and their key (`process_match.half_stats_key`)."""
+    from pitchiq.metrics import run_rate_on
+
+    if not (run_rate_on() and os.path.exists(camera_path) and maps and os.path.exists(maps[0])):
+        return False
+    with np.load(camera_path) as z:
+        if 'linked' not in z.files:
+            return False
+    made = os.path.getmtime(camera_path)
+    return all(os.path.getmtime(m) >= made for m in maps)
 
 
 def path(tag: str) -> str:

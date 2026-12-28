@@ -318,8 +318,9 @@ RUN_RATE_DEFAULT = '1'
 
 
 def run_rate_on(env=None) -> bool:
-    """Each player also gets seen metres and seen seconds. On by default since 2026-12-28, the
-    owner's decision; PIQ_RUN_RATE=0 switches it off."""
+    """Each player also gets seen metres and seen seconds. On by default; PIQ_RUN_RATE=0
+    switches it off. A report keeps them only for a half placed by the linked camera
+    (`balltrack.camera.seen_pair`)."""
     return ((os.environ if env is None else env).get(RUN_RATE_ENV) or RUN_RATE_DEFAULT) == '1'
 
 

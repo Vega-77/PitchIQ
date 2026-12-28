@@ -2049,9 +2049,7 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
     `look_join` (with the joiner only; the hash of the halves' people-step keys) does the same:
     stats made with other entries, other settings or another model are made again.
     `top_full_window` (PIQ_TOP_FULL_WINDOW=1 only) likewise: a half's top speeds were made from
-    full-second windows only.
-    `run_rate` (unless PIQ_RUN_RATE=0): metres a minute needs the seen metres and seconds, so a
-    half counted without them is counted again."""
+    full-second windows only."""
     from pitchiq.identity import team_veto_sightings
 
     key = dict(ours=ours, attacks_first=side, tag_log=str(tag_log) if tag_log else None,
@@ -2063,8 +2061,6 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
         key['look_join'] = look_join
     if top_full_window_on():  # PIQ_TOP_FULL_WINDOW=1 only: finished games keep the key they had
         key['top_full_window'] = True
-    if run_rate_on():  # not with PIQ_RUN_RATE=0: that keeps the key from before the switch
-        key['run_rate'] = True
     return key
 
 
@@ -2092,8 +2088,17 @@ def team_a_rule_changed(path: Path) -> bool:
 def half_stats_key(key: dict, path: Path) -> dict:
     """`stats_key` for one half: a half whose team_a changed with ec67a3f carries `team_kit`, so
     stats finished before it (no such field) are counted again, and once only. Every other half
-    keeps the key it had."""
-    return {**key, 'team_kit': 'swapped'} if team_a_rule_changed(path) else key
+    keeps the key it had.
+
+    `run_rate` only for a half that would get the seen pair (`camera.seen_pair`: a linked
+    camera and a map made from it). A finished half on the averaged camera keeps its key, so
+    starting it again counts nothing anew; once stitched linked and mapped again it is counted
+    again."""
+    if team_a_rule_changed(path):
+        key = {**key, 'team_kit': 'swapped'}
+    if camera.seen_pair(HOMOG / f'{path.stem}_camera.npz', path):
+        key = {**key, 'run_rate': True}
+    return key
 
 
 def look_join_key(r: Run) -> dict:
@@ -2203,6 +2208,8 @@ def step_stats(r: Run) -> None:
         if out.exists() and kfile.exists() and json.loads(kfile.read_text()) == half_key:
             r.say(f'stats {t}: done')
             continue
+        if run_rate_on() and not half_key.get('run_rate'):
+            r.say(f'stats {t}: metres a minute the old way, no linked camera under this map')
         args = ['half', t, '--ours', r.a.ours, '--attacks-first', side, '--out', out]
         if tag_log:
             args += ['--tag-log', tag_log]
