@@ -4,6 +4,8 @@ smooth_H   every frame's pixel -> StatsBomb homography from ALL half-second
            registrations within +-K, each carried to the frame by the pan
            (frame-to-frame, accurate) and averaged robustly (Gaussian in time,
            outlying registrations dropped). ball_on_pitch uses only the two nearest.
+link_H     each registration on its own frame and a blend between (main uses it in place of
+           smooth_H with PIQ_CAM_LINK=1, so the ball and the players share one camera).
 jac        d(SB)/d(pixel) at a point: far side = big, along the view ray = biggest
 rts        Kalman + RTS smoother, constant velocity in SB units. Measurement
            noise = J (pixel noise) J^T, plus extra image-vertical noise for small
@@ -87,6 +89,78 @@ def smooth_H(tag, K=None, sig=None):
             H = -H
         out[f - lo] = H
     return out
+
+
+LINK_PX = 8.0  # link_H's guard: a registration this far from both neighbours ...
+LINK_K = 4.0  # ... and this many times further than they are from each other is dropped
+
+
+def _apart(H1, H2):
+    """How far apart two image -> StatsBomb homographies of one frame put the corners Q, in
+    pixels (read back through H1)."""
+    return np.sqrt(((proj(np.linalg.inv(H1).dot(H2), Q) - Q) ** 2).sum(1)).max()
+
+
+def link_bad(C):
+    """Which of the registrations are dropped as bad. C[i] = (the one before carried to frame i,
+    registration i, the one after carried there), or None where i is the first or the last.
+    Bad: further from BOTH neighbours than LINK_PX and than LINK_K times what the neighbours
+    differ by between themselves, which is all the pan's drift over that stretch explains."""
+    bad = np.zeros(len(C), bool)
+    for i, c in enumerate(C):
+        if c is not None:
+            prev, own, nxt = c
+            near = min(_apart(prev, own), _apart(nxt, own))
+            bad[i] = near > max(LINK_PX, LINK_K * _apart(prev, nxt))
+    return bad
+
+
+def link_H(tag, work=None, pans=None):
+    """Every frame's image -> StatsBomb homography for the camera file (PIQ_CAM_LINK=1).
+
+    A registered frame keeps its own registration. Between two, both are carried to the frame by
+    the pan and the corners Q are blended with weights linear in time, so the pan's drift is
+    closed at both ends; a gap in the registrations is the same over a longer stretch. Before the
+    first and after the last, that one is carried. A single bad registration is left out first
+    (link_bad). It is the camera file's and, in main(), the ground ball's.
+
+    Returns (the pan's first frame, (hi - lo + 1) x 3 x 3, the frames of the ones left out).
+    """
+    with np.load(os.path.join(work or HERE, '%s_reg.npz' % tag)) as r:
+        ab, Hs = r['abs'][r['ok']], r['Hsb'][r['ok']]
+    with np.load(os.path.join(pans or S2, '%span.npz' % tag)) as p:
+        lo, hi, cum = int(p['lo']), int(p['hi']), p['cum']
+    inside = (ab >= lo) & (ab <= hi)
+    ab, Hs = ab[inside], Hs[inside]
+    if not len(ab):
+        raise ValueError('%s: no registration to link' % tag)
+    G = [Hs[i].dot(np.linalg.inv(cum[ab[i] - lo])) for i in range(len(ab))]  # reference -> SB
+    C = [None] * len(ab)
+    for i in range(1, len(ab) - 1):
+        c = cum[ab[i] - lo]
+        C[i] = (G[i - 1].dot(c), Hs[i], G[i + 1].dot(c))
+    bad = link_bad(C)
+    kept = np.flatnonzero(~bad)
+    at = ab[kept]
+    out = np.zeros((hi - lo + 1, 3, 3))
+    for f in range(lo, hi + 1):
+        j = np.searchsorted(at, f, 'right') - 1  # the last kept registration at or before f
+        i = kept[max(j, 0)]
+        if 0 <= j < len(at) - 1 and at[j] != f:
+            k = kept[j + 1]
+            w = (f - at[j]) / (at[j + 1] - at[j])
+            cf = cum[f - lo]
+            pts = (1 - w) * proj(G[i].dot(cf), Q) + w * proj(G[k].dot(cf), Q)
+            H = cv2.getPerspectiveTransform(Q, np.float32(pts)).astype(float)
+        elif ab[i] == f:
+            H = Hs[i]
+        else:  # before the first or after the last
+            H = G[i].dot(cum[f - lo])
+        H = H / H[2, 2]
+        if H.dot([960, 900, 1])[2] < 0:
+            H = -H
+        out[f - lo] = H
+    return lo, out, ab[bad]
 
 
 def jac(H, u):
@@ -312,13 +386,16 @@ def main():
     Frames the chains call air (<tag>_ball3d2.npz, or VS_B3) and readings beyond the lines
     are left to the smoother to bridge; positions far from any reading, off the pitch or
     too fast are blanked.
+
+    The camera is smooth_H, or link_H with PIQ_CAM_LINK=1 (the camera file's, `camera.stitch`).
+    The flights never use either: they read ball_on_pitch's own H.
     """
     tag = sys.argv[1] if len(sys.argv) > 1 else 'vid1'
     from .. import render_review_video
 
     Z = np.load(os.path.join(HERE, '%s_ballsb.npz' % tag))
     ab = Z['abs']
-    Hs = smooth_H(tag)
+    Hs = link_H(tag)[1] if os.environ.get('PIQ_CAM_LINK') == '1' else smooth_H(tag)
     by = render_review_video.picks_for(tag)
     ix = np.array(
         [by.get(f, {}).get('x', np.nan) if by.get(f, {}).get('src') else np.nan for f in ab]
@@ -372,6 +449,8 @@ def main():
         flag=flag,
         H=Hs,
         R=R,
+        # which camera placed it (process_match compares it with the camera file's)
+        **({'linked': True} if os.environ.get('PIQ_CAM_LINK') == '1' else {}),
     )
     print(
         'frames %d  used %d  outliers %d  kicks %d'
