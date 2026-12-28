@@ -594,6 +594,10 @@ def player_report_fields(
         # spot it.
         f'{CV_FIELD_PREFIX}CalibrationErrorM': calibration_error_m,
     }
+    # Only a report made with PIQ_RUN_RATE=1 has these (metres a minute).
+    if track_stats.get('seen_s') is not None:
+        fields[f'{CV_FIELD_PREFIX}SeenDistanceM'] = track_stats.get('seen_distance_m')
+        fields[f'{CV_FIELD_PREFIX}SeenS'] = track_stats.get('seen_s')
     return barred_fields(CV_FIELD_PREFIX, bar, fields)
 
 
@@ -693,6 +697,14 @@ def merge_track_stats(tracks: list[dict]) -> dict:
     for field in SUMMED_FIELDS:
         values = [t.get(field) for t in ordered if t.get(field) is not None]
         merged[field] = sum(values) if values else None
+    # The pair metres a minute is made from (PIQ_RUN_RATE=1): added up, never averaged, and
+    # dropped unless every fragment with a distance has it.
+    merged.pop('seen_distance_m', None)
+    merged.pop('seen_s', None)
+    run = [t for t in ordered if t.get('distance_m') is not None]
+    if run and all(t.get('seen_s') is not None for t in run):
+        merged['seen_distance_m'] = sum(t['seen_distance_m'] for t in run)
+        merged['seen_s'] = sum(t['seen_s'] for t in run)
     for field in MAXED_FIELDS:
         values = [t.get(field) for t in ordered if t.get(field) is not None]
         merged[field] = max(values) if values else None
@@ -1182,7 +1194,8 @@ def publish(
         # Update, never create: a report exists because a coach published the
         # match. A missing one is a mismatch worth seeing, not something to
         # invent a document for.
-        if not report_ref.get().exists:
+        snapshot = report_ref.get()
+        if not snapshot.exists:
             written['skipped'].append(f'player {player_id}: no published report to add CV stats to')
             continue
 
@@ -1190,14 +1203,24 @@ def publish(
         # heatmap readable and they never see the team document. A heat map put
         # together from two halves has been turned to attack right, and says so.
         end = track.get('attacking_end')
-        report_ref.update(
-            player_report_fields(
-                track,
-                attacking_end=end,
-                calibration_error_m=report_json.get('calibration_error_m'),
-                bar=report_bar(report_json),
-            )
+        fields = player_report_fields(
+            track,
+            attacking_end=end,
+            calibration_error_m=report_json.get('calibration_error_m'),
+            bar=report_bar(report_json),
         )
+        # A pair left by an earlier run would outlive the figures it went with.
+        stored = snapshot.to_dict() or {}
+        stale = [
+            key
+            for key in (f'{CV_FIELD_PREFIX}SeenDistanceM', f'{CV_FIELD_PREFIX}SeenS')
+            if key in stored and key not in fields
+        ]
+        if stale:
+            from google.cloud.firestore import DELETE_FIELD
+
+            fields.update(dict.fromkeys(stale, DELETE_FIELD))
+        report_ref.update(fields)
         written['playerReports'] += 1
 
     return written

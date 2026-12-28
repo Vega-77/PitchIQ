@@ -164,6 +164,11 @@ class MovementStats:
     # high count means the tracking struggled. `track_movement` sums it over a
     # track's pieces and the tests pin that jumps are dropped; no report shows it.
     discarded_frames: int = 0
+    # PIQ_RUN_RATE=1 only, else None: metres over the steps where the player was seen, the
+    # path averaged over RUN_RATE_WINDOW_S, and the seconds those pieces cover. No line
+    # across a gap. Metres a minute is made from this pair; `distance_m` is not.
+    seen_distance_m: float | None = None
+    seen_s: float | None = None
 
     @property
     def top_speed_kmh(self) -> float:
@@ -307,6 +312,29 @@ def smooth_for_noise(series: PositionSeries, noise_m: float | None) -> tuple[Pos
     return smooth_positions(series, _window_for(series, window_s)), window_s
 
 
+RUN_RATE_WINDOW_S = 0.7
+
+
+def run_rate_on() -> bool:
+    """PIQ_RUN_RATE=1: each player also gets seen metres and seen seconds. Off by default."""
+    return os.environ.get('PIQ_RUN_RATE', '0') == '1'
+
+
+def seen_movement(pieces: list[PositionSeries], max_speed_ms: float) -> tuple[float, float]:
+    """(metres, seconds) over the pieces' own steps: nothing is drawn from one piece to the
+    next. Steps over `max_speed_ms` add no metres."""
+    metres = seconds = 0.0
+    for piece in pieces:
+        if len(piece) < 2:
+            continue
+        path = smooth_positions(piece, _window_for(piece, RUN_RATE_WINDOW_S))
+        step = np.hypot(*np.diff(path.positions_m, axis=0).T)
+        dt = np.diff(path.timestamps_s)
+        metres += float(step[(dt > 0) & (step <= max_speed_ms * dt)].sum())
+        seconds += float(path.timestamps_s[-1] - path.timestamps_s[0])
+    return metres, seconds
+
+
 def _window_for(series: PositionSeries, seconds: float) -> int:
     """A smoothing window in frames, from one in seconds."""
     if len(series) < 2:
@@ -446,6 +474,9 @@ def track_movement(
             bursts.append(one.accelerations)
         if one.top_acceleration_ms2 is not None:
             hardest.append(one.top_acceleration_ms2)
+    if run_rate_on():
+        # From the pieces as they came in, so the figure is smoothed by its own window only.
+        stats.seen_distance_m, stats.seen_s = seen_movement(track.pieces, max_speed_ms)
     if bursts:
         stats.accelerations = int(sum(bursts))
     if hardest:

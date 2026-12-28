@@ -2,10 +2,10 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num, count, passRate, matchScore, reportTagged } from './report-format.js?v=192';
-import { knownMinutes } from './report-clock.js?v=192';
-import { distanceShown } from './report-bar.js?v=192';
-import { positionOf } from './report-positions.js?v=192';
+import { num, count, passRate, matchScore, reportTagged } from './report-format.js?v=193';
+import { knownMinutes, metresPerMinute, SEEN_RATE_NOTE } from './report-clock.js?v=193';
+import { distanceShown } from './report-bar.js?v=193';
+import { positionOf } from './report-positions.js?v=193';
 
 // ------------------------------------------------ a player's season, grouped
 //
@@ -183,7 +183,11 @@ export function seasonGroups(reports, totals, options = {}) {
         {
             id: 'running',
             title: 'Running',
-            note: `${over(running)}, over the minutes the tracker actually held on to ${them}.`,
+            note: `${over(running)}, over the minutes the tracker actually held on to ${them}.`
+                // Only where a match's metres a minute stands on the seen pair.
+                + (reports.some((r) => r.cvSeenDistanceM != null && r.cvSeenS > 0
+                    && metresPerMinute(r.cvDistanceM, r.cvMinutesTracked) != null)
+                    ? ` ${SEEN_RATE_NOTE}` : ''),
             rows: running,
         },
         { id: 'defending', title: 'Defending', note: `${over(defending)}.`, rows: defending },

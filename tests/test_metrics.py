@@ -14,6 +14,7 @@ import statistics
 import numpy as np
 import pytest
 
+from pitchiq import metrics as m
 from pitchiq.metrics import (
     MAX_PLAUSIBLE_SPEED_MS,
     MIN_LINE_OUTFIELDERS,
@@ -656,3 +657,34 @@ class TestTopSpeedFullWindow:
             assert top_full_window_on() is want
         monkeypatch.delenv('PIQ_TOP_FULL_WINDOW')
         assert top_full_window_on() is False
+
+
+def _wrong_jump_across_a_gap():
+    """Two seconds at 3 m/s, three seconds unseen, then two seconds 25 m from where the
+    player was: a gap short enough and slow enough for `clean_track` to draw a line."""
+    t = np.concatenate([np.arange(61), np.arange(150, 211)]) / 30.0
+    x = np.concatenate([np.arange(61) * 0.1, 31.0 + np.arange(61) * 0.1])
+    return m.PositionSeries(1, t, np.column_stack([x, np.zeros(len(t))]))
+
+
+def test_a_step_over_the_speed_cap_adds_time_and_no_metres():
+    t = np.arange(61) / 30.0
+    # Standing still, then 40 m away from one frame to the next: the 0.7 s average spreads
+    # the move over 21 steps of 1.9 m, each 57 m/s.
+    x = np.where(t < 1.0, 0.0, 40.0)
+    piece = m.PositionSeries(1, t, np.column_stack([x, np.zeros(len(t))]))
+    metres, seconds = m.seen_movement([piece], m.MAX_PLAUSIBLE_SPEED_MS)
+    assert metres == 0.0
+    assert seconds == pytest.approx(2.0)
+
+
+def test_the_run_rate_pair_takes_no_line_across_a_gap(monkeypatch):
+    monkeypatch.delenv('PIQ_RUN_RATE', raising=False)
+    off = m.track_movement(m.clean_track(_wrong_jump_across_a_gap()), smooth=False)[0]
+    assert off.seen_distance_m is None and off.seen_s is None
+    monkeypatch.setenv('PIQ_RUN_RATE', '1')
+    on = m.track_movement(m.clean_track(_wrong_jump_across_a_gap()), smooth=False)[0]
+    assert on.seen_distance_m == pytest.approx(12.0, abs=0.01)
+    assert on.seen_s == pytest.approx(4.0)
+    assert on.distance_m == off.distance_m > on.seen_distance_m + 20
+    assert on.minutes_tracked == off.minutes_tracked

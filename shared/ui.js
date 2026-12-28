@@ -5,10 +5,10 @@
 // five `$` shorthands, three "big number over a small label" builders. Having
 // one copy means a change to how the app talks (or looks) happens once.
 
-import { comparePair, verdict, COUNT, knownMinutes, FULL_MATCH_MIN } from './report.js?v=192';
-import { svgEl } from './svg.js?v=192';
-import { floorLines, hiddenLines } from './report-bar.js?v=192';
-import { HOUSE_KIT, KIT_PRESETS, kitWarnings, normaliseHex } from './kit.js?v=192';
+import { comparePair, verdict, COUNT, knownMinutes, FULL_MATCH_MIN } from './report.js?v=193';
+import { svgEl } from './svg.js?v=193';
+import { floorLines, hiddenLines } from './report-bar.js?v=193';
+import { HOUSE_KIT, KIT_PRESETS, kitWarnings, normaliseHex } from './kit.js?v=193';
 
 export const byId = (id) => document.getElementById(id);
 

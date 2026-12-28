@@ -36,8 +36,8 @@
 // note under the chart says it in words. An upward bias plotted beside three
 // unbiased traces reads as a player who is speeding up.
 
-import { passRate } from './report-format.js?v=192';
-import { MPM_MIN_MINUTES } from './report-clock.js?v=192';
+import { passRate } from './report-format.js?v=193';
+import { MPM_MIN_MINUTES } from './report-clock.js?v=193';
 
 // Minutes of tracking below which a single match is not a point on a chart.
 //
@@ -76,6 +76,10 @@ const FORM_MEASURES = [
         kind: 'rate',
         of: (r) => num(r?.cvDistanceM),
         per: (r) => num(r?.cvMinutesTracked),
+        // The rate's own top and bottom, where they are not `of` and `per`: seen metres
+        // over seen minutes. `per` still decides whether the match is drawn.
+        ratio: (r) => (num(r?.cvDistanceM) != null && num(r?.cvSeenDistanceM) != null
+            && r.cvSeenS > 0 ? [r.cvSeenDistanceM, r.cvSeenS / 60] : null),
         weight: (r) => num(r?.cvMinutesTracked),
         // Metres a minute from 20 tracked minutes (the owner's B6), not 10.
         floor: MPM_MIN_MINUTES,
@@ -150,17 +154,19 @@ export function seasonForm(reports, measure) {
         const weight = spec.weight(report);
         const filmed = of != null && per != null;
         const thin = filmed && per < spec.floor;
+        const [top, bottom] = spec.ratio?.(report) ?? [of, per];
         return {
             index,
             matchId: report?.matchId ?? null,
             opponent: report?.opponentName || 'opponent',
             date: report?.matchDate || null,
-            of, per,
+            of, per, top, bottom,
+            seenPair: spec.ratio?.(report) != null,
             weight: weight ?? 0,
             filmed,
             thin,
             value: filmed && !thin && per > 0
-                ? (spec.kind === 'max' ? of : of / per) : null,
+                ? (spec.kind === 'max' ? of : top / bottom) : null,
         };
     });
 
@@ -171,8 +177,8 @@ export function seasonForm(reports, measure) {
     if (drawn.length && spec.kind === 'max') {
         pooled = Math.max(...values);
     } else if (drawn.length) {
-        const per = drawn.reduce((sum, p) => sum + p.per, 0);
-        pooled = per > 0 ? drawn.reduce((sum, p) => sum + p.of, 0) / per : null;
+        const bottom = drawn.reduce((sum, p) => sum + p.bottom, 0);
+        pooled = bottom > 0 ? drawn.reduce((sum, p) => sum + p.top, 0) / bottom : null;
     }
 
     return {
@@ -183,6 +189,8 @@ export function seasonForm(reports, measure) {
         format: spec.format,
         points,
         pooled,
+        // Some points on the line stand on the seen pair and some do not.
+        mixed: drawn.some((p) => p.seenPair) && drawn.some((p) => !p.seenPair),
         measured: drawn.length,
         thin: points.filter((p) => p.thin).length,
         unfilmed: points.filter((p) => !p.filmed).length,
@@ -241,6 +249,10 @@ export function formNote(forms, options = {}) {
         parts.push(`${thin} more ${thin === 1 ? 'was' : 'were'} filmed but `
             + 'followed for too few minutes to be a point — those minutes are '
             + 'left out of the season figure too, rather than quietly averaged in.');
+    }
+
+    if ((forms || []).some((f) => f.mixed && f.measured >= MIN_FORM_POINTS)) {
+        parts.push('Newer matches count running a little lower, so compare them with care.');
     }
 
     // Named once, from the measures that actually carry it.

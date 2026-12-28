@@ -4,18 +4,18 @@
 import {
     doc, collection, collectionGroup,
     getDoc, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, onSnapshot,
-    query, where, orderBy, writeBatch, serverTimestamp,
+    query, where, orderBy, writeBatch, serverTimestamp, deleteField,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
-import { db } from './firebase-init.js?v=192';
-import { EVENT_TYPES } from './events.js?v=192';
+import { db } from './firebase-init.js?v=193';
+import { EVENT_TYPES } from './events.js?v=193';
 // Kept in dependency-free modules so the rules about what a player may see
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
     mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
     matchScore, hasTagLog, videoHalvesOf,
-} from './report.js?v=192';
+} from './report.js?v=193';
 
 export {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
@@ -955,7 +955,8 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
 
         batch.set(
             doc(db, 'teams', teamId, 'matches', matchId, 'playerReports', player.id),
-            playerReportDoc(player, linkedUid, context),
+            // The report's own pair, where it has one, lands on top of the deletes.
+            { ...seenPairDeletes(), ...playerReportDoc(player, linkedUid, context) },
             // Merged, not overwritten. `pitchiq/publish_to_firestore.py` fills in the heatmap,
             // the shot map's attacking end and the calibration error *after*
             // this document is created — a plain set() deleted all of them
@@ -982,6 +983,19 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
     batch.update(doc(db, 'teams', teamId, 'matches', matchId), result);
     await batch.commit();
     return result;
+}
+
+/**
+ * The pair metres a minute is made from, as deletes. Only some reports have the pair, so
+ * cvReportFields cannot null it: without this an earlier publish's pair would stay behind
+ * the merge. The names are those of `seenPairFields` in report-player.js, spelled out so that
+ * tests/test_write_seam.py can read what is written.
+ */
+function seenPairDeletes() {
+    return {
+        cvSeenDistanceM: deleteField(),
+        cvSeenS: deleteField(),
+    };
 }
 
 /**

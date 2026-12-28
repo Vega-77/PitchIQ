@@ -64,6 +64,10 @@ Environment it reads:
   A game's ball step must finish the way it began: changed midway, it stops and names the files to move aside (crop caches stay). A finished ball is kept as made; a resumed run keeps the setting it began with.
 - `PIQ_MAP_REL_ALIGN`: how the map's 3-minute windows agree on which team is which (section 4).
   Unset, automatic: dark halves use lightness against the grass; `1` every half, `0` none.
+- `PIQ_RUN_RATE=1`: metres a minute is made from the steps where the player was seen. Each
+  player also gets `seen_distance_m` (the dots averaged over 0.7 s, no line across a gap) and
+  `seen_s` (the seconds those steps cover), and the site divides the one by the other. Distance
+  covered (km) and every other figure stay the same. Off by default: nothing new is written.
 - `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats
   step; `metrics.track_movement`), an entry with none shows no top speed (`null`, never 0), and one
   still above 36 km/h is withheld with `top_speed_flag`, the same rule the joiner's entries have.

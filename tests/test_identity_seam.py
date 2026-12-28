@@ -633,6 +633,11 @@ PUBLISHED_ON_PEOPLE_ONLY = {
 }
 
 
+# The optional pair: `TrackStats.to_json` adds these after its dict literal, only on a report made
+# with PIQ_RUN_RATE=1 (the same pair `tests/test_cv_field_seam.py` knows by its Firestore names).
+OPTIONAL_PAIR = {'seen_distance_m', 'seen_s'}
+
+
 def readers(key, seen):
     return sorted(seen.get(key, ()))
 
@@ -712,7 +717,7 @@ class TestNothingIsReadThatIsNotPublished:
     """
 
     def test_no_page_reads_a_track_field_the_pipeline_does_not_publish(self, tracks, seen_tracks):
-        ghosts = sorted(set(seen_tracks) - set(tracks))
+        ghosts = sorted(set(seen_tracks) - set(tracks) - OPTIONAL_PAIR)
         assert not ghosts, (
             'Read off a published track row and not published on one: %s. '
             'Either the field was dropped from `TrackStats.to_json` and a '
@@ -742,11 +747,19 @@ class TestNothingIsReadThatIsNotPublished:
             | set(clusters)
             | set(READ_ELSEWHERE)
             | set(PUBLISHED_ON_PEOPLE_ONLY)
+            | OPTIONAL_PAIR
         )
         stray = sorted(set(seen_doc) - allowed)
         assert not stray, 'Read off `identity` and not part of it at any level: %s' % ', '.join(
             stray
         )
+
+
+def test_the_optional_pair_is_really_published():
+    text = (ROOT / 'pitchiq' / 'report_export.py').read_text(encoding='utf-8')
+    body = text.split('class TrackStats:', 1)[1].split('    def to_json(', 1)[1]
+    body = re.split(r'\n(?:class|def|@) ?', body, maxsplit=1)[0]
+    assert OPTIONAL_PAIR <= set(re.findall(r"out\['(\w+)'\] =", body))
 
 
 class TestTheExcusesDoNotRot:

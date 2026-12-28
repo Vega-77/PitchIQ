@@ -218,6 +218,8 @@ PLAYER_FIELDS = {
     'Xg': 'xg',
     'ShotMap': 'shot_map',
     'DistanceM': 'running',
+    'SeenDistanceM': 'running',
+    'SeenS': 'running',
     'TopSpeedKmh': 'top_speed',
     'SprintCount': 'sprints',
     'Accelerations': 'bursts',

@@ -94,6 +94,11 @@ pytestmark = pytest.mark.skipif(
 # imported directly; there is nothing to scan there.
 JS_DIRS = ['shared', 'coach', 'player', 'live-tagging', 'halftime', 'calibrate']
 
+# The pair metres a minute is made from: written only for a report made with PIQ_RUN_RATE=1,
+# so neither writer sends it otherwise and the clearing list does not null it
+# (`publishReports` deletes it instead). `seenPairFields` in shared/report-player.js.
+PAIR = {'cvSeenDistanceM', 'cvSeenS'}
+
 # `cv`-prefixed properties that are not fields of a player's match report.
 # Each one is read off a different object entirely, and the reason matters more
 # than the name: it is what a future reader needs in order to decide whether a
@@ -260,9 +265,27 @@ def test_every_field_written_is_read_by_some_page(cleared, read_fields):
 def test_every_cv_field_read_is_one_something_writes(cleared, read_fields):
     """The direction that hurts: a name nothing writes reads as undefined, and
     undefined reaches the screen as the same dash as a real absence."""
-    assert read_fields <= cleared, 'read off a report that nothing writes: %s' % sorted(
-        read_fields - cleared
+    assert read_fields <= cleared | PAIR, 'read off a report that nothing writes: %s' % sorted(
+        read_fields - cleared - PAIR
     )
+
+
+def test_both_writers_send_the_seen_pair_only_where_the_report_has_it(
+    written_by_python, written_by_browser
+):
+    pair = {'seen_distance_m': 1, 'seen_s': 1}
+    assert set(player_report_fields(pair)) - written_by_python == PAIR
+    expression = 'cvReportFields({seen_distance_m: 1, seen_s: 1}, null)'
+    assert node_keys(expression) - written_by_browser == PAIR
+    assert not PAIR & written_by_python and not PAIR & written_by_browser
+
+
+def test_publishing_deletes_exactly_the_seen_pair_where_the_report_lacks_it():
+    """db.js spells the two deletes out so the write seam can read them."""
+    db = (Path(__file__).resolve().parent.parent / 'shared' / 'db.js').read_text(encoding='utf-8')
+    body = db.split('function seenPairDeletes() {', 1)[1].split('\n}', 1)[0]
+    assert set(re.findall(r'(\w+): deleteField\(\)', body)) == PAIR
+    assert '{ ...seenPairDeletes(), ...playerReportDoc(' in db
 
 
 # --------------------------------------------- the exclusions, both ways

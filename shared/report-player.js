@@ -2,12 +2,12 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { count, passRate, reportScore } from './report-format.js?v=192';
-import { knownMinutes } from './report-clock.js?v=192';
-import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=192';
-import { correctedShotMarks } from './report-shots.js?v=192';
-import { barPlayerFields } from './report-bar.js?v=192';
-import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=192';
+import { count, passRate, reportScore } from './report-format.js?v=193';
+import { knownMinutes } from './report-clock.js?v=193';
+import { CONFIRMED_STATUS, REJECTED_STATUS, EDITED_STATUS } from './report-review.js?v=193';
+import { correctedShotMarks } from './report-shots.js?v=193';
+import { barPlayerFields } from './report-bar.js?v=193';
+import { overlapOf, OVERLAP_SENTENCE, OVERLAP_SENTENCE_OWN } from './report-overlap.js?v=193';
 
 // What a player is allowed to see of a match they played in.
 //
@@ -233,6 +233,14 @@ export function cvStatsByPlayer(tracks, byCluster, options = {}) {
         };
         acc.clusters.push(Number(clusterId));
 
+        // The pair metres a minute is made from (PIQ_RUN_RATE=1): added up, never averaged.
+        // A piece with a distance and no pair means the player has no pair.
+        if (track.seen_s != null) {
+            acc.seen_distance_m = (acc.seen_distance_m ?? 0) + track.seen_distance_m;
+            acc.seen_s = (acc.seen_s ?? 0) + track.seen_s;
+        } else if (track.distance_m != null) {
+            acc.seenPartial = true;
+        }
         for (const key of SUMMED) {
             const value = track[key];
             if (value == null) continue;
@@ -457,6 +465,17 @@ function sumXg(marks) {
     return Math.round(scored.reduce((sum, m) => sum + m.xg, 0) * 1e4) / 1e4;
 }
 
+// The pair metres a minute is made from (PIQ_RUN_RATE=1). Absent, not null, on a report without
+// it, so its player reports are unchanged. That keeps the two off the clearing list below:
+// `publishReports` deletes them where they are absent (`seenPairDeletes` in db.js).
+function seenPairFields(stats) {
+    if (stats.seen_s == null || stats.seenPartial) return {};
+    return {
+        cvSeenDistanceM: stats.seen_distance_m,
+        cvSeenS: stats.seen_s,
+    };
+}
+
 const CV_REPORT_KEYS = [
     'cvMinutesOnPitch', 'cvMinutesFilmed', 'cvTrackedShare', 'cvTouches',
     'cvPassesAttempted', 'cvPassesCompleted', 'cvPassesUnknown', 'cvCarries', 'cvTackles',
@@ -536,6 +555,7 @@ export function cvReportFields(stats, coverage = null, shotRows = null, bar = nu
             : num(stats.xg),
         cvShotMap: marks,
         cvDistanceM: num(stats.distance_m),
+        ...seenPairFields(stats),
         cvTopSpeedKmh: num(stats.top_speed_kmh),
         cvSprintCount: num(stats.sprint_count),
         cvAccelerations: num(stats.accelerations),

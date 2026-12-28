@@ -3,21 +3,21 @@
 //
 // One of the coach page's modules; `coach.js` loads them and wires the page up.
 
-import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=192';
-import { isSample } from '../shared/sample-report.js?v=192';
+import { cvConfidence, cvStatsByPlayer, cvReportFields } from '../shared/db.js?v=193';
+import { isSample } from '../shared/sample-report.js?v=193';
 import {
     cvQualityNotes, officialsFromMap, roughDuration, hasVerdict, currentAnswers, groupStats, teamStatRows,
     taggedTeamRows, shownScore, trackedCoverage, metresPerMinute, TRACKED_SHARE_FLOOR,
     shotLedger, headerCorrection, clockFromMatch, blindSplit, isKeeper, groupByPosition,
     minutesNote, FROM_LAST_TAG, clockBasisNote, matchBrief, cvReads, ownFor, figuresClashNote, plainWarnings,
-} from '../shared/report.js?v=192';
-import { CARD_COLOURS } from '../shared/events.js?v=192';
-import { barRows } from '../shared/report-bar.js?v=192';
-import { mountRail } from '../shared/rail.js?v=192';
+} from '../shared/report.js?v=193';
+import { CARD_COLOURS } from '../shared/events.js?v=193';
+import { barRows } from '../shared/report-bar.js?v=193';
+import { mountRail } from '../shared/rail.js?v=193';
 import {
     byId, setText, clockText, plural, statGroup, cardChips, stackBar,
-} from '../shared/ui.js?v=192';
-import { activeCv, state, teamLabels } from './shell.js?v=192';
+} from '../shared/ui.js?v=193';
+import { activeCv, state, teamLabels } from './shell.js?v=193';
 
 /**
  * The whole match as boxes, sorted into the questions they answer.
@@ -593,7 +593,8 @@ function positionHeadRow(group, columns) {
  * the page says so beside it. Only when some row shows a rate at all.
  */
 function rateNote(players) {
-    const shown = players.some((p) => metresPerMinute(p.cvDistanceM, p.cvMinutesTracked) != null);
+    const shown = players.some((p) => metresPerMinute(
+        p.cvDistanceM, p.cvMinutesTracked, p.cvSeenDistanceM, p.cvSeenS) != null);
     if (!shown) return '';
     return 'Small differences in metres a minute between team-mates mean nothing: the video'
         + ' cannot tell them apart.';
@@ -625,7 +626,8 @@ function playerTableRow(player, fullMinutes) {
     const heard = (state.log || []).length > 0;
     const tagged = [player.minutesPlayed, ...[player.goals, player.assists, player.fouls]
         .map((value) => (heard ? value : null))];
-    const rate = metresPerMinute(player.cvDistanceM, player.cvMinutesTracked);
+    const rate = metresPerMinute(
+        player.cvDistanceM, player.cvMinutesTracked, player.cvSeenDistanceM, player.cvSeenS);
     const derived = [
         player.cvTouches, player.cvPassesCompleted, player.cvTackles,
         rate == null ? null : Math.round(rate),

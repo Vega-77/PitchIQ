@@ -15,7 +15,7 @@
  * `MPM_MIN_MINUTES` tracked minutes.
  */
 
-import { TRACKED_SHARE_FLOOR } from './report-clock.js?v=192';
+import { TRACKED_SHARE_FLOOR } from './report-clock.js?v=193';
 
 const SHOWN = 'shown';
 export const FLOOR = 'floor';
@@ -132,7 +132,7 @@ const PLAYER_FIELDS = Object.freeze({
     cvShots: 'shots',
     cvXg: 'xg',
     cvShotMap: 'shot_map',
-    cvDistanceM: 'running',
+    cvDistanceM: 'running', cvSeenDistanceM: 'running', cvSeenS: 'running',
     cvTopSpeedKmh: 'top_speed',
     cvSprintCount: 'sprints',
     cvAccelerations: 'bursts',

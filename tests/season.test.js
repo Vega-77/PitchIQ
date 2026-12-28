@@ -787,3 +787,64 @@ describe('pressingNote', () => {
         assert.doesNotMatch(text, /nobody made a challenge/);
     });
 });
+
+describe('metres a minute from the seen pair (PIQ_RUN_RATE=1)', () => {
+    const track = (id, extra) => ({
+        cluster_id: id, track_ids: [id], distance_m: 1300, minutes_tracked: 12, ...extra,
+    });
+    const fields = (tracks) => report.cvReportFields(report.cvStatsByPlayer(
+        tracks, Object.fromEntries(tracks.map((t) => [t.cluster_id, 'p']))).p);
+    const rate = (f) => report.metresPerMinute(
+        f.cvDistanceM, f.cvMinutesTracked, f.cvSeenDistanceM, f.cvSeenS);
+    const pair = [
+        track(1, { seen_distance_m: 900, seen_s: 450 }),
+        track(2, { seen_distance_m: 100, seen_s: 150 }),
+    ];
+
+    test('joined pieces add metres and seconds, never average rates', () => {
+        const f = fields(pair);
+        assert.equal(f.cvSeenDistanceM, 1000);
+        assert.equal(f.cvSeenS, 600);
+        assert.equal(rate(f), 100);
+        assert.equal(f.cvDistanceM, 2600);
+    });
+
+    test('an old report, or one old piece, keeps today\'s rate and gets no new field', () => {
+        for (const tracks of [[track(1, { minutes_tracked: 24 })], [pair[0], track(2)], [track(1), pair[1]]]) {
+            const f = fields(tracks);
+            assert.ok(!('cvSeenS' in f) && !('cvSeenDistanceM' in f));
+            assert.equal(rate(f), f.cvDistanceM / f.cvMinutesTracked);
+        }
+    });
+
+    test('a hidden running stat nulls the pair, and 20 tracked minutes is still the floor', () => {
+        const hidden = report.barPlayerFields(fields(pair), { stats: { running: { state: 'hidden' } } });
+        assert.equal(hidden.cvSeenDistanceM, null);
+        assert.equal(hidden.cvSeenS, null);
+        assert.equal(rate(hidden), null);
+        assert.equal(rate(fields([pair[0]])), null);
+    });
+
+    test('the season chart pools seen metres over seen minutes', () => {
+        const form = season.seasonForm([
+            { cvDistanceM: 2600, cvMinutesTracked: 24, cvSeenDistanceM: 1000, cvSeenS: 600 },
+            { cvDistanceM: 2400, cvMinutesTracked: 24 },
+        ], 'distancePerMin');
+        assert.deepEqual(form.points.map((p) => p.value), [100, 100]);
+        assert.equal(form.pooled, 3400 / 34);
+    });
+
+    test('the pages say what the rate counts only where the pair is there', () => {
+        const old = { cvDistanceM: 2400, cvMinutesTracked: 24, cvTrackedShare: 0.9 };
+        const seen = { ...old, cvSeenDistanceM: 2000, cvSeenS: 1200 };
+        const note = (reports) => season.formNote(season.seasonForms(reports));
+        assert.match(note([seen, old, old]), /Newer matches count running a little lower/);
+        for (const same of [[old, old, old], [seen, seen, seen]]) {
+            assert.doesNotMatch(note(same), /Newer matches/);
+        }
+        const running = (reports) => report.seasonGroups(reports, report.seasonTotals(reports))
+            .find((g) => g.id === 'running').note;
+        assert.match(running([old, seen]), /counts only the time the camera saw this player/);
+        assert.doesNotMatch(running([old, old]), /camera saw/);
+    });
+});

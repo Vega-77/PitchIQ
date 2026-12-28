@@ -7,26 +7,26 @@
 import {
     getMatch, listMatchRoster, listLog, aggregateMatch, readCvStats, readCvMapping, readCvEvents,
     readCvReview, readCvViewer, readCvOurs,
-} from '../shared/db.js?v=192';
-import { shownScore, hasTagLog, matchScore, printStamp } from '../shared/report.js?v=192';
-import { byId, setText, toast, plural } from '../shared/ui.js?v=192';
-import { activeCv, download, show, state } from './shell.js?v=192';
-import { renderReview } from './review.js?v=192';
+} from '../shared/db.js?v=193';
+import { shownScore, hasTagLog, matchScore, printStamp } from '../shared/report.js?v=193';
+import { byId, setText, toast, plural } from '../shared/ui.js?v=193';
+import { activeCv, download, show, state } from './shell.js?v=193';
+import { renderReview } from './review.js?v=193';
 import {
     renderMatchVideoBlock, updateVideoHint, renderClockMap, renderTimeline,
-} from './footage.js?v=192';
+} from './footage.js?v=193';
 import {
     renderTeamStats, matchRail, renderMatchRail, redrawCvNote, renderPlayerTable, mergeCvPlayers,
-} from './match-overview.js?v=192';
+} from './match-overview.js?v=193';
 import {
     renderShape, renderTeamMap, renderPositions, renderPassing, renderPressing, renderSubs,
-} from './match-play.js?v=192';
-import { renderTeamShape } from './match-shape.js?v=192';
-import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=192';
-import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=192';
-import { renderExcluded } from './excluded.js?v=192';
-import { renderRun } from './run.js?v=192';
-import { renderViewerBlock } from './viewer.js?v=192';
+} from './match-play.js?v=193';
+import { renderTeamShape } from './match-shape.js?v=193';
+import { renderShots, renderSampleToggle, redrawShotViews } from './match-shots.js?v=193';
+import { renderClusterMapping, closeSameAs, closeOwnTeam } from './mapping.js?v=193';
+import { renderExcluded } from './excluded.js?v=193';
+import { renderRun } from './run.js?v=193';
+import { renderViewerBlock } from './viewer.js?v=193';
 
 // ---------------------------------------------------------------- one match
 

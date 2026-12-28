@@ -3,8 +3,8 @@
 //
 // Part of `report.js`, which re-exports it.
 
-import { num } from './report-format.js?v=192';
-import { reportHalves } from './report-halves.js?v=192';
+import { num } from './report-format.js?v=193';
+import { reportHalves } from './report-halves.js?v=193';
 
 // ------------------------------------------------- who was on, and when
 //
@@ -944,6 +944,10 @@ export function trackedCoverage(minutesTracked, stints, context = {}) {
 // docs/stat-bar.md): a rate over a few minutes is a sprint or a stroll, not a match.
 export const MPM_MIN_MINUTES = 20;
 
+/** Said beside a rate that stands on the seen pair (PIQ_RUN_RATE=1). */
+export const SEEN_RATE_NOTE =
+    'Metres a minute counts only the time the camera saw this player.';
+
 /**
  * Metres per minute of the time the video actually held a player.
  *
@@ -962,8 +966,11 @@ export const MPM_MIN_MINUTES = 20;
  * fast passages where they are working hardest, so this reads low rather than
  * randomly. Low and comparable beats a total that is neither.
  */
-export function metresPerMinute(distanceM, minutesTracked) {
+export function metresPerMinute(distanceM, minutesTracked, seenDistanceM, seenS) {
     if (distanceM == null || !minutesTracked || minutesTracked < MPM_MIN_MINUTES) return null;
+    // Metres over the seconds the player was seen, where the report has the pair. Whether
+    // the figure is shown at all still rests on the tracked minutes.
+    if (seenDistanceM != null && seenS > 0) return seenDistanceM / (seenS / 60);
     return distanceM / minutesTracked;
 }
 

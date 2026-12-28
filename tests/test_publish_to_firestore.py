@@ -1060,3 +1060,62 @@ class TestDocumentSize:
         with pytest.raises(PublishError, match='cvStats/identity'):
             publish(a_report(tracks=huge), 't', 'm', client=client)
         assert client.store == {}
+
+
+def test_joined_pieces_add_their_seen_metres_and_seconds():
+    from pitchiq.publish_to_firestore import merge_track_stats, player_report_fields
+
+    a = {
+        'cluster_id': 1,
+        'distance_m': 200.0,
+        'minutes_tracked': 2.0,
+        'seen_distance_m': 120.0,
+        'seen_s': 60.0,
+    }
+    b = {
+        'cluster_id': 2,
+        'distance_m': 50.0,
+        'minutes_tracked': 1.0,
+        'seen_distance_m': 30.0,
+        'seen_s': 30.0,
+    }
+    joined = merge_track_stats([a, b])
+    assert (joined['seen_distance_m'], joined['seen_s']) == (150.0, 90.0)
+    fields = player_report_fields(joined)
+    assert (fields['cvSeenDistanceM'], fields['cvSeenS']) == (150.0, 90.0)
+
+    # An old piece without the pair: no pair for the player, and no new key.
+    old = {'cluster_id': 3, 'distance_m': 50.0, 'minutes_tracked': 1.0}
+    for tracks in ([a, old], [old, a], [old, dict(old)], [old]):
+        joined = merge_track_stats(tracks)
+        assert 'seen_s' not in joined and 'seen_distance_m' not in joined
+        assert not [k for k in player_report_fields(joined) if 'Seen' in k]
+
+
+def test_a_publish_without_the_pair_deletes_a_stored_one():
+    from google.cloud.firestore import DELETE_FIELD
+
+    client = FakeClient()
+    paired = a_report()
+    paired['tracks'][0].update(seen_distance_m=120.0, seen_s=60.0)
+    mapping = {'0': 'playerA'}
+
+    def stored(report):
+        publish(report, 'team1', 'match1', mapping, client=client)
+        return next(v for k, v in client.store.items() if k.endswith('playerReports/playerA'))
+
+    # A report that never had the pair is given no delete.
+    assert not [k for k in stored(a_report()) if 'Seen' in k]
+    assert stored(paired)['cvSeenS'] == 60.0
+    after = stored(a_report())
+    assert after['cvSeenS'] is DELETE_FIELD and after['cvSeenDistanceM'] is DELETE_FIELD
+
+
+def test_a_hidden_running_stat_nulls_the_seen_pair():
+    from pitchiq.publish_to_firestore import player_report_fields
+    from pitchiq.stat_bar import BARS, HIDDEN, SHOWN
+
+    track = {'distance_m': 200.0, 'seen_distance_m': 120.0, 'seen_s': 60.0}
+    bar = {'stats': {k: {'state': HIDDEN if k == 'running' else SHOWN} for k in BARS}}
+    fields = player_report_fields(track, bar=bar)
+    assert fields['cvSeenDistanceM'] is None and fields['cvSeenS'] is None

@@ -9,37 +9,37 @@
 // publish time. There is no live match data on this page by design; see the
 // note on collection-group rules in firestore.rules.
 
-import { onUser, signOut, configWarning } from '../shared/auth.js?v=192';
+import { onUser, signOut, configWarning } from '../shared/auth.js?v=193';
 import {
     myReports, seasonTotals, cvPlayerConfidence, knownMinutes,
-} from '../shared/db.js?v=192';
-import { CARD_COLOURS } from '../shared/events.js?v=192';
-import { mountRail } from '../shared/rail.js?v=192';
-import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=192';
-import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=192';
-import { startMotion } from '../shared/motion.js?v=192';
-import { renderHeatmap } from '../shared/heatmap.js?v=192';
-import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=192';
-import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=192';
-import { distanceShown } from '../shared/report-bar.js?v=192';
+} from '../shared/db.js?v=193';
+import { CARD_COLOURS } from '../shared/events.js?v=193';
+import { mountRail } from '../shared/rail.js?v=193';
+import { mountPitchBackdrop } from '../shared/pitch-backdrop.js?v=193';
+import { HOUSE_KIT, applyKit } from '../shared/kit.js?v=193';
+import { startMotion } from '../shared/motion.js?v=193';
+import { renderHeatmap } from '../shared/heatmap.js?v=193';
+import { renderShotMap, shotSummary } from '../shared/shot-map.js?v=193';
+import { SHOT_RESULTS_SHOWN } from '../shared/report-format.js?v=193';
+import { distanceShown } from '../shared/report-bar.js?v=193';
 import {
-    xgTrust, metresPerMinute, coverageNote, clockFromMatch, printStamp, HALF_START_ESTIMATE,
+    xgTrust, metresPerMinute, SEEN_RATE_NOTE, coverageNote, clockFromMatch, printStamp, HALF_START_ESTIMATE,
     playerWobbleNote, figuresClashNote, followedNote,
     minutesNote, seasonGroups, matchLine, FULL_MATCH_MIN, seasonMoments,
     reportScore, reportTagged, untaggedNote,
-} from '../shared/report.js?v=192';
+} from '../shared/report.js?v=193';
 import {
     seasonForms, formNote, MIN_FORM_POINTS, MIN_POINT_MINUTES,
-} from '../shared/season.js?v=192';
-import { renderForms } from '../shared/form-chart.js?v=192';
+} from '../shared/season.js?v=193';
+import { renderForms } from '../shared/form-chart.js?v=193';
 import {
     samplePlayerReport, sampleSeason, SAMPLE_NOTICE,
-} from '../shared/sample-report.js?v=192';
-import { renderMatchVideo } from '../shared/match-video.js?v=192';
+} from '../shared/sample-report.js?v=193';
+import { renderMatchVideo } from '../shared/match-video.js?v=193';
 import {
     byId, setText, toast, showOnly, clockText, statCard, fillStatGroup,
     figure, cardChips, plural, minutesChart, tally, coverageStrip,
-} from '../shared/ui.js?v=192';
+} from '../shared/ui.js?v=193';
 
 const VIEWS = ['view-empty', 'view-reports', 'view-match'];
 
@@ -348,10 +348,15 @@ function renderMatchStats(report) {
     // a player wants and the one that shrinks when the tracker loses them; the
     // rate is the one that survives, a reading of this player's own time and not a way to
     // rank them against a team-mate.
-    const rate = metresPerMinute(report.cvDistanceM, report.cvMinutesTracked);
+    const rate = metresPerMinute(
+        report.cvDistanceM, report.cvMinutesTracked, report.cvSeenDistanceM, report.cvSeenS);
     if (rate != null) {
         grid.append(statCard(Math.round(rate), 'Metres a minute', 'is-muted', trust));
     }
+    // With the seen pair the rate is not the kilometres over the minutes, so say what it is.
+    const seenRate = rate != null && report.cvSeenDistanceM != null && report.cvSeenS > 0;
+    setText('md-run-note', seenRate ? SEEN_RATE_NOTE : '');
+    byId('md-run-note').classList.toggle('hidden', !seenRate);
     if (report.cvTopSpeedKmh != null) {
         grid.append(statCard(
             report.cvTopSpeedKmh.toFixed(1), 'Top speed km/h', 'is-muted', trust,
