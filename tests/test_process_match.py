@@ -161,6 +161,15 @@ def test_the_stats_key_has_the_full_window_switch_only_while_it_is_on(monkeypatc
     assert key != OLD_KEY
 
 
+def test_the_stats_key_has_the_run_rate_switch_only_while_it_is_on(monkeypatch):
+    monkeypatch.delenv('PIQ_TEAM_VETO', raising=False)
+    monkeypatch.delenv('PIQ_TOP_FULL_WINDOW', raising=False)
+    monkeypatch.setenv('PIQ_RUN_RATE', '0')
+    assert json.dumps(pm.stats_key('lighter', 'left', None)) == json.dumps(OLD_KEY)
+    monkeypatch.setenv('PIQ_RUN_RATE', '1')
+    assert pm.stats_key('lighter', 'left', None) == {**OLD_KEY, 'run_rate': True}
+
+
 def _a_map(path, swapped: int, windows: int = 15):
     """A map holding only kits: team 0 is the lighter in every window once swaps are undone."""
     import numpy as np
