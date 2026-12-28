@@ -1534,6 +1534,28 @@ def passed(tag: str) -> bool:
     return done and cam and (DETS / f'{tag}_dets.npz').exists()
 
 
+def camera_kind_problem(r: Run, t: str) -> str:
+    """A line to say when half t, passed before, would not be placed as PIQ_CAM_LINK now asks
+    (the run keeps the camera file and the map it finds); '' when there is nothing to say, and
+    always with the switch off and a camera file never linked."""
+    import numpy as np
+
+    path, mapped = HOMOG / f'{t}_camera.npz', MAPS / f'{t}.npz'
+    if not path.exists():
+        return ''
+    with np.load(path) as z:
+        linked = 'linked' in z.files
+    if linked != (r.env.get('PIQ_CAM_LINK') == '1'):
+        return (
+            f'WARNING: {t} keeps the {"linked" if linked else "averaged"} camera of an earlier '
+            'pass, not what PIQ_CAM_LINK now asks: stitch the half again (half.py '
+            '--stitch-only), then delete its map and stats'
+        )
+    if linked and mapped.exists() and mapped.stat().st_mtime < path.stat().st_mtime:
+        return f'WARNING: {t}: the map is older than the linked camera: delete it and its stats'
+    return ''
+
+
 def room_for_retry(r: Run, t: str) -> None:
     """Before half t's failed pass is tried again beside another pass: wait for the commit it
     still needs, at most preflight.PASS_WAIT_S, as a map's retry does."""
@@ -1573,6 +1595,8 @@ def step_pass(r: Run) -> None:
             early = r.early.pop(t, None)
         if early is None and passed(t):
             r.say(f'pass {t}: done')
+            if why := camera_kind_problem(r, t):
+                r.say(why)
         elif r.a.plan:
             r.say(f'pass {t}: to do (1.5-2 h)')
         else:

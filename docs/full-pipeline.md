@@ -74,7 +74,12 @@ Environment it reads:
   registration far from both neighbours is left out, and the pass says how many. The ball keeps its
   own camera, unchanged. It is read when the pass stitches the half: a half already passed keeps its
   file until it is stitched again (`python -m pitchiq.balltrack.half <tag> <lo> <hi> --stitch-only`
-  with the pass's own numbers), and its map and stats must then be made again. Off by default: the
+  with the pass's own numbers), and its map and stats must then be made again: a rerun of
+  `process_match` keeps a map that is there, so delete `stats/map/<tag>.npz` and the run's
+  `pipe_<tag>.json` first. A linked file has a `linked` field. **Ball and players then use two
+  cameras**: the ball (3D file, picks' pitch points) keeps the averaged one, so every
+  ball-to-player distance (possession, touches, passes, shots, the viewer) is off by the
+  difference of the two, which is largest in fast pans; not measured. Off by default: the
   file is byte for byte what it was.
 - `PIQ_TOP_FULL_WINDOW=1`: a top speed comes only from clean pieces of a second or more (the stats
   step; `metrics.track_movement`), an entry with none shows no top speed (`null`, never 0), and one

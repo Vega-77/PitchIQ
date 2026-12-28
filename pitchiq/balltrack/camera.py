@@ -77,7 +77,8 @@ def stitch(tag: str, pieces: list[str], cuts: list[int]) -> str:
     A, H = np.concatenate(A), np.concatenate(H)
     if not np.array_equal(A, np.arange(cuts[0], cuts[-1])):
         raise ValueError('%s: the stitched camera has gaps' % tag)
-    np.savez(path(tag), abs=A, H=H)
+    # `linked` tells the two kinds of file apart afterwards; off, the file has no such field
+    np.savez(path(tag), abs=A, H=H, **({'linked': True} if link else {}))
     if link:
         print(
             '%s camera: linked (PIQ_CAM_LINK=1), %d bad registrations left out'
@@ -118,7 +119,10 @@ def backfill(tag: str) -> str:
         if os.path.exists(old):
             with np.load(old) as z:
                 np.savez(path(tag), abs=z['abs'], H=z['H'])
-            return 'copied from h3d_%s (pieces: %s)' % (ver, why)
+            how = 'copied from h3d_%s (pieces: %s)' % (ver, why)
+            if os.environ.get('PIQ_CAM_LINK') == '1':  # never let the two kinds mix unsaid
+                how = 'WARNING: NOT linked although PIQ_CAM_LINK=1, the averaged camera ' + how
+            return how
     raise FileNotFoundError('%s: no pieces and no older camera to copy (%s)' % (tag, why))
 
 

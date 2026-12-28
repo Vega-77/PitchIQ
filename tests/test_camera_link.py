@@ -1,5 +1,6 @@
 """The camera file linked from the registrations (PIQ_CAM_LINK=1), against the averaged one."""
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -130,3 +131,47 @@ def test_one_bad_registration_is_left_out_and_counted(where, monkeypatch, capsys
 def test_the_pan_s_own_drift_is_not_called_bad(where):
     write(where, drift=2.0)  # 30 px by the next registration, either side
     assert not len(link(where)[2])
+
+
+@pytest.mark.parametrize(('value', 'said'), [('1', True), ('0', False)])
+def test_a_copied_camera_is_said_to_be_unlinked(where, monkeypatch, value, said):
+    old = where / 'h3d_hyb90'
+    old.mkdir()
+    f = np.arange(LO, HI + 1)
+    np.savez(old / 'zz1_smooth2.npz', abs=f, H=np.tile(np.eye(3), (len(f), 1, 1)))
+    monkeypatch.setenv('PIQ_CAM_LINK', value)
+    assert ('NOT linked' in camera.backfill('zz1')) is said  # no pieces at all here
+
+
+def test_a_linked_file_says_so(where, monkeypatch):
+    write(where)
+    stitched(where)
+    with np.load(camera.path('zz1')) as z:
+        assert 'linked' not in z.files
+    monkeypatch.setenv('PIQ_CAM_LINK', '1')
+    stitched(where)
+    with np.load(camera.path('zz1')) as z:
+        assert z['linked']
+
+
+def test_a_rerun_says_when_a_half_keeps_the_other_kind_of_camera(where, monkeypatch):
+    from types import SimpleNamespace
+
+    from pitchiq.cli import process_match as pm
+
+    monkeypatch.setattr(pm, 'HOMOG', where / 'pitch_registration')
+    monkeypatch.setattr(pm, 'MAPS', where)
+    off, on = SimpleNamespace(env={}), SimpleNamespace(env={'PIQ_CAM_LINK': '1'})
+    assert pm.camera_kind_problem(on, 'zz1') == ''  # no camera file yet
+    write(where)
+    stitched(where)
+    assert pm.camera_kind_problem(off, 'zz1') == ''
+    assert 'averaged camera' in pm.camera_kind_problem(on, 'zz1')
+    monkeypatch.setenv('PIQ_CAM_LINK', '1')
+    stitched(where)
+    assert pm.camera_kind_problem(on, 'zz1') == ''
+    assert 'linked camera' in pm.camera_kind_problem(off, 'zz1')
+    old = where / 'zz1.npz'
+    old.write_bytes(b'')
+    os.utime(old, (1, 1))
+    assert 'older than' in pm.camera_kind_problem(on, 'zz1')
