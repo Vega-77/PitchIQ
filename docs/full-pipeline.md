@@ -64,13 +64,18 @@ Environment it reads:
   A game's ball step must finish the way it began: changed midway, it stops and names the files to move aside (crop caches stay). A finished ball is kept as made; a resumed run keeps the setting it began with.
 - `PIQ_MAP_REL_ALIGN`: how the map's 3-minute windows agree on which team is which (section 4).
   Unset, automatic: dark halves use lightness against the grass; `1` every half, `0` none.
-- `PIQ_RUN_RATE=1`: metres a minute is made from the steps where the player was seen. Each
-  player also gets `seen_distance_m` (the dots averaged over 0.7 s, no line across a gap) and
-  `seen_s` (the seconds those steps cover), and the site divides the one by the other. Distance
-  covered (km) and every other figure stay the same. Off by default: nothing new is written.
-- `PIQ_CAM_LINK=1`: the camera file the map places players with (`<tag>_camera.npz`) keeps each
+- `PIQ_RUN_RATE=0`: switches off the seen pair. On (the default, the owner's decision, 2026-12-28),
+  metres a minute is made from the steps where the player was seen: each player also gets
+  `seen_distance_m` (the dots averaged over 0.7 s, no line across a gap) and `seen_s` (the seconds
+  those steps cover), and the site divides the one by the other. Distance covered (km) and every
+  other figure stay the same. A finished game run again counts its stats again, from the maps it
+  has, and publishes them; a report published again as it is gets no pair.
+- `PIQ_CAM_LINK=0`: goes back to the averaged camera. On (the default, the owner's decision,
+  2026-12-28), the camera file the map places players with (`<tag>_camera.npz`) keeps each
   half-second registration on its own frame and blends the two either side, carried by the pan, on
-  the frames between (`smooth_ball.link_H`), where it otherwise averages about ten of them. A single
+  the frames between (`smooth_ball.link_H`), where it otherwise averages about ten of them. A
+  finished game keeps the camera and map it has and the run warns; a run resumed after a restart
+  keeps the setting it began with. A single
   registration far from both neighbours is left out, and the pass says how many. The ground ball is
   placed with the same camera (`smooth_ball.main`, both the pass's 3D and the ball step's); flights
   and picks do not change. A ball already made keeps its old places until `smooth_ball` and

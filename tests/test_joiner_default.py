@@ -26,6 +26,9 @@ def nothing_set(monkeypatch):
         'PIQ_MAP_REL_ALIGN',
     ):
         monkeypatch.delenv(k, raising=False)
+    for k in ('PIQ_BALL_FAST', 'PIQ_CAM_LINK', 'PIQ_RUN_RATE'):
+        monkeypatch.setenv(k, 'x')  # so that monkeypatch removes what main() sets
+        monkeypatch.delenv(k)
 
 
 @pytest.fixture
@@ -178,3 +181,12 @@ def test_the_night_team_rule_is_kept_by_the_mark_and_off_for_an_older_run(data, 
     seen = run_main(data, monkeypatch)
     assert seen['env']['PIQ_MAP_REL_ALIGN'] == '0'
     assert seen['mark']['env']['PIQ_MAP_REL_ALIGN'] == '0'
+
+
+@pytest.mark.parametrize('name', ['PIQ_CAM_LINK', 'PIQ_RUN_RATE'])
+def test_the_camera_and_rate_switches_are_marked_and_off_for_an_older_run(data, monkeypatch, name):
+    seen = run_main(data, monkeypatch)
+    assert seen['env'][name] == '1' and seen['mark']['env'][name] == '1'
+    monkeypatch.setenv('PIQ_RESUMED', '1')  # a mark from before the switch was on by default
+    seen = run_main(data, monkeypatch)
+    assert seen['env'][name] == '0' and seen['mark']['env'][name] == '0'

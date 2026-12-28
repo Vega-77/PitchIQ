@@ -5,7 +5,7 @@ smooth_H   every frame's pixel -> StatsBomb homography from ALL half-second
            (frame-to-frame, accurate) and averaged robustly (Gaussian in time,
            outlying registrations dropped). ball_on_pitch uses only the two nearest.
 link_H     each registration on its own frame and a blend between (main uses it in place of
-           smooth_H with PIQ_CAM_LINK=1, so the ball and the players share one camera).
+           smooth_H unless PIQ_CAM_LINK=0, so the ball and the players share one camera).
 jac        d(SB)/d(pixel) at a point: far side = big, along the view ray = biggest
 rts        Kalman + RTS smoother, constant velocity in SB units. Measurement
            noise = J (pixel noise) J^T, plus extra image-vertical noise for small
@@ -116,7 +116,7 @@ def link_bad(C):
 
 
 def link_H(tag, work=None, pans=None):
-    """Every frame's image -> StatsBomb homography for the camera file (PIQ_CAM_LINK=1).
+    """Every frame's image -> StatsBomb homography for the camera file (the default).
 
     A registered frame keeps its own registration. Between two, both are carried to the frame by
     the pan and the corners Q are blended with weights linear in time, so the pan's drift is
@@ -387,15 +387,17 @@ def main():
     are left to the smoother to bridge; positions far from any reading, off the pitch or
     too fast are blanked.
 
-    The camera is smooth_H, or link_H with PIQ_CAM_LINK=1 (the camera file's, `camera.stitch`).
+    The camera is link_H (the camera file's, `camera.stitch`), or smooth_H with PIQ_CAM_LINK=0.
     The flights never use either: they read ball_on_pitch's own H.
     """
     tag = sys.argv[1] if len(sys.argv) > 1 else 'vid1'
     from .. import render_review_video
+    from ..camera import link_on
 
+    linked = link_on()
     Z = np.load(os.path.join(HERE, '%s_ballsb.npz' % tag))
     ab = Z['abs']
-    Hs = link_H(tag)[1] if os.environ.get('PIQ_CAM_LINK') == '1' else smooth_H(tag)
+    Hs = link_H(tag)[1] if linked else smooth_H(tag)
     by = render_review_video.picks_for(tag)
     ix = np.array(
         [by.get(f, {}).get('x', np.nan) if by.get(f, {}).get('src') else np.nan for f in ab]
@@ -450,7 +452,7 @@ def main():
         H=Hs,
         R=R,
         # which camera placed it (process_match compares it with the camera file's)
-        **({'linked': True} if os.environ.get('PIQ_CAM_LINK') == '1' else {}),
+        **({'linked': True} if linked else {}),
     )
     print(
         'frames %d  used %d  outliers %d  kicks %d'

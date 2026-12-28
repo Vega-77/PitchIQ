@@ -21,8 +21,8 @@ and NaN metres; the stats treat it as no ball, as `PannedCamera.from_tracker` do
 ball has no other gate (`ball17.lost` is empty for it: its rings carry their own).
 Both are placed by the same camera (`balltrack/camera.py`; the v17 ball's own smoothed copy
 of it differs by under a micrometre on one frame of wb1), so a ball at a player's feet in
-the video is at that player's dot here. With PIQ_CAM_LINK=1 (off by default) both are placed
-by the linked camera, unless one was made before the switch: `process_match` says so.
+the video is at that player's dot here. Both are placed
+by the linked camera (by the averaged one with PIQ_CAM_LINK=0), unless one was made before the switch: `process_match` says so.
 
 The stats' frames (`frame_table`) are in pitch metres, not pixels. Every player is a box
 PLAYER_HEIGHT_M tall standing on its dot, so the "player heights" the stats measure distances

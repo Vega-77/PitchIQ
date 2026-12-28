@@ -108,9 +108,9 @@ from datetime import date
 from pathlib import Path
 
 from pitchiq import fast_cores
-from pitchiq.balltrack import ball_fast
+from pitchiq.balltrack import ball_fast, camera
 from pitchiq.map_table import look_join_on, stats_map_path
-from pitchiq.metrics import run_rate_on, top_full_window_on
+from pitchiq.metrics import RUN_RATE_ENV, run_rate_on, top_full_window_on
 from pitchiq.people import SWITCH
 from pitchiq.publish_to_firestore import (
     MATCH_DELETED_RC,
@@ -384,6 +384,8 @@ class Run:
         # every step gets the parent's answer; with the joiner on the maps save their pieces
         self.env[SWITCH] = '1' if look_join_on() else '0'
         self.env[ball_fast.ENV] = '1' if ball_fast.on() else '0'  # ball17's shortcuts
+        self.env[camera.LINK_ENV] = '1' if camera.link_on() else '0'
+        self.env[RUN_RATE_ENV] = '1' if run_rate_on() else '0'
         if look_join_on():
             self.env['PIQ_MAP_PIECES'] = '1'
         self.progress = Progress(None, None, None)  # main() points it at the match
@@ -1536,8 +1538,7 @@ def passed(tag: str) -> bool:
 
 def camera_kind_problem(r: Run, t: str) -> str:
     """A line to say when half t, passed before, would not be placed as PIQ_CAM_LINK now asks
-    (the run keeps the camera file and the map it finds); '' when there is nothing to say, and
-    always with the switch off and a camera file never linked."""
+    (the run keeps the camera file and the map it finds); '' when there is nothing to say."""
     import numpy as np
 
     path, mapped = HOMOG / f'{t}_camera.npz', MAPS / f'{t}.npz'
@@ -1545,11 +1546,11 @@ def camera_kind_problem(r: Run, t: str) -> str:
         return ''
     with np.load(path) as z:
         linked = 'linked' in z.files
-    if linked != (r.env.get('PIQ_CAM_LINK') == '1'):
+    if linked != camera.link_on(r.env):
         return (
             f'WARNING: {t} keeps the {"linked" if linked else "averaged"} camera of an earlier '
-            'pass, not what PIQ_CAM_LINK now asks: stitch the half again (half.py '
-            '--stitch-only), then delete its map and stats'
+            'pass, not what PIQ_CAM_LINK now asks (linked unless it is 0): to change it, '
+            'stitch the half again (half.py --stitch-only), then delete its map and stats'
         )
     if linked and mapped.exists() and mapped.stat().st_mtime < path.stat().st_mtime:
         return f'WARNING: {t}: the map is older than the linked camera: delete it and its stats'
@@ -1558,7 +1559,7 @@ def camera_kind_problem(r: Run, t: str) -> str:
 
 def ball_kind_problem(t: str) -> str:
     """A line to say when half t's ground ball and its players were placed by different cameras
-    (one linked, PIQ_CAM_LINK, one averaged); '' when they match or either file is missing."""
+    (one linked, one averaged: PIQ_CAM_LINK); '' when they match or either file is missing."""
     import numpy as np
 
     from pitchiq.balltrack import ball17
@@ -1870,6 +1871,9 @@ def step_ball_and_maps(r: Run) -> None:
     if r.a.plan:
         work = 'to do (about 2.5-4 h: 35 min of training, TAPNext bridges, 3D per half)'
         r.say(f'ball {r.g}: ' + (work if ball else 'done'))
+        for t in r.tags:
+            if why := ball_kind_problem(t):
+                r.say(why)
         beside = ', beside the ball' if ball else ''
         for t in r.tags:
             r.say(f'map {t}: ' + (f'to do (15-30 min{beside})' if t in todo else 'done'))
@@ -2046,7 +2050,8 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
     stats made with other entries, other settings or another model are made again.
     `top_full_window` (PIQ_TOP_FULL_WINDOW=1 only) likewise: a half's top speeds were made from
     full-second windows only.
-    `run_rate` (PIQ_RUN_RATE=1 only) likewise: metres a minute needs the seen metres and seconds."""
+    `run_rate` (unless PIQ_RUN_RATE=0): metres a minute needs the seen metres and seconds, so a
+    half counted without them is counted again."""
     from pitchiq.identity import team_veto_sightings
 
     key = dict(ours=ours, attacks_first=side, tag_log=str(tag_log) if tag_log else None,
@@ -2058,7 +2063,7 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
         key['look_join'] = look_join
     if top_full_window_on():  # PIQ_TOP_FULL_WINDOW=1 only: finished games keep the key they had
         key['top_full_window'] = True
-    if run_rate_on():  # PIQ_RUN_RATE=1 only, likewise
+    if run_rate_on():  # not with PIQ_RUN_RATE=0: that keeps the key from before the switch
         key['run_rate'] = True
     return key
 
@@ -2524,6 +2529,10 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get('PIQ_RESUMED') and ball_fast.ENV not in os.environ:
         # likewise the ball shortcuts
         os.environ[ball_fast.ENV] = '0'
+    for name in (camera.LINK_ENV, RUN_RATE_ENV):
+        # likewise the linked camera and the seen pair: both halves the way the run began
+        if os.environ.get('PIQ_RESUMED') and name not in os.environ:
+            os.environ[name] = '0'
     r = Run(a)
     if a.plan:
         return run_steps(r)
@@ -2532,7 +2541,8 @@ def main(argv: list[str] | None = None) -> int:
     # a reboot kills the run but leaves this mark, and the logon task (resume.py) starts it again
     argv = sys.argv[1:] if argv is None else argv
     settings = {SWITCH: r.env[SWITCH], REL_SWITCH: os.environ.get(REL_SWITCH, 'auto')}
-    settings[ball_fast.ENV] = r.env[ball_fast.ENV]
+    for name in (ball_fast.ENV, camera.LINK_ENV, RUN_RATE_ENV):
+        settings[name] = r.env[name]
     resume.mark(r.out, argv, settings=settings)
     resume.keep_awake()
     if os.environ.get('PIQ_RESUMED'):

@@ -594,7 +594,7 @@ def player_report_fields(
         # spot it.
         f'{CV_FIELD_PREFIX}CalibrationErrorM': calibration_error_m,
     }
-    # Only a report made with PIQ_RUN_RATE=1 has these (metres a minute).
+    # A report made with PIQ_RUN_RATE=0, or before 2026-12-28, lacks these (metres a minute).
     if track_stats.get('seen_s') is not None:
         fields[f'{CV_FIELD_PREFIX}SeenDistanceM'] = track_stats.get('seen_distance_m')
         fields[f'{CV_FIELD_PREFIX}SeenS'] = track_stats.get('seen_s')
@@ -697,7 +697,7 @@ def merge_track_stats(tracks: list[dict]) -> dict:
     for field in SUMMED_FIELDS:
         values = [t.get(field) for t in ordered if t.get(field) is not None]
         merged[field] = sum(values) if values else None
-    # The pair metres a minute is made from (PIQ_RUN_RATE=1): added up, never averaged, and
+    # The pair metres a minute is made from (PIQ_RUN_RATE): added up, never averaged, and
     # dropped unless every fragment with a distance has it.
     merged.pop('seen_distance_m', None)
     merged.pop('seen_s', None)
