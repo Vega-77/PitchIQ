@@ -437,13 +437,14 @@ def check_team_labels(halves: list[dict], stop: str | None = None) -> None:
             )
 
 
-def one_way_of_counting(halves: list[dict], *rows: list[dict]) -> None:
-    """Drop the seen pair (metres a minute) from the merged rows (tracks, clusters) unless
-    every half with tracks has it: a half without it was not placed by the linked camera, and a match's
-    players are not counted two ways."""
+def one_way_of_counting(halves: list[dict], tracks: list[dict]) -> None:
+    """Drop the seen pair (metres a minute) from the merged `tracks` unless every half with
+    tracks has it: a half without it was not placed by the linked camera, and a match's players
+    are not counted two ways. Only the tracks hold the pair: a cluster's own `seen_s` is the
+    seen time of its people entry (`identity.PlayerCluster`), which the coach's pages need."""
     has = [any(t.get('seen_s') is not None for t in h['tracks']) for h in halves if h.get('tracks')]
     if any(has) and not all(has):
-        for t in (t for part in rows for t in part):
+        for t in tracks:
             t.pop('seen_distance_m', None)
             t.pop('seen_s', None)
         print('metres a minute: counted the old way for the whole match, one half has no seen pair')
@@ -605,7 +606,7 @@ def merge(
                 if isinstance(e.get(key), int):
                     e[key] += shift_t
             events.append(e)
-    one_way_of_counting(halves, tracks, clusters)
+    one_way_of_counting(halves, tracks)
     if min_minutes:
         # A whole match is thousands of fragments; the site's identity document
         # holds about a thousand. The short ones go: no person is a 20 s track.

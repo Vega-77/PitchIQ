@@ -88,6 +88,17 @@ def test_a_half_that_did_not_know_stamps_nothing_rather_than_a_guess():
     assert [e['attacking_end'] for e in merged['events']][3] is None
 
 
+def test_a_match_counted_two_ways_loses_the_pair_but_keeps_the_entries_seen_time():
+    first, second = two_halves()
+    for t in first['tracks']:  # only the first half was placed by the linked camera
+        t.update(seen_distance_m=90.0, seen_s=60.0)
+    for c in first['clusters'] + second['clusters']:
+        c['seen_s'] = 240.0
+    merged = merge([first, second])
+    assert not any('seen_s' in t or 'seen_distance_m' in t for t in merged['tracks'])
+    assert [c['seen_s'] for c in merged['clusters']] == [240.0] * 6
+
+
 def test_the_shape_is_graded_by_the_worse_half_and_xg_is_left_alone():
     first, second = two_halves()
     first['calibration_error_m'], second['calibration_error_m'] = 0.13, 0.41
