@@ -4,7 +4,7 @@
 import {
     doc, collection, collectionGroup,
     getDoc, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, onSnapshot,
-    query, where, orderBy, writeBatch, serverTimestamp,
+    query, where, orderBy, writeBatch, serverTimestamp, deleteField,
 } from 'https://www.gstatic.com/firebasejs/12.16.0/firebase-firestore.js';
 
 import { db } from './firebase-init.js?v=192';
@@ -13,7 +13,7 @@ import { EVENT_TYPES } from './events.js?v=192';
 // can be tested without opening a Firestore connection. See report.js.
 import {
     playerTimeline, cvStatsByPlayer, cvReportFields, trackedCoverage, clockFromMatch,
-    mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
+    CV_PAIR_KEYS, mappingWithout, positionOf, whistleFrom, minutesFrom, knownMinutes, seasonTotals,
     matchScore, hasTagLog, videoHalvesOf,
 } from './report.js?v=192';
 
@@ -953,9 +953,16 @@ export async function publishReports({ teamId, matchId, match, team, players, sc
         ).catch(() => null);
         const linkedUid = rosterDoc?.exists() ? rosterDoc.data().linkedUid : null;
 
+        const report = playerReportDoc(player, linkedUid, context);
+        // The pair metres a minute is made from is only in some reports, so cvReportFields
+        // cannot null it: without this an earlier publish's pair would stay behind the merge.
+        for (const key of CV_PAIR_KEYS) {
+            if (!(key in report)) report[key] = deleteField();
+        }
+
         batch.set(
             doc(db, 'teams', teamId, 'matches', matchId, 'playerReports', player.id),
-            playerReportDoc(player, linkedUid, context),
+            report,
             // Merged, not overwritten. `pitchiq/publish_to_firestore.py` fills in the heatmap,
             // the shot map's attacking end and the calibration error *after*
             // this document is created — a plain set() deleted all of them

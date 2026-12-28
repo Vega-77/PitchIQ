@@ -26,6 +26,7 @@ from pitchiq.events import COMPLETED, EventLog, Pass, Shot
 from pitchiq.identity import PlayerCluster
 from pitchiq.kickoffs import Goal
 from pitchiq.metrics import MovementStats
+from pitchiq.report_export import TrackStats
 from pitchiq.participants import (
     ROLE_OFFFIELD,
     ROLE_OFFICIAL,
@@ -970,3 +971,10 @@ class TestTopSpeedFullWindow:
         s = self.stats_for({1: self.move(1, 10.5)}, seen_s=seen_s)  # 37.8 km/h
         assert s.top_speed_kmh is None and s.top_speed_flag is True
         assert s.to_json()['top_speed_flag'] is True
+
+
+def test_seen_pairs_of_joined_fragments_add_up_and_are_absent_without_the_switch():
+    on = TrackStats(cluster_id=1, team='a', track_ids=[1], minutes_tracked=1.0)
+    assert 'seen_s' not in on.to_json() and 'seen_distance_m' not in on.to_json()
+    on.seen_distance_m, on.seen_s = 100.04, 30.004
+    assert (on.to_json()['seen_distance_m'], on.to_json()['seen_s']) == (100.0, 30.0)

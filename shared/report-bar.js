@@ -132,7 +132,7 @@ const PLAYER_FIELDS = Object.freeze({
     cvShots: 'shots',
     cvXg: 'xg',
     cvShotMap: 'shot_map',
-    cvDistanceM: 'running',
+    cvDistanceM: 'running', cvSeenDistanceM: 'running', cvSeenS: 'running',
     cvTopSpeedKmh: 'top_speed',
     cvSprintCount: 'sprints',
     cvAccelerations: 'bursts',

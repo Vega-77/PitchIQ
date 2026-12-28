@@ -414,6 +414,9 @@ class TrackStats:
     minutes_tracked: float = 0.0
 
     distance_m: float | None = None
+    # PIQ_RUN_RATE=1 only (`metrics.MovementStats`): left out of the JSON when None.
+    seen_distance_m: float | None = None
+    seen_s: float | None = None
     top_speed_kmh: float | None = None
     sprint_count: int | None = None
     sprint_distance_m: float | None = None
@@ -496,6 +499,9 @@ class TrackStats:
             'heatmap': self.heatmap,
             'attacking_end': self.attacking_end,
         }
+        if self.seen_s is not None:
+            out['seen_distance_m'] = round_or_none(self.seen_distance_m, 1)
+            out['seen_s'] = round_or_none(self.seen_s, 2)
         if self.top_speed_flag:
             out['top_speed_flag'] = True
         return out
@@ -780,6 +786,8 @@ def track_stats(
             sprints = 0
             sprint_distance = 0.0
             seen = False
+            # (metres, seconds) seen, per fragment; None where the switch was off for it.
+            run = []
             # A people entry's top speed comes only from pieces long enough for one window
             # (TOP_SPEED_WINDOW_S); a shorter piece is measured over its own length.
             people_entry = cluster.seen_s is not None
@@ -804,6 +812,13 @@ def track_stats(
                     continue
                 seen = True
                 distance += player.movement.distance_m
+                movement = player.movement
+                run.append(
+                    (
+                        getattr(movement, 'seen_distance_m', None),
+                        getattr(movement, 'seen_s', None),
+                    )
+                )
                 if full_window:
                     if player.movement.top_speed_seen:
                         top = max(top, player.movement.top_speed_kmh)
@@ -830,6 +845,10 @@ def track_stats(
 
             if seen:
                 stats.distance_m = distance
+                # All or none: a rate from some of the fragments is not this player's.
+                if all(s is not None for _, s in run):
+                    stats.seen_distance_m = sum(m for m, _ in run)
+                    stats.seen_s = sum(s for _, s in run)
                 stats.top_speed_kmh = top
                 if people_entry or full_window:
                     if not top_seen:

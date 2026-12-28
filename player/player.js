@@ -348,7 +348,8 @@ function renderMatchStats(report) {
     // a player wants and the one that shrinks when the tracker loses them; the
     // rate is the one that survives, a reading of this player's own time and not a way to
     // rank them against a team-mate.
-    const rate = metresPerMinute(report.cvDistanceM, report.cvMinutesTracked);
+    const rate = metresPerMinute(
+        report.cvDistanceM, report.cvMinutesTracked, report.cvSeenDistanceM, report.cvSeenS);
     if (rate != null) {
         grid.append(statCard(Math.round(rate), 'Metres a minute', 'is-muted', trust));
     }

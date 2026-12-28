@@ -26,6 +26,7 @@ export {
 
 export {
     MAX_TOUCH_TIMES, NOT_A_PLAYER, figuresClashNote, coveredMinutes, reportLengthS, minutesOf, followedNote, cvStatsByPlayer, cvReportFields, matchLine, playerTimeline,
+    CV_PAIR_KEYS,
 } from './report-player.js?v=192';
 
 export {

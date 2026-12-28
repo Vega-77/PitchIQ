@@ -962,8 +962,11 @@ export const MPM_MIN_MINUTES = 20;
  * fast passages where they are working hardest, so this reads low rather than
  * randomly. Low and comparable beats a total that is neither.
  */
-export function metresPerMinute(distanceM, minutesTracked) {
+export function metresPerMinute(distanceM, minutesTracked, seenDistanceM, seenS) {
     if (distanceM == null || !minutesTracked || minutesTracked < MPM_MIN_MINUTES) return null;
+    // Metres over the seconds the player was seen, where the report has the pair. Whether
+    // the figure is shown at all still rests on the tracked minutes.
+    if (seenDistanceM != null && seenS > 0) return seenDistanceM / (seenS / 60);
     return distanceM / minutesTracked;
 }
 

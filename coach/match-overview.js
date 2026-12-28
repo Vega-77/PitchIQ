@@ -593,7 +593,8 @@ function positionHeadRow(group, columns) {
  * the page says so beside it. Only when some row shows a rate at all.
  */
 function rateNote(players) {
-    const shown = players.some((p) => metresPerMinute(p.cvDistanceM, p.cvMinutesTracked) != null);
+    const shown = players.some((p) => metresPerMinute(
+        p.cvDistanceM, p.cvMinutesTracked, p.cvSeenDistanceM, p.cvSeenS) != null);
     if (!shown) return '';
     return 'Small differences in metres a minute between team-mates mean nothing: the video'
         + ' cannot tell them apart.';
@@ -625,7 +626,8 @@ function playerTableRow(player, fullMinutes) {
     const heard = (state.log || []).length > 0;
     const tagged = [player.minutesPlayed, ...[player.goals, player.assists, player.fouls]
         .map((value) => (heard ? value : null))];
-    const rate = metresPerMinute(player.cvDistanceM, player.cvMinutesTracked);
+    const rate = metresPerMinute(
+        player.cvDistanceM, player.cvMinutesTracked, player.cvSeenDistanceM, player.cvSeenS);
     const derived = [
         player.cvTouches, player.cvPassesCompleted, player.cvTackles,
         rate == null ? null : Math.round(rate),
