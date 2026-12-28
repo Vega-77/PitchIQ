@@ -55,6 +55,7 @@ TEAMS_PER_TRACK = 3  # a frame track id is trk * 3 + team (0, 1, 2 grey)
 # official (counted as playing, as `participants.ParticipantReport.is_player` always has, with
 # no team), and anyone else is off the field.
 MAP_ROLES = {0: 'player', 1: 'player', 2: 'official', 3: 'offfield'}
+KEEPER_ROLE = 1
 
 
 def half_kit_lab(m) -> np.ndarray | None:
@@ -293,6 +294,29 @@ class HalfTable:
                 colours[tid] = [np.asarray(lab[team], np.float64)]
         separation = float(np.hypot(*(lab[0, 1:] - lab[1, 1:]))) if lab is not None else 0.0
         return by_track, colours, separation
+
+    def keepers(self, table, defending_ends: dict[str, str]) -> dict[str, set[int]]:
+        """Each team's keeper track ids, from the map's keeper role: what
+        `keeper.identify_keepers` takes as `manual`. A keeper's team is the one defending
+        the end they stand at (`defending_ends`), because the map can give a window's keeper
+        to the wrong side; with no end said for that half of the pitch it is the map's team.
+        Both teams are always there, empty when the map drew no keeper for one."""
+        from .teams import TEAM_A, TEAM_B
+
+        ids = self.track_ids()
+        gk = self.players['role'] == KEEPER_ROLE
+        in_table = table.track_ids()
+        team_at = {end: team for team, end in defending_ends.items()}
+        out: dict[str, set[int]] = {TEAM_A: set(), TEAM_B: set()}
+        for tid in np.unique(ids[gk]).tolist():
+            if tid not in in_table:
+                continue
+            x = float(np.median(self.players['x'][gk & (ids == tid)]))
+            end = 'left' if x < self.length_m / 2 else 'right'
+            team = team_at.get(end) or table.team_of(tid)
+            if team in out:
+                out[team].add(tid)
+        return out
 
     def participants(self, table):
         """A `participants.ParticipantReport` from the map's roles (MAP_ROLES), not guessed
