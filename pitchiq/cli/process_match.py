@@ -110,7 +110,7 @@ from pathlib import Path
 from pitchiq import fast_cores
 from pitchiq.balltrack import ball_fast
 from pitchiq.map_table import look_join_on, stats_map_path
-from pitchiq.metrics import top_full_window_on
+from pitchiq.metrics import run_rate_on, top_full_window_on
 from pitchiq.people import SWITCH
 from pitchiq.publish_to_firestore import (
     MATCH_DELETED_RC,
@@ -2045,7 +2045,8 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
     `look_join` (with the joiner only; the hash of the halves' people-step keys) does the same:
     stats made with other entries, other settings or another model are made again.
     `top_full_window` (PIQ_TOP_FULL_WINDOW=1 only) likewise: a half's top speeds were made from
-    full-second windows only."""
+    full-second windows only.
+    `run_rate` (PIQ_RUN_RATE=1 only) likewise: metres a minute needs the seen metres and seconds."""
     from pitchiq.identity import team_veto_sightings
 
     key = dict(ours=ours, attacks_first=side, tag_log=str(tag_log) if tag_log else None,
@@ -2057,6 +2058,8 @@ def stats_key(ours: str, side: str, tag_log: Path | None, look_join: str | None 
         key['look_join'] = look_join
     if top_full_window_on():  # PIQ_TOP_FULL_WINDOW=1 only: finished games keep the key they had
         key['top_full_window'] = True
+    if run_rate_on():  # PIQ_RUN_RATE=1 only, likewise
+        key['run_rate'] = True
     return key
 
 
